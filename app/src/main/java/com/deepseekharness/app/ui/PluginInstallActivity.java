@@ -23,6 +23,7 @@ public final class PluginInstallActivity extends AppCompatActivity {
   @Override
   protected void onCreate(Bundle saved) {
     super.onCreate(saved);
+    if (AppForgeAccessActivity.redirectRestricted(this)) return;
     setContentView(R.layout.activity_plugin_install);
     status = findViewById(R.id.link_install_status);
     details = findViewById(R.id.link_install_details);
@@ -78,6 +79,12 @@ public final class PluginInstallActivity extends AppCompatActivity {
               "Complete DSHA setup first; plugin installation will resume afterward"));
       install.setText(com.deepseekharness.app.util.UiText.text("初始化 DSHA"));
     } else if (saved == null) inspect();
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    if (!isFinishing()) AppForgeAccessActivity.redirectRestricted(this);
   }
 
   private void inspect() {

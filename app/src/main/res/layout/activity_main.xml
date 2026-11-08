@@ -12,6 +12,11 @@
       <ImageView android:layout_width="16dp" android:layout_height="16dp" android:layout_gravity="center" android:contentDescription="@null" android:src="@drawable/ic_about" app:tint="@color/text_secondary" />
     </FrameLayout>
   </LinearLayout>
+  <LinearLayout android:id="@+id/appforge_access_bar" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="18dp" android:paddingEnd="16dp" android:visibility="gone">
+    <TextView android:id="@+id/appforge_access_status" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textColor="@color/text_secondary" android:textSize="14sp" />
+    <androidx.appcompat.widget.AppCompatButton android:id="@+id/appforge_agent_tools" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minHeight="48dp" android:singleLine="true" android:textAllCaps="false" />
+    <androidx.appcompat.widget.AppCompatButton android:id="@+id/appforge_access_exit" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minHeight="48dp" android:singleLine="true" android:textAllCaps="false" />
+  </LinearLayout>
   <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/line" />
   <TextView android:id="@+id/environment_recovery_banner" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:padding="12dp" android:textColor="@color/primary" android:background="@drawable/bg_chip_clickable" android:textSize="14sp" android:clickable="true" android:focusable="true" android:visibility="gone" android:gravity="center" android:includeFontPadding="false" />
   <FrameLayout android:id="@+id/fragment_container" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />

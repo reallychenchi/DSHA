@@ -19,6 +19,7 @@ public class BootReceiver extends BroadcastReceiver {
 
   @Override
   public void onReceive(Context context, Intent intent) {
+    if (com.deepseekharness.app.core.AppForgeAccess.enabled()) return;
     try {
       String action = intent == null ? "" : intent.getAction();
       if (!Intent.ACTION_BOOT_COMPLETED.equals(action)

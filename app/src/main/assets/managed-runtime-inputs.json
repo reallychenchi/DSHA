@@ -379,6 +379,7 @@
     }
   ],
   "assetFiles": [
+    "appforge-local-skill-probe.mjs",
     "client-combo-patch.json",
     "composer-enter-patch.json",
     "conversation-materialized-patch.json",
@@ -571,6 +572,7 @@
     "vscreen/VirtualScreenManager.java",
     "vscreen/VirtualScreenPreviews.java",
     "core/WebLifecycleController.java",
+    "core/AppForgeAccess.java",
     "core/LanAuthBridge.java",
     "core/HostConfigService.java",
     "core/WebProcessSession.java",

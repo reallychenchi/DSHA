@@ -1,0 +1,136 @@
+package com.deepseekharness.app.ui;
+
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AppCompatActivity;
+import com.deepseekharness.app.core.AppForgeAccess;
+import com.deepseekharness.app.core.AppForgeAgent;
+import com.deepseekharness.app.util.AppForgeWorkspace;
+import com.deepseekharness.app.util.UiText;
+import java.io.IOException;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+
+/** Native Sprint 0 restricted entry. File access is granted by the user through SAF. */
+public final class AppForgeAccessActivity extends AppCompatActivity {
+  private TextView status;
+  private Button inspect;
+  private Button agent;
+  private Button access;
+  private final androidx.activity.result.ActivityResultLauncher<String[]> picker =
+      registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+        if (uri == null) return;
+        inspect.setEnabled(false);
+        agent.setEnabled(false);
+        CompletableFuture.supplyAsync(() -> {
+          try {
+            var task = AppForgeAgent.stage(getApplicationContext(), uri);
+            return AppForgeAgent.dispatch(task, AppForgeAgent.INSPECT, Map.of("file", AppForgeWorkspace.INPUT));
+          } catch (Exception failure) {
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            com.deepseekharness.app.core.DiagnosticLog.record(
+                this, "APPFORGE_APK_INSPECT_FAILED", failure.getClass().getSimpleName());
+            return UiText.choose("APK 检查失败，请选择不超过 64 MiB 的 APK。", "Select an APK up to 64 MiB.");
+          }
+        }).thenAccept(result -> runOnUiThread(() -> {
+          if (isDestroyed() || isFinishing()) return;
+          status.setText(result);
+          inspect.setEnabled(true);
+          agent.setEnabled(true);
+        }));
+      });
+
+  static boolean redirectRestricted(AppCompatActivity from) {
+    if (AppForgeAccess.allowsWorkbench()) return false;
+    open(from);
+    from.finish();
+    return true;
+  }
+
+  static void open(Context context) {
+    context.startActivity(new Intent(context, AppForgeAccessActivity.class)
+        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+  }
+
+  @Override
+  protected void onCreate(Bundle state) {
+    super.onCreate(state);
+    if (!AppForgeAccess.enabled()) {
+      finish();
+      return;
+    }
+    var body = new LinearLayout(this);
+    body.setOrientation(LinearLayout.VERTICAL);
+    int pad = Math.round(24 * getResources().getDisplayMetrics().density);
+    body.setPadding(pad, pad, pad, pad);
+    var scroll = new ScrollView(this);
+    scroll.addView(body);
+    setContentView(scroll);
+    status = new TextView(this);
+    body.addView(status);
+    inspect = new Button(this);
+    inspect.setText(UiText.choose("检查 APK 的 SHA-256", "Inspect APK SHA-256"));
+    inspect.setOnClickListener(v -> picker.launch(new String[] {"application/vnd.android.package-archive"}));
+    body.addView(inspect);
+    agent = new Button(this);
+    agent.setText(UiText.choose("Agent 工具", "Agent tools"));
+    agent.setOnClickListener(v -> AppForgeAgentDialog.open(this));
+    body.addView(agent);
+    access = new Button(this);
+    body.addView(access);
+    if (AppForgeAccess.needsRetirement(this)) retire();
+    else restricted();
+  }
+
+  private void restricted() {
+    status.setText(UiText.choose("受限模式 · APK 校验", "Restricted · APK inspection"));
+    inspect.setEnabled(true);
+    agent.setEnabled(true);
+    access.setEnabled(true);
+    access.setText(UiText.choose("开启完全访问", "Enable full access"));
+    access.setOnClickListener(v -> confirm());
+  }
+
+  private void retire() {
+    status.setText(UiText.choose("正在确认完整工作台退出…", "Verifying full workbench shutdown…"));
+    inspect.setEnabled(false);
+    agent.setEnabled(false);
+    access.setEnabled(false);
+    AppForgeAccess.restrict(this).whenComplete((ignored, error) -> runOnUiThread(() -> {
+      if (isFinishing() || isDestroyed()) return;
+      if (error == null) {
+        restricted();
+      } else {
+        status.setText(UiText.choose("退出尚未确认，请重试。", "Shutdown unconfirmed. Retry."));
+        access.setText(UiText.choose("重新确认退出", "Retry shutdown"));
+        access.setOnClickListener(v -> retire());
+        access.setEnabled(true);
+      }
+    }));
+  }
+
+  private void confirm() {
+    new DshaDialogBuilder(this)
+        .setTitle(UiText.choose("开启完全访问？", "Enable full access?"))
+        .setMessage(UiText.choose(
+            "本次应用会话将开放完整工作台。Shell 和插件可读写本应用可访问的文件并发起网络请求。Android 系统权限仍需单独授权。",
+            "This app session will open the full workbench. Shell and plugins can access app-visible files and the network. Android permissions still require separate grants."))
+        .setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton(UiText.choose("开启", "Enable"), (dialog, which) -> {
+          try {
+            AppForgeAccess.confirmFullAccess(this);
+            startActivity(new Intent(this, MainActivity.class));
+            finish();
+          } catch (IOException error) {
+            status.setText(UiText.choose("完全访问开启失败。", "Full access could not be enabled."));
+          }
+        })
+        .show();
+  }
+}

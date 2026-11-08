@@ -60,6 +60,7 @@
         <activity android:name=".ui.BrowserOriginRestoreActivity" android:exported="false" />
         <activity android:name=".ui.CommunityActivity" android:exported="false" />
         <activity android:name=".ui.OnboardingPrepareActivity" android:exported="false" />
+        <activity android:name=".ui.AppForgeAccessActivity" android:exported="false" />
 
         <activity android:name=".ui.AccessibilitySetupActivity" android:exported="false" />
         <activity

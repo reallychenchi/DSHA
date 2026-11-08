@@ -240,8 +240,10 @@ public class DshaApp extends Application
             return selected;
           }
         });
-    com.deepseekharness.app.backup.AutomaticBackups.schedule(this);
-    com.deepseekharness.app.backup.PostUpgradeCleanupService.schedule(this);
+    if (!com.deepseekharness.app.core.AppForgeAccess.enabled()) {
+      com.deepseekharness.app.backup.AutomaticBackups.schedule(this);
+      com.deepseekharness.app.backup.PostUpgradeCleanupService.schedule(this);
+    }
     com.deepseekharness.app.core.DiagnosticLog.installCrashHandler(this);
     registerActivityLifecycleCallbacks(new com.deepseekharness.app.ui.ModernAndroidUi());
     registerActivityLifecycleCallbacks(new ForegroundActivity());

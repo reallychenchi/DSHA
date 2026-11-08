@@ -16,6 +16,8 @@ public final class RecoveryService extends Service {
   private String actionIdentity = "";
 
   public static void start(Context context, String temporaryKey) throws IOException {
+    if (!com.deepseekharness.app.core.AppForgeAccess.allowsWorkbench())
+      throw new IOException("APPFORGE_RESTRICTED");
     Intent intent = new Intent(context, RecoveryService.class).setAction("start");
     if (temporaryKey != null && !temporaryKey.isEmpty())
       intent.putExtra("temporary_key", temporaryKey);

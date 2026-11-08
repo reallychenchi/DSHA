@@ -741,7 +741,8 @@ public final class HttpShellService {
       String cmd = selected.commandParameter() ? getParam(queryOf(path), "cmd", "") : "";
       java.util.List<String> tokenHeaders = request.values("X-Token");
       boolean authed =
-          com.deepseekharness.app.util.BridgeCredentialAuth.authorized(
+          com.deepseekharness.app.core.AppForgeAccess.allowsWorkbench()
+              && com.deepseekharness.app.util.BridgeCredentialAuth.authorized(
               path, tokenHeaders, authToken.isEmpty() ? ensureToken() : authToken);
       // 预连接与未完成鉴权的 socket 不读写环境，不能占住维护屏障。
       try (com.deepseekharness.app.core.RuntimeTasks work =

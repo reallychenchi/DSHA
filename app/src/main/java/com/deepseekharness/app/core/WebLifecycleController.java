@@ -143,6 +143,11 @@ final class WebLifecycleController {
   }
 
   public void restoreRunningWebSession(Runnable completed) {
+    if (!AppForgeAccess.allowsWorkbench()) {
+      if (completed != null)
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(completed);
+      return;
+    }
     synchronized (lifecycle) {
       if (lifecycle.generation() != 0 || state.restoreChecked) {
         if (completed != null)
@@ -593,6 +598,7 @@ final class WebLifecycleController {
 
   /** 地址可以复用，网页只能属于本次仍存活且已经鉴权的正式实例。 */
   public com.deepseekharness.app.util.PreviewPageSession.Identity getReadyWebPageIdentity() {
+    if (!AppForgeAccess.allowsWorkbench()) return null;
     synchronized (lifecycle) {
       WebRun run = state.currentRun;
       return readyWebPageIdentity(
@@ -758,6 +764,7 @@ final class WebLifecycleController {
       boolean safeMode,
       long admissionGeneration,
       com.deepseekharness.app.util.WebStartProtection.Ticket protection) {
+    if (!AppForgeAccess.allowsWorkbench()) return false;
     synchronized (lifecycle) {
       if (lifecycle.generation() != admissionGeneration) return false;
       if (protection != null && !state.startProtection.canAdmit(protection)) return false;
@@ -945,7 +952,7 @@ final class WebLifecycleController {
               preferred,
               config.fallbackWebPort(preferred),
               com.deepseekharness.app.util.WebPortPolicy::available);
-      if (!lifecycle.isCurrent(generation)) return;
+      if (!lifecycle.isCurrent(generation) || !AppForgeAccess.allowsWorkbench()) return;
       run.port = ports.listen;
       if (preferred > 0 && ports.fallback()) {
         reportStatus(
@@ -962,7 +969,7 @@ final class WebLifecycleController {
               StartupPipeline.legacyCredentialEnvironment(
                   config.readApiKey(), warning -> reportStatus(generation, onStatus, warning)));
       synchronized (lifecycle) {
-        if (!lifecycle.isCurrent(generation)) return;
+        if (!lifecycle.isCurrent(generation) || !AppForgeAccess.allowsWorkbench()) return;
         if (run.registration != null) run.registration.revoke();
         run.registration =
             new com.deepseekharness.app.util.AgentTaskRegistration(generation, run.instanceId);

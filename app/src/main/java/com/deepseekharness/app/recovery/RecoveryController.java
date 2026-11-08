@@ -106,6 +106,7 @@ public final class RecoveryController {
 
   /** API Key 只进入本次进程环境；不会写入正式 ConfigStore、日志或应急 profile。 */
   public synchronized boolean start(String temporaryApiKey) {
+    if (!com.deepseekharness.app.core.AppForgeAccess.allowsWorkbench()) return false;
     if (resetBlocked
         || snapshot.busy
         || snapshot.ready

@@ -32,6 +32,7 @@ public class WelcomeActivity extends AppCompatActivity {
   @Override
   protected void onCreate(@Nullable Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
+    if (AppForgeAccessActivity.redirectRestricted(this)) return;
     setContentView(R.layout.activity_welcome);
 
     ViewPager2 pager = findViewById(R.id.welcome_pager);

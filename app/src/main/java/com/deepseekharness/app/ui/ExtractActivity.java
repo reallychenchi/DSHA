@@ -39,6 +39,7 @@ public class ExtractActivity extends AppCompatActivity {
   @Override
   protected void onCreate(@Nullable Bundle saved) {
     super.onCreate(saved);
+    if (AppForgeAccessActivity.redirectRestricted(this)) return;
     setContentView(R.layout.activity_extract);
     controller = HarnessController.get(this);
     task = BackupTask.get(this);
@@ -318,6 +319,7 @@ public class ExtractActivity extends AppCompatActivity {
   @Override
   protected void onResume() {
     super.onResume();
+    if (task == null || AppForgeAccessActivity.redirectRestricted(this)) return;
     cachedReady = null;
     main.post(refresh);
   }

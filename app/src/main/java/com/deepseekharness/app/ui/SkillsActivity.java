@@ -87,6 +87,7 @@ public final class SkillsActivity extends AppCompatActivity {
   @Override
   protected void onCreate(Bundle saved) {
     super.onCreate(saved);
+    if (AppForgeAccessActivity.redirectRestricted(this)) return;
     model = new ViewModelProvider(this).get(Model.class);
     ScrollView scroll = new ScrollView(this);
     scroll.setFillViewport(true);
@@ -119,6 +120,8 @@ public final class SkillsActivity extends AppCompatActivity {
         button(
             body, t("导入 SKILL.md", "Import SKILL.md"), () -> picker.launch(new String[] {"*/*"}));
     refreshButton = button(body, t("刷新技能", "Refresh skills"), () -> start(null));
+    if (com.deepseekharness.app.core.AppForgeAccess.enabled())
+      button(body, t("验证本地 Skill 加载", "Verify local Skill loading"), this::verifyLocalSkill);
     cancelButton = button(body, t("取消读取", "Cancel reading"), model::cancel);
     status = text(body, "", 14, R.color.text);
     status.setTextIsSelectable(true);
@@ -137,6 +140,41 @@ public final class SkillsActivity extends AppCompatActivity {
           cancelButton.setEnabled(active && !model.committing);
         });
     if (model.catalogue.getValue() == null && !model.working.get()) start(null);
+  }
+
+  private void verifyLocalSkill() {
+    if (!com.deepseekharness.app.core.AppForgeAccess.allowsWorkbench()
+        || !model.working.compareAndSet(false, true)) return;
+    var owner = model;
+    var app = getApplicationContext();
+    owner.busy.setValue(true);
+    owner.result.setValue(new Result("READING", "", ""));
+    new Thread(() -> {
+      try (RuntimeTasks task = RuntimeTasks.begin("验证本地 Skill");
+           var input = app.getAssets().open("appforge-local-skill-probe.mjs");
+           var reader = new java.io.BufferedReader(
+               new java.io.InputStreamReader(input, java.nio.charset.StandardCharsets.UTF_8))) {
+        if (!com.deepseekharness.app.core.AppForgeAccess.allowsWorkbench())
+          throw new IOException("APPFORGE_RESTRICTED");
+        String script = reader.lines().collect(java.util.stream.Collectors.joining("\n"));
+        var run = com.deepseekharness.app.core.HarnessController.get(app).proot()
+            .execAndReadWithProotResult(
+                "unset APPFORGE_DSH_HOME APPFORGE_DSH_MODULES; node --input-type=module -e "
+                    + com.deepseekharness.app.util.ShellQuote.arg(script), 15_000);
+        String output = com.deepseekharness.app.util.GuestCommandOutcome.requireCompleted(run, "APPFORGE_SKILL");
+        if (!output.lines().anyMatch("APPFORGE_LOCAL_SKILL_LOADED"::equals))
+          throw new IOException("APPFORGE_SKILL_RECEIPT_MISSING");
+        owner.result.postValue(new Result("APPFORGE_SKILL_LOADED", "", ""));
+      } catch (Exception failure) {
+        if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+        com.deepseekharness.app.core.DiagnosticLog.record(
+            app, "APPFORGE_SKILL_CHECK_FAILED", failure.getMessage());
+        owner.result.postValue(new Result("APPFORGE_SKILL_FAILED", "", ""));
+      } finally {
+        owner.working.set(false);
+        owner.busy.postValue(false);
+      }
+    }, "appforge-skill-check").start();
   }
 
   private int dp(int value) {
@@ -352,6 +390,9 @@ public final class SkillsActivity extends AppCompatActivity {
           t("选择技能文件后可查看内容并复制调用命令。", "Select a skill to view its contents and copy its invocation.");
       case "READING" -> t("正在读取用户技能…", "Reading user skills…");
       case "IMPORTING" -> t("正在读取并检查 SKILL.md…", "Reading and checking SKILL.md…");
+      case "APPFORGE_SKILL_LOADED" -> "PASS · APPFORGE_LOCAL_SKILL_LOADED";
+      case "APPFORGE_SKILL_FAILED" ->
+          t("验证失败。请先导入 AppForge 测试用 SKILL.md，再查看诊断。", "Import the AppForge test SKILL.md and check diagnostics.");
       case "IMPORTED" ->
           f(
               "已导入技能：%s\n%s\nDSH 会在后续请求中发现此技能；若目录尚未刷新，可重启 Web。",

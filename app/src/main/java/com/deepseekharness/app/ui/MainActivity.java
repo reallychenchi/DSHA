@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.fragment.app.Fragment;
 
 import com.deepseekharness.app.R;
+import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.core.ConfigStore;
 import com.deepseekharness.app.core.HarnessController;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
@@ -85,7 +86,8 @@ public class MainActivity extends AppCompatActivity {
 
   @Override
   protected void onCreate(@Nullable Bundle savedInstanceState) {
-    super.onCreate(savedInstanceState);
+    super.onCreate(AppForgeAccess.allowsWorkbench() ? savedInstanceState : null);
+    if (AppForgeAccess.enabled() && AppForgeAccessActivity.redirectRestricted(this)) return;
 
     BrowserTasks.entry("CREATE", getIntent());
     if (resumeBackground(getIntent())) {
@@ -217,10 +219,31 @@ public class MainActivity extends AppCompatActivity {
   private void showMain(
       Bundle savedInstanceState, ConfigStore config, HarnessController controller) {
     if (mainReady || isFinishing() || isDestroyed()) return;
+    if (AppForgeAccessActivity.redirectRestricted(this)) return;
     mainReady = true;
     if (entryOverlay != null && entryOverlay.getParent() instanceof android.view.ViewGroup parent)
       parent.removeView(entryOverlay);
     entryOverlay = null;
+    if (AppForgeAccess.enabled()) {
+      TextView pageTitle = findViewById(R.id.app_title);
+      pageTitle.setSingleLine(true);
+      pageTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+      findViewById(R.id.appforge_access_bar).setVisibility(android.view.View.VISIBLE);
+      TextView accessStatus = findViewById(R.id.appforge_access_status);
+      accessStatus.setText(com.deepseekharness.app.util.UiText.choose("完全访问", "Full access"));
+      android.widget.Button agent = findViewById(R.id.appforge_agent_tools);
+      agent.setText(com.deepseekharness.app.util.UiText.choose("Agent 工具", "Agent tools"));
+      agent.setOnClickListener(v -> AppForgeAgentDialog.open(this));
+      android.widget.Button access = findViewById(R.id.appforge_access_exit);
+      access.setText(com.deepseekharness.app.util.UiText.choose("退出", "Exit"));
+      access.setContentDescription(
+          com.deepseekharness.app.util.UiText.choose("退出完全访问", "Exit full access"));
+      access.setOnClickListener(v -> {
+        AppForgeAccess.restrict(this);
+        AppForgeAccessActivity.open(this);
+        finish();
+      });
+    }
     findViewById(R.id.btn_tasks)
         .setContentDescription(
             com.deepseekharness.app.util.UiText.choose("后台任务", "Background tasks"));
@@ -437,6 +460,7 @@ public class MainActivity extends AppCompatActivity {
   @Override
   protected void onNewIntent(Intent intent) {
     super.onNewIntent(intent);
+    if (AppForgeAccessActivity.redirectRestricted(this)) return;
     setIntent(intent);
     BrowserTasks.entry("NEW_INTENT", intent);
     if (resumeBackground(intent)) return;
@@ -588,6 +612,8 @@ public class MainActivity extends AppCompatActivity {
   @Override
   protected void onResume() {
     super.onResume();
+    if (AppForgeAccess.enabled()
+        && (isFinishing() || AppForgeAccessActivity.redirectRestricted(this))) return;
     if (discardedLauncherEntry) return;
     BrowserTasks.entry("RESUME", getIntent());
     // 已核验的同代网页先恢复，避免入口检查完成后遗漏唯一一次 onResume。

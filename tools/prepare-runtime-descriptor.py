@@ -33,7 +33,10 @@ def build_descriptor(root):
     root = Path(root)
     assets = root / 'app/src/main/assets'
     spec = load(root)
-    inputs = {p.relative_to(assets).as_posix(): digest(p) for p in asset_paths(root, spec)}
+    # The published descriptor uses Windows path ordering. Keep its bytes portable.
+    paths = sorted(asset_paths(root, spec),
+                   key=lambda path: (tuple(part.lower() for part in path.parts), path.parts))
+    inputs = {path.relative_to(assets).as_posix(): digest(path) for path in paths}
     launchers = {name: digest(path) for name, path in launcher_paths(root, spec).items()}
     version = json.loads((root / 'tools/dsh-runtime/package.json').read_text(encoding='utf8'))['dependencies']['@deepseek-ai/dsh']
     previous = READ_COMPATIBILITY.get(version, [])

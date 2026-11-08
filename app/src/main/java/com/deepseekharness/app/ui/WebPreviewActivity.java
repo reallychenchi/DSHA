@@ -303,6 +303,7 @@ public class WebPreviewActivity extends PictureInPictureActivity implements WebF
   @Override
   protected void onCreate(@Nullable Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
+    if (AppForgeAccessActivity.redirectRestricted(this)) return;
     closeOriginRestorePreview = BrowserOriginRestore.registerPreview(this);
     microphone = new BrowserMicrophone(this);
     retained = new androidx.lifecycle.ViewModelProvider(this).get(Retained.class);
@@ -1420,6 +1421,7 @@ public class WebPreviewActivity extends PictureInPictureActivity implements WebF
   @Override
   protected void onResume() {
     super.onResume();
+    if (retained == null || AppForgeAccessActivity.redirectRestricted(this)) return;
     browserResumed = true;
     if (synchronizeWebSession()) return;
     continueInitialNavigation();
@@ -1438,6 +1440,7 @@ public class WebPreviewActivity extends PictureInPictureActivity implements WebF
   protected void onNewIntent(Intent intent) {
     boolean explicitFullEntry = "FULL".equals(intent.getStringExtra(BrowserConversationRoute.MODE));
     super.onNewIntent(intent);
+    if (AppForgeAccessActivity.redirectRestricted(this)) return;
     setIntent(intent);
     var controller = com.deepseekharness.app.core.HarnessController.get(this);
     var displayIdentity = retained == null ? null : retained.pageSession.identity();
@@ -1579,6 +1582,10 @@ public class WebPreviewActivity extends PictureInPictureActivity implements WebF
 
   @Override
   protected void onDestroy() {
+    if (retained == null) {
+      super.onDestroy();
+      return;
+    }
     BrowserConversationRoute.unregister(this);
     com.deepseekharness.app.core.HarnessController.get(this)
         .removeReadyWebPageListener(runtimeChanged);
@@ -1616,7 +1623,7 @@ public class WebPreviewActivity extends PictureInPictureActivity implements WebF
       out.putString(STATE_PAGE_INSTANCE, identity.instanceId());
       out.putString(STATE_PAGE_URL, identity.authUrl());
     }
-    if (emptyHostRetirementPending && webView == null && retained.view == null)
+    if (retained != null && emptyHostRetirementPending && webView == null && retained.view == null)
       out.putBoolean("browser-retire-empty-host", true);
     super.onSaveInstanceState(out);
   }

@@ -99,6 +99,7 @@ public class DeviceBridgeService extends Service {
   }
 
   public static boolean apply(Context ctx) {
+    if (!com.deepseekharness.app.core.AppForgeAccess.allowsWorkbench()) return false;
     if (!isAdbEnabled(ctx)) return false;
     if (!com.deepseekharness.app.bridge.LocalNetworkAccess.granted(ctx)) {
       adbState = "permission_required";

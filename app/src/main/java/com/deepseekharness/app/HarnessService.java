@@ -209,6 +209,10 @@ public class HarnessService extends Service {
       stopSelf();
       return START_NOT_STICKY;
     }
+    if (!com.deepseekharness.app.core.AppForgeAccess.allowsWorkbench()) {
+      stopSelf();
+      return START_NOT_STICKY;
+    }
     if (intent != null && ACTION_PREPARE.equals(intent.getAction())) {
       String id = intent.getStringExtra(PREPARATION);
       if (!c.webStartProtection().matches(id)) {

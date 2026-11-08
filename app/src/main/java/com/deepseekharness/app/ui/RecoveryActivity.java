@@ -35,6 +35,7 @@ public final class RecoveryActivity extends AppCompatActivity {
   @Override
   protected void onCreate(Bundle saved) {
     super.onCreate(saved);
+    if (AppForgeAccessActivity.redirectRestricted(this)) return;
     controller = RecoveryController.get(this);
     page = new CardPage(this, t("应急 DSH", "Emergency DSH"), "");
     setContentView(page.root);
@@ -460,6 +461,7 @@ public final class RecoveryActivity extends AppCompatActivity {
   @Override
   protected void onResume() {
     super.onResume();
+    if (controller == null || AppForgeAccessActivity.redirectRestricted(this)) return;
     resumed = true;
     main.post(refresh);
   }

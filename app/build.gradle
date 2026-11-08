@@ -51,6 +51,7 @@ android {
         minSdk 30
         targetSdk 37
         buildConfigField 'String', 'BUNDLED_PNPM_VERSION', '"' + bundledTools.pnpm.version + '"'
+        buildConfigField 'boolean', 'APPFORGE_SPRINT0', 'false'
         versionCode 190
         // DSHA 修订号 + 固定的北京时间戳 + 内置 DSH 版本；同一交付重建不变。
         versionName "0.2.1-rc.2-20261022.2100-dsh0.2.1-rc.2"
@@ -107,6 +108,8 @@ android {
     buildTypes {
         debug {
             debuggable true
+            if (project.findProperty('appforgeSprint0') == 'true')
+                buildConfigField 'boolean', 'APPFORGE_SPRINT0', 'true'
         }
         release {
             minifyEnabled false
