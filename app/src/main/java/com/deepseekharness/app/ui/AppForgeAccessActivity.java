@@ -22,6 +22,7 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
   private TextView status;
   private Button inspect;
   private Button agent;
+  private Button installed;
   private Button access;
   private final androidx.activity.result.ActivityResultLauncher<String[]> picker =
       registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
@@ -82,6 +83,12 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
     agent.setText(UiText.choose("Agent 工具", "Agent tools"));
     agent.setOnClickListener(v -> AppForgeAgentDialog.open(this));
     body.addView(agent);
+    installed = new Button(this);
+    installed.setText(UiText.choose("已安装应用", "Installed apps"));
+    if (android.os.Build.VERSION.SDK_INT >= 30) {
+      installed.setOnClickListener(v -> AppForgeInstalledApkDialog.open(this, installed));
+      body.addView(installed);
+    }
     access = new Button(this);
     body.addView(access);
     if (AppForgeAccess.needsRetirement(this)) retire();
@@ -92,6 +99,7 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
     status.setText(UiText.choose("受限模式 · APK 校验", "Restricted · APK inspection"));
     inspect.setEnabled(true);
     agent.setEnabled(true);
+    installed.setEnabled(true);
     access.setEnabled(true);
     access.setText(UiText.choose("开启完全访问", "Enable full access"));
     access.setOnClickListener(v -> confirm());
@@ -101,6 +109,7 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
     status.setText(UiText.choose("正在确认完整工作台退出…", "Verifying full workbench shutdown…"));
     inspect.setEnabled(false);
     agent.setEnabled(false);
+    installed.setEnabled(false);
     access.setEnabled(false);
     AppForgeAccess.restrict(this).whenComplete((ignored, error) -> runOnUiThread(() -> {
       if (isFinishing() || isDestroyed()) return;
