@@ -17,11 +17,17 @@ try {
   await ctx.plugin(SkillRegistry);
   await ctx.plugin(filesystem, { dshHome: home, agentsHome: '/root/.agents', watch: false });
   const result = await ctx.skills.get(name, { signal: AbortSignal.timeout(5000) });
+  const dir = join(home, 'skills', name);
   if (mode === 'disabled') {
-    if (result !== undefined) throw Error('APPFORGE_SKILL_ZIP_STILL_VISIBLE');
+    if (result?.resourceBase?.path === dir) {
+      const active = await readFile(join(dir, '.appforge-archive-sha256'), 'utf8').catch(error => {
+        if (error.code === 'ENOENT') return '';
+        throw error;
+      });
+      if (active === sha) throw Error('APPFORGE_SKILL_ZIP_STILL_VISIBLE');
+    }
     console.log('APPFORGE_SKILL_ZIP_ABSENT');
   } else {
-    const dir = join(home, 'skills', name);
     if (result?.provider !== 'filesystem' || result.source !== 'user-dsh'
         || result.resourceBase?.path !== dir || typeof result.content !== 'string'
         || (await readFile(join(dir, '.appforge-archive-sha256'), 'utf8')) !== sha)

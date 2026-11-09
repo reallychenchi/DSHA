@@ -42,15 +42,9 @@ final class AppForgeSkillZipDialog {
   }
 
   static void manage(AppCompatActivity activity) {
-    var context = activity.getApplicationContext();
-    work(activity, () -> {
-      var fs = new AndroidBackupFileSystem();
-      var inbox = new SkillZipInbox(context.getNoBackupFilesDir().getCanonicalFile().toPath());
-      var projection = new SkillZipProjection(fs, context.getFilesDir().getCanonicalFile(), inbox);
+    versions(activity, (inbox, fs, projection) -> {
       var rows = new java.util.ArrayList<Row>();
-      try (RuntimeTasks ignored = RuntimeTasks.begin("查看 Skill ZIP")) {
-        for (var version : inbox.list(fs)) rows.add(new Row(version, projection.enabled(version)));
-      }
+      for (var version : inbox.list(fs)) rows.add(new Row(version, projection.enabled(version)));
       return rows;
     }, rows -> {
       if (rows.isEmpty()) {
@@ -61,26 +55,103 @@ final class AppForgeSkillZipDialog {
       new DshaDialogBuilder(activity)
           .setTitle(UiText.choose("Skill ZIP 版本", "Skill ZIP versions"))
           .setItems(rows.stream().map(Row::label).toArray(String[]::new),
-              (dialog, which) -> actions(activity, rows.get(which)))
+              (dialog, which) -> {
+                Row selected = rows.get(which);
+                Row current = rows.stream().filter(row -> row.enabled && !row.equals(selected)
+                    && row.version.name().equals(selected.version.name())).findFirst().orElse(null);
+                actions(activity, selected, current);
+              })
           .setNegativeButton(android.R.string.cancel, null).show();
     });
   }
 
-  private static void actions(AppCompatActivity activity, Row row) {
+  private static void actions(AppCompatActivity activity, Row row, Row current) {
     new DshaDialogBuilder(activity)
         .setTitle(row.version.name())
         .setMessage(row.label() + "\n\n" + UiText.choose(
             "启用后 Harness 可以读取此技能。验证只读取技能正文。",
             "Enabling lets Harness read this skill. Verification reads only the skill text."))
-        .setNegativeButton(android.R.string.cancel, null)
+        .setNegativeButton(row.enabled ? UiText.choose("取消", "Cancel") : UiText.choose("卸载版本", "Uninstall version"),
+            (dialog, which) -> {
+              if (!row.enabled) confirmUninstall(activity, row.version);
+            })
         .setNeutralButton(UiText.choose("验证 Harness 加载", "Verify Harness loading"),
             (dialog, which) -> verify(activity, row))
         .setPositiveButton(row.enabled ? UiText.choose("停用 Skill", "Disable Skill")
-            : UiText.choose("启用 Skill", "Enable Skill"), (dialog, which) -> toggle(activity, row))
+            : current == null ? UiText.choose("启用 Skill", "Enable Skill")
+                : UiText.choose("审查版本切换", "Review version switch"), (dialog, which) -> {
+                  if (current == null) toggle(activity, row);
+                  else reviewSwitch(activity, current.version, row.version);
+                })
         .show();
   }
 
   private static void toggle(AppCompatActivity activity, Row row) {
+    versions(activity, (inbox, fs, projection) -> {
+      projection.setEnabled(row.version, !row.enabled);
+      return new Row(row.version, projection.enabled(row.version));
+    }, updated -> actions(activity, updated, null));
+  }
+
+  private static void reviewSwitch(AppCompatActivity activity, SkillZipInbox.Version current,
+      SkillZipInbox.Version candidate) {
+    versions(activity, (inbox, fs, projection) -> projection.review(current, candidate), diff -> {
+      var text = new StringBuilder()
+          .append(UiText.choose("当前版本", "Current version")).append("\n")
+          .append(current.origin().label()).append("\nSHA-256 ").append(current.sha()).append("\n\n")
+          .append(UiText.choose("拟启用版本", "Selected version")).append("\n")
+          .append(candidate.origin().label()).append("\nSHA-256 ").append(candidate.sha());
+      section(text, UiText.choose("新增文件", "Added files"), diff.added());
+      section(text, UiText.choose("删除文件", "Removed files"), diff.removed());
+      section(text, UiText.choose("变更文件", "Changed files"), diff.changed());
+      section(text, UiText.choose("新增脚本或可执行文件", "New scripts or executables"), diff.executable());
+      if (!diff.declarations().isEmpty()) {
+        text.append("\n\n").append(UiText.choose("权限、依赖及调用声明变化", "Permission, dependency and invocation changes"));
+        for (var item : diff.declarations()) {
+          text.append("\n").append(item.name()).append("\n− ").append(item.before())
+              .append("\n+ ").append(item.after());
+        }
+      }
+      text.append("\n\n").append(UiText.choose("当前版本将保留，可用同一流程回退。",
+          "The current version is kept for rollback through this same flow."));
+      var body = new TextView(activity);
+      int padding = Math.round(24 * activity.getResources().getDisplayMetrics().density);
+      body.setPadding(padding, 0, padding, 0);
+      body.setTextIsSelectable(true);
+      body.setText(text);
+      var scroll = new ScrollView(activity);
+      scroll.addView(body);
+      new DshaDialogBuilder(activity).setTitle(UiText.choose("审核 Skill 版本切换", "Review Skill version switch"))
+          .setView(scroll).setNegativeButton(android.R.string.cancel, null)
+          .setPositiveButton(UiText.choose("确认切换", "Confirm switch"), (dialog, which) ->
+              versions(activity, (inbox, fs, projection) -> {
+                projection.switchVersion(current, candidate);
+                return new Row(candidate, projection.enabled(candidate));
+              }, row -> actions(activity, row, null))).show();
+    });
+  }
+
+  private static void section(StringBuilder text, String title, java.util.List<String> items) {
+    if (!items.isEmpty()) text.append("\n\n").append(title).append("\n").append(String.join("\n", items));
+  }
+
+  private static void confirmUninstall(AppCompatActivity activity, SkillZipInbox.Version version) {
+    new DshaDialogBuilder(activity).setTitle(UiText.choose("卸载停用版本？", "Uninstall disabled version?"))
+        .setMessage(version.name() + "\n" + version.origin().label() + "\nSHA-256 " + version.sha())
+        .setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton(UiText.choose("确认卸载", "Confirm uninstall"), (dialog, which) ->
+            versions(activity, (inbox, fs, projection) -> {
+              projection.uninstall(version);
+              return version.name();
+            }, name -> message(activity, UiText.choose("版本已卸载", "Version uninstalled"), name)))
+        .show();
+  }
+
+  private interface VersionAction<T> {
+    T run(SkillZipInbox inbox, AndroidBackupFileSystem fs, SkillZipProjection projection) throws Exception;
+  }
+
+  private static <T> void versions(AppCompatActivity activity, VersionAction<T> action, Consumer<T> done) {
     var context = activity.getApplicationContext();
     work(activity, () -> {
       var lease = EnvironmentTaskGate.tryAcquire("切换 Skill ZIP");
@@ -92,15 +163,15 @@ final class AppForgeSkillZipDialog {
               throw new IOException("SKILL_BUSY");
             try (RuntimeTasks ignored = RuntimeTasks.begin("切换 Skill ZIP")) {
               var inbox = new SkillZipInbox(context.getNoBackupFilesDir().getCanonicalFile().toPath());
-              var projection = new SkillZipProjection(new AndroidBackupFileSystem(),
-                  context.getFilesDir().getCanonicalFile(), inbox);
-              projection.setEnabled(row.version, !row.enabled);
-              return new Row(row.version, projection.enabled(row.version));
+              var fs = new AndroidBackupFileSystem();
+              var projection = new SkillZipProjection(fs, context.getFilesDir().getCanonicalFile(), inbox);
+              projection.recoverSwitches();
+              return action.run(inbox, fs, projection);
             }
           }
         });
       }
-    }, updated -> actions(activity, updated));
+    }, done);
   }
 
   private static void verify(AppCompatActivity activity, Row row) {

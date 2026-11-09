@@ -74,6 +74,10 @@ public final class SkillZipInbox {
 
   public record Version(String name, String sha, Origin origin) {}
 
+  File rootDirectory() {
+    return root.toFile();
+  }
+
   public List<Version> list(BackupFileSystem fs) throws IOException {
     var directory = root.toFile();
     if (fs.stat(directory).type.equals("MISSING")) return List.of();

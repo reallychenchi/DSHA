@@ -3,9 +3,13 @@ package com.deepseekharness.app.skills;
 import static org.junit.Assert.*;
 
 import com.deepseekharness.app.backup.JvmBackupFileSystem;
+import com.deepseekharness.app.backup.BackupJson;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -19,10 +23,11 @@ public class SkillZipProjectionTest {
   private JvmBackupFileSystem fs;
   private SkillZipInbox.Version version;
   private Path target;
+  private Path files;
 
   @Before
   public void setup() throws Exception {
-    Path files = temp.newFolder().toPath();
+    files = temp.newFolder().toPath();
     Path home = Files.createDirectories(files.resolve("user-data-v5/dsh"));
     target = home.resolve("skills/example-skill");
     fs = new JvmBackupFileSystem();
@@ -68,5 +73,65 @@ public class SkillZipProjectionTest {
         () -> projection.setEnabled(version, false)).getMessage());
     assertTrue(projection.enabled(version));
     assertEquals("changed!", Files.readString(edited));
+  }
+
+  @Test
+  public void reviewsChangesSwitchesRollsBackAndUninstallsOnlyInactiveVersion() throws Exception {
+    var second = second();
+    projection.setEnabled(version, true);
+    var review = projection.review(version, second);
+    assertEquals(List.of("scripts/run.sh"), review.executable());
+    assertTrue(review.added().contains("scripts/run.sh"));
+    assertTrue(review.changed().contains("SKILL.md"));
+    assertTrue(review.declarations().stream().anyMatch(change ->
+        change.name().equals("allowed-tools") && change.after().contains("Bash")));
+    projection.switchVersion(version, second);
+    assertTrue(projection.enabled(second));
+    assertFalse(projection.enabled(version));
+    assertEquals("SKILL_ZIP_DISABLE_FIRST", assertThrows(IOException.class,
+        () -> projection.uninstall(second)).getMessage());
+    projection.switchVersion(second, version);
+    projection.uninstall(second);
+    assertEquals(List.of(version), inbox.list(fs));
+    assertEquals(DOCUMENT, Files.readString(target.resolve("SKILL.md")));
+  }
+
+  @Test
+  public void restoresCurrentVersionWhenSecondMoveFails() throws Exception {
+    var second = second();
+    projection.setEnabled(version, true);
+    var fault = new JvmBackupFileSystem() {
+      @Override public void move(File source, File to) throws IOException {
+        if (to.toPath().equals(target) && source.getParentFile().getName().equals(second.sha()))
+          throw new IOException("TEST_MOVE_FAILURE");
+        super.move(source, to);
+      }
+    };
+    var failing = new SkillZipProjection(fault, files.toFile(), inbox);
+    assertEquals("TEST_MOVE_FAILURE", assertThrows(IOException.class,
+        () -> failing.switchVersion(version, second)).getMessage());
+    assertTrue(projection.enabled(version));
+    assertFalse(projection.enabled(second));
+  }
+
+  @Test
+  public void recoversInterruptedSwitchWithoutActivatingCandidate() throws Exception {
+    var second = second();
+    projection.setEnabled(version, true);
+    fs.atomic(inbox.rootDirectory(), ".switch-" + version.name(),
+        BackupJson.write(Map.of("from", version.sha(), "to", second.sha()), 4096));
+    fs.move(target.toFile(), fs.child(inbox.versionDirectory(fs, version), "inactive"));
+    projection.recoverSwitches();
+    assertTrue(projection.enabled(version));
+    assertFalse(projection.enabled(second));
+    assertFalse(Files.exists(inbox.rootDirectory().toPath().resolve(".switch-" + version.name())));
+  }
+
+  private SkillZipInbox.Version second() throws IOException {
+    var prepared = SkillZipInbox.prepare(SkillZipTest.archive("SKILL.md",
+        DOCUMENT.replace("\n---\n", "\nallowed-tools: Bash\n---\n"),
+        "scripts/run.sh", "echo fixture"));
+    inbox.retain(prepared);
+    return inbox.version(fs, prepared.sha);
   }
 }

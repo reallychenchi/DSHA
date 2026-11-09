@@ -50,6 +50,7 @@ public final class SkillDocument {
 
   public final String name, description, text, body;
   public final boolean modelInvocable, userInvocable, declaresTools;
+  public final Map<String, String> declarations;
 
   private SkillDocument(
       String name,
@@ -58,14 +59,16 @@ public final class SkillDocument {
       String body,
       boolean modelInvocable,
       boolean userInvocable,
-      boolean declaresTools) {
+      Map<String, String> declarations) {
     this.name = name;
     this.description = description;
     this.text = text;
     this.body = body;
     this.modelInvocable = modelInvocable;
     this.userInvocable = userInvocable;
-    this.declaresTools = declaresTools;
+    this.declarations = Collections.unmodifiableMap(declarations);
+    this.declaresTools = declarations.keySet().stream()
+        .anyMatch(key -> !key.equals("disable-model-invocation") && !key.equals("user-invocable"));
   }
 
   public static void filename(String name) throws IOException {
@@ -133,6 +136,15 @@ public final class SkillDocument {
         if (fields.containsKey(legacy)) throw new IOException("SKILL_INVOCATION");
       Boolean disabled = bool(fields.get("disable-model-invocation"));
       Boolean user = bool(fields.get("user-invocable"));
+      Map<String, String> declarations = new LinkedHashMap<>();
+      for (String key : new String[] {"allowed-tools", "permissions", "requires", "dependencies",
+          "compatibility", "metadata", "disable-model-invocation", "user-invocable"}) {
+        Node value = fields.get(key);
+        if (value == null) continue;
+        var serialized = new java.io.StringWriter();
+        yaml.serialize(value, serialized);
+        declarations.put(key, serialized.toString().trim());
+      }
       return new SkillDocument(
           name,
           description,
@@ -140,8 +152,7 @@ public final class SkillDocument {
           text.substring(body).trim(),
           !Boolean.TRUE.equals(disabled),
           !Boolean.FALSE.equals(user),
-          Set.of("allowed-tools", "permissions", "requires", "dependencies", "compatibility", "metadata")
-              .stream().anyMatch(fields::containsKey));
+          declarations);
     } catch (IOException invalid) {
       throw invalid;
     } catch (RuntimeException invalid) {
