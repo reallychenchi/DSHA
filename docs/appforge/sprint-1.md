@@ -69,3 +69,10 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 签名产物包名为 `cn.appforge.sprint1.adpatched`，SHA-256 为 `e98e2f6fc9f1b441727a1db7736114dc468de3ed026f89e2ec23603fb8f177cf`。独立工具确认对齐、签名和包名，资源值从 `true` 变为 `false`，DEX 摘要一致。
 - 为取得干净目标，仅备份和重置此前生成的共存夹具，先验证系统包清单及安装路径均无该包。第一次在系统安装器取消，目标仍未安装。第二次通过 ColorOS 首次安装确认，系统记录安装器为 `com.android.packageinstaller`，首次安装和最后更新时间均为本次，两个回执均记录交接前目标未安装。设备安装包的 SHA-256 与该任务签名产物一致。
 - 两包分别冷启动，均显示 `AppForge article`，仅原版显示 `Sponsored fixture banner`。原版一直保留，前后 SHA-256 均为 `1f99c78a2ba3d627e41b17f484c00f9efd3f3646d9e930ebfac8fea5795d2dae`。App 回到受限模式，仍可从任务历史打开两条回执。ADB 用于夹具准备、操作 Android 界面和取证，产品使用普通应用 UID，由系统安装器执行安装。证据位于本地 `build/appforge/sprint1-e01/`。
+
+## E04 资源失配
+
+- 受管配方仅接受一个默认为 `true`、且无其他配置覆盖的目标布尔值。分析和构建均核对条件。失配时 Harness 返回固定阶段回执，Android 只接受完整非零退出中的单条匹配回执，分别显示分析停止或构建停止。其他命令失败保留既有错误处理。
+- OPPO `3bf35552` 安装候选 `AppForge-Sprint1-ResourceMismatch.apk`，安装摘要为 `f8021ac18e8e54d9acf845f11ba61335a2719797cc9f17d847101b54de4e63fe`。59 项定向 JVM 测试通过，包含阶段匹配与重复回执拦截。直接启动 PRoot 的前置探针因缺少原生授权上下文被拒绝，失败记录保留。
+- 通过 App 自带终端，在原生授权环境下调用候选包内的同一执行器。三份自有副本分别含默认值 `false`、缺少目标资源、夜间配置覆盖。分析均以退出码 `1` 和 `APPFORGE_HARNESS_RECIPE_MISMATCH analyze` 停止，工作区无计划或改造 APK。另以测试计划调用构建，默认值 `false` 的副本返回 `APPFORGE_HARNESS_RECIPE_MISMATCH build`，无改造 APK。各副本输入摘要不变。证据位于本地 `build/appforge/sprint1-e04/`。
+- 负向副本只作为隔离工作区输入。用同一候选从应用列表重跑正常夹具，审批后达到 `READY_TO_INSTALL`。原版和已安装共存版摘要保持一致，App 回到受限模式，临时 UI 探针已移除。Android 阶段错误映射已有单元验证，负向任务界面仍待同入口验收。

@@ -8,6 +8,7 @@ import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.core.HarnessController;
 import com.deepseekharness.app.core.RuntimeTasks;
 import com.deepseekharness.app.util.AppForgeFixturePatch;
+import com.deepseekharness.app.util.BoundedProcessRunner;
 import com.deepseekharness.app.util.GuestCommandOutcome;
 import com.deepseekharness.app.util.ShellQuote;
 import java.io.IOException;
@@ -31,6 +32,9 @@ public final class AppForgeHarnessJob {
   private static final String SKILL = "apk-ad-removal";
   private static final String RUNNER = "appforge-harness.mjs";
   private static final String MARKER = "APPFORGE_HARNESS ";
+  private static final String RESOURCE_MISMATCH = "APPFORGE_HARNESS_RECIPE_MISMATCH ";
+  public static final String ANALYZE_RESOURCE_MISMATCH = "APPFORGE_HARNESS_ANALYZE_RECIPE_MISMATCH";
+  public static final String BUILD_RESOURCE_MISMATCH = "APPFORGE_HARNESS_BUILD_RECIPE_MISMATCH";
   private static final String JOBS = ".appforge-jobs";
   private static final String DECISION = "harness-decision";
   static final String APPROVED_PLAN = "approved-plan.json";
@@ -331,12 +335,23 @@ public final class AppForgeHarnessJob {
       command += " " + ShellQuote.arg(choice.version().name()) + " " + ShellQuote.arg(choice.binding());
     }
     var process = HarnessController.get(context).proot().execAndReadWithProotResult(command, 150_000);
-    String output = GuestCommandOutcome.requireCompleted(process, "APPFORGE_HARNESS");
+    String output = requireGuestOutput(process, phase);
     var lines = output.lines().filter(line -> line.startsWith(MARKER)).toArray(String[]::new);
     if (lines.length != 1) throw new IOException("APPFORGE_HARNESS_RECEIPT_MISSING");
     var json = new JSONObject(lines[0].substring(MARKER.length()));
     if (!phase.equals(json.optString("phase"))) throw new IOException("APPFORGE_HARNESS_RECEIPT_MISMATCH");
     return json;
+  }
+
+  static String requireGuestOutput(BoundedProcessRunner.Result result, String phase) throws IOException {
+    if (result != null && result.exitCode == 1 && !result.timedOut && !result.truncated) {
+      var receipts = result.output.lines().filter(line -> line.startsWith(RESOURCE_MISMATCH)).toList();
+      if (receipts.equals(List.of(RESOURCE_MISMATCH + phase))) {
+        if ("analyze".equals(phase)) throw new IOException(ANALYZE_RESOURCE_MISMATCH);
+        if ("build".equals(phase)) throw new IOException(BUILD_RESOURCE_MISMATCH);
+      }
+    }
+    return GuestCommandOutcome.requireCompleted(result, "APPFORGE_HARNESS");
   }
 
   private void copyAsset(String asset, Path to) throws IOException {

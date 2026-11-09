@@ -196,6 +196,12 @@ final class AppForgeHarnessDialog {
       case "APPFORGE_HARNESS_TARGET_CONFLICT" ->
           UiText.choose("共存包名已被不同签名或版本占用，已停止安装。",
               "The variant package has a different signer or version. Installation was blocked.");
+      case AppForgeHarnessJob.ANALYZE_RESOURCE_MISMATCH ->
+          UiText.choose("分析已停止。目标广告资源缺失或与配方不匹配。",
+              "Analysis stopped. The ad resource is missing or does not match the recipe.");
+      case AppForgeHarnessJob.BUILD_RESOURCE_MISMATCH ->
+          UiText.choose("构建已停止。重新检查发现目标广告资源与配方不匹配。",
+              "Build stopped. The ad resource failed the recipe check.");
       default -> code;
     };
     message(activity, UiText.choose("Harness 任务失败", "Harness task failed"), description);

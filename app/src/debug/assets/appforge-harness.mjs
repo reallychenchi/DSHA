@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
-import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -10,6 +10,7 @@ const exec = promisify(execFile);
 const sourcePackage = 'cn.appforge.sprint1.adfixture';
 const targetPackage = 'cn.appforge.sprint1.adpatched';
 const resource = 'fixture_ad_enabled';
+const mismatchReceipt = 'APPFORGE_HARNESS_RECIPE_MISMATCH';
 const recipe = 'appforge-fixture-ad-v1';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const hex = /^[a-f0-9]{64}$/;
@@ -87,12 +88,34 @@ async function decode(name, signal) {
   return { tree, framework };
 }
 
+let resourceMismatch = false;
+function rejectAdFlag() {
+  resourceMismatch = true;
+  throw Error(mismatchReceipt);
+}
+
+async function readBools(file) {
+  try {
+    return await readFile(file, 'utf8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return '';
+  }
+}
+
 async function findAdFlag(tree) {
-  const file = join(tree, 'res/values/bools.xml');
-  const xml = await readFile(file, 'utf8');
-  const matches = [...xml.matchAll(/<bool name="fixture_ad_enabled">(true|false)<\/bool>/g)];
-  if (matches.length !== 1 || matches[0][1] !== 'true') throw Error('APPFORGE_HARNESS_RECIPE_MISMATCH');
-  return { file, xml, old: matches[0][0] };
+  const res = join(tree, 'res');
+  const file = join(res, 'values/bools.xml');
+  const xml = await readBools(file);
+  const definition = new RegExp(`name="${resource}"`, 'g');
+  const original = `<bool name="${resource}">true</bool>`;
+  if ([...xml.matchAll(definition)].length !== 1 || !xml.includes(original)) rejectAdFlag();
+  for (const entry of await readdir(res, { withFileTypes: true })) {
+    if (entry.isDirectory() && entry.name.startsWith('values-')
+        && [...(await readBools(join(res, entry.name, 'bools.xml'))).matchAll(definition)].length > 0)
+      rejectAdFlag();
+  }
+  return { file, xml, old: original };
 }
 
 const ctx = new Context();
@@ -178,6 +201,10 @@ try {
     const result = await invoke('appforge_build_apk', {});
     console.log('APPFORGE_HARNESS ' + JSON.stringify({ phase, ...result }));
   }
+} catch (error) {
+  if (!resourceMismatch) throw error;
+  console.log(`${mismatchReceipt} ${phase}`);
+  process.exitCode = 1;
 } finally {
   await ctx.fiber.dispose();
 }
