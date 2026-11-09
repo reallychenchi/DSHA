@@ -121,7 +121,16 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - OPPO `3bf35552` 安装 `AppForge-Sprint1-SupervisedScript.apk`，设备和候选 SHA-256 为 `375c3706598862d7d028c1da6647a9d5cd3013e35ba1f7e1c46dee98acfc32b9`。56 项定向 JVM 测试通过。自有 ZIP SHA-256 为 `4c840568fe51955ba655328cc996d474a3251ade294b3ebf252f2ca5b23a8324`，由手机 ZIP 审核流程导入并显式启用。
 - 取消审批没有新增执行授权记录。重新打开并批准后，脚本以 UID `99024` 执行，退出码为 0。读取宿主私有文件被拒，访问设备回环套接字也被拒，同一端点对 ADB shell 返回 HTTP 200。脚本另起会话的子进程随隔离实例退出。另一条审批打开后修改自有投影中的脚本，批准时返回 `SKILL_ZIP_PROJECTION_CHANGED`，未新增执行授权记录，测试投影随后恢复为原字节。
 - 对长脚本分别测试主动取消、执行超时和终止宿主进程。主动取消和超时分别返回 `APPFORGE_SCRIPT_CANCELLED` 和 `APPFORGE_SCRIPT_TIMEOUT`。三次均先观察到运行中的隔离实例及另起会话的子进程，操作后两者均退出。宿主冷启动回到受限模式，已安装原版和共存 APK 摘要保持一致。移除临时回环转发，保留已启用的自有测试 Skill 供后续回归。回执位于本地 `build/appforge/sprint1-supervised-script/`。
-- 当前入口用于已启用 ZIP Skill 的 Android Shell 脚本。Harness 发起的通用扩展命令审批、其他解释器和工作区文件传递仍待接入。
+- 当前 Skill 入口用于已启用 ZIP Skill 的 Android Shell 脚本。其他解释器和工作区文件传递仍待接入。
+
+## F10 Harness 扩展命令审批
+
+- 「监督模式 → Agent 工具 → Harness 扩展命令」将用户输入交给已初始化的包内 Harness。受管入口仅注册 `appforge_shell`，不启动普通 Web 工作台或载入用户插件。请求绑定任务 ID、工具名、命令和摘要。原生界面显示完整命令、目标和隔离范围，并在执行前重新比对。
+- 打包版 ToolRuntime 仍使用现有 DSHA 原生同意门禁。首轮真机拒绝了缺少原生同意的调用，独立宿主原始运行时的通过结果未覆盖该门禁。修正版沿用独立应急实例的做法，为每个任务注入专用的本机同意查询客户端和一次性身份。查询端口只允许当前任务持凭据读取身份，全局允许始终为关闭，批准动作只在 Android 界面完成。
+- OPPO `3bf35552` 安装 `AppForge-Sprint1-HarnessCommand-v4.apk`，设备和候选 SHA-256 为 `0c61e41d33ad942c917d0b0cc94505e5a2fd06b281a78f30fcd53d221dc3f3b6`。62 项定向 JVM 测试通过。新增测试覆盖有效凭据、错误凭据、非查询方法和路径、撤销后的查询，以及全局允许保持关闭。
+- 第一次提交自有测试命令 `id` 后选择拒绝，ToolRuntime 收到 `APPFORGE_COMMAND_DENIED`，无新增执行授权。第二次重新审批后返回退出码 0，输出为独立 UID `99028`、SELinux 域 `isolated_app`。回执由同一 ToolRuntime 调用返回，Android 核对命令、决定摘要与结果状态。
+- 审批页打开后，将自有测试请求中的 `id` 改为 `pwd`，批准时返回 `APPFORGE_COMMAND_BINDING`，无新增执行授权。另一次批准 `false` 后，Harness 收到退出码 1。退出监督模式后，App 回到受限模式，未发现此次 ToolRuntime 或隔离 Shell 进程，临时任务目录为空，原版与共存版 APK 摘要均保持一致。回执位于本地 `build/appforge/sprint1-harness-command/`。
+- 此入口验证的是用户输入经受管 ToolRuntime 发起请求。模型会话自动发起的命令、工作区参数传递和宿主被强杀后的临时任务清理仍待补齐。
 
 ## F02 本地 APK 与 E04 Android 界面
 

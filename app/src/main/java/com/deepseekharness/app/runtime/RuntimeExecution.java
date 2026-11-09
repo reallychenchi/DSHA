@@ -239,11 +239,31 @@ final class RuntimeExecution {
   BoundedProcessRunner.Result collect(
       String command, long timeoutMs, boolean proot, ContainerRuntime selected)
       throws IOException, InterruptedException {
+    return collect(() -> proot ? install(command, false) : bounded(command, selected), timeoutMs);
+  }
+
+  BoundedProcessRunner.Result collectAppForgeCommand(String command, long timeoutMs,
+      File consentSdk, Map<String, String> environment) throws IOException, InterruptedException {
+    return collect(() -> {
+      try (RuntimeHostPorts.Scope ignored = ports.open()) {
+        nativeFiles();
+        return start(command, launch(proot()).environment(environment)
+            .bind(consentSdk.getAbsolutePath(), RuntimeLauncherAssets.GUEST + "/native-consent.cjs").build());
+      }
+    }, timeoutMs);
+  }
+
+  private interface StartProcess {
+    Process run() throws IOException;
+  }
+
+  private BoundedProcessRunner.Result collect(StartProcess starter, long timeoutMs)
+      throws IOException, InterruptedException {
     RuntimeWorkPort.Work work = RuntimeWorkPort.begin("容器命令");
     Process process = null;
     Throwable original = null;
     try {
-      process = proot ? install(command, false) : bounded(command, selected);
+      process = starter.run();
       return BoundedProcessRunner.collect(process, timeoutMs, 256 * 1024, Compat::destroy);
     } catch (IOException | InterruptedException | RuntimeException | Error failure) {
       original = failure;

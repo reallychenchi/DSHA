@@ -76,6 +76,13 @@ final class AppForgeAgentDialog {
         AppForgeSupervisedScriptDialog.open(activity);
       });
       body.addView(scripts);
+      var command = new Button(activity);
+      command.setText(UiText.choose("Harness 扩展命令", "Harness extension command"));
+      command.setOnClickListener(v -> {
+        dialog.dismiss();
+        AppForgeHarnessCommandDialog.open(activity);
+      });
+      body.addView(command);
     }
     if (supervisedMode && task != null) {
       var supervised = new Button(activity);

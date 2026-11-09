@@ -85,7 +85,7 @@ public final class AppForgeSupervisedScripts {
       byte[] current = projection.snapshot(preview.version).get(preview.path);
       if (current == null || !preview.sha.equals(AppForgeFixturePatch.digest(current)))
         throw new IOException("APPFORGE_SCRIPT_CHANGED");
-      return AppForgeAccess.startScript(context, preview.request, preview.source)
+      return AppForgeAccess.startScript(context, preview.request, preview.source, "skill-script")
           .thenApply(result -> new Result(result.exit(), result.output()));
     }
   }

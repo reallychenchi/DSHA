@@ -26,6 +26,7 @@ public final class AppForgeAccess {
   private static Process agentProbe;
   private static AppForgeScriptRun script;
   private static AppForgeApproval.Request scriptRequest;
+  private static AppForgeHarnessCommand command;
 
   record Probe(Process process, long generation) {}
 
@@ -45,7 +46,7 @@ public final class AppForgeAccess {
 
   public static synchronized boolean needsRetirement(Context context) {
     return marker(context).exists() || retirement != null && !retirement.isDone()
-        || mode == Mode.RESTRICTED && (agentProbe != null || script != null);
+        || mode == Mode.RESTRICTED && (agentProbe != null || script != null || command != null);
   }
 
   public static synchronized void confirmSupervised(Context context) throws IOException {
@@ -71,8 +72,10 @@ public final class AppForgeAccess {
     if (retirement != null && !retirement.isDone()) return retirement;
     boolean workbench = marker(app).exists();
     AppForgeScriptRun running = script;
+    AppForgeHarnessCommand pendingCommand = command;
+    if (pendingCommand != null) pendingCommand.cancel();
     if (running != null) running.cancel();
-    if (!workbench && agentProbe == null && running == null)
+    if (!workbench && agentProbe == null && running == null && pendingCommand == null)
       return CompletableFuture.completedFuture(null);
     retirement =
         CompletableFuture.runAsync(
@@ -94,6 +97,8 @@ public final class AppForgeAccess {
                 }
                 retireAgentProbe();
                 if (running != null) running.retired().get(6, java.util.concurrent.TimeUnit.SECONDS);
+                if (pendingCommand != null)
+                  pendingCommand.retired().get(6, java.util.concurrent.TimeUnit.SECONDS);
                 if (workbench && !marker(app).delete()) throw new IOException("APPFORGE_RETIREMENT_MARKER");
               } catch (Exception failure) {
                 throw retirementFailure(app, failure);
@@ -131,8 +136,21 @@ public final class AppForgeAccess {
   }
 
   @androidx.annotation.RequiresApi(30)
+  static synchronized void registerCommand(AppForgeHarnessCommand run) throws IOException {
+    requireSupervision();
+    if (command != null || script != null) throw new IOException("APPFORGE_COMMAND_BUSY");
+    command = run;
+    run.retired().thenRun(() -> {
+      synchronized (AppForgeAccess.class) {
+        if (command == run) command = null;
+      }
+    });
+  }
+
+  @androidx.annotation.RequiresApi(30)
   static synchronized CompletableFuture<AppForgeScriptRun.Result> startScript(
-      Context context, AppForgeApproval.Request request, String source) throws IOException {
+      Context context, AppForgeApproval.Request request, String source, String operation)
+      throws IOException {
     requireSupervision();
     approval.consume(request);
     if (script != null) throw new IOException("APPFORGE_SCRIPT_BUSY");
@@ -148,7 +166,7 @@ public final class AppForgeAccess {
         }
       }
     });
-    DiagnosticLog.record(context, "APPFORGE_SCRIPT_APPROVED", "operation=skill-script");
+    DiagnosticLog.record(context, "APPFORGE_SCRIPT_APPROVED", "operation=" + operation);
     return run.result();
   }
 
