@@ -25,6 +25,7 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
   private Button installed;
   private Button modifications;
   private Button access;
+  private AppForgeInstallFlow installFlow;
   private final androidx.activity.result.ActivityResultLauncher<String[]> picker =
       registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
         if (uri == null) return;
@@ -89,15 +90,23 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
     installed.setText(UiText.choose("已安装应用", "Installed apps"));
     modifications.setText(UiText.choose("改造任务", "Modification tasks"));
     if (android.os.Build.VERSION.SDK_INT >= 30) {
+      installFlow = new AppForgeInstallFlow(this);
+      installFlow.restore(state);
       installed.setOnClickListener(v -> AppForgeInstalledApkDialog.open(this, installed));
       body.addView(installed);
-      modifications.setOnClickListener(v -> AppForgePatchDialog.open(this, modifications));
+      modifications.setOnClickListener(v -> AppForgePatchDialog.open(this, modifications, installFlow));
       body.addView(modifications);
     }
     access = new Button(this);
     body.addView(access);
     if (AppForgeAccess.needsRetirement(this)) retire();
     else restricted();
+  }
+
+  @Override
+  protected void onSaveInstanceState(Bundle state) {
+    super.onSaveInstanceState(state);
+    if (android.os.Build.VERSION.SDK_INT >= 30 && installFlow != null) installFlow.save(state);
   }
 
   private void restricted() {

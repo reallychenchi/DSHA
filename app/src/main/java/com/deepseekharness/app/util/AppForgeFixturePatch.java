@@ -18,6 +18,7 @@ import java.util.zip.ZipOutputStream;
 /** 单夹具资源补丁。APK 摘要绑定后才解释固定的资源表布局。 */
 public final class AppForgeFixturePatch {
   public static final String PACKAGE = "cn.appforge.sprint0.closeout";
+  public static final String INSTALL_PACKAGE = "cn.appforge.sprint1.modified";
   public static final String INPUT_SHA =
       "77de674c025be4a1525f7d1ce560069412cfd7ad88960f35a3877d2a8e9ae198";
   public static final String RESOURCE = "string/fixture_message";
@@ -75,8 +76,16 @@ public final class AppForgeFixturePatch {
   }
 
   static byte[] replace(byte[] table) throws IOException {
-    byte[] before = stringPoolEntry(BEFORE);
-    byte[] after = stringPoolEntry(AFTER);
+    return replaceUnique(table, stringPoolEntry(BEFORE), stringPoolEntry(AFTER));
+  }
+
+  public static byte[] forSideBySideInstall(String name, byte[] payload) throws IOException {
+    if (!"AndroidManifest.xml".equals(name) && !RESOURCES.equals(name)) return payload;
+    return replaceUnique(payload, PACKAGE.getBytes(StandardCharsets.UTF_16LE),
+        INSTALL_PACKAGE.getBytes(StandardCharsets.UTF_16LE));
+  }
+
+  private static byte[] replaceUnique(byte[] table, byte[] before, byte[] after) throws IOException {
     int match = -1;
     for (int at = 0; at <= table.length - before.length; at++) {
       if (matches(table, at, before)) {

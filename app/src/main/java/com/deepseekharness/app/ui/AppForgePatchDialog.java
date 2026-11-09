@@ -23,7 +23,7 @@ final class AppForgePatchDialog {
 
   private AppForgePatchDialog() {}
 
-  static void open(AppCompatActivity activity, Button button) {
+  static void open(AppCompatActivity activity, Button button, AppForgeInstallFlow install) {
     work(activity, button, AppForgePatchStore::eligibleTasks, tasks -> {
       if (tasks.isEmpty()) {
         message(activity, UiText.choose("没有可改造的任务", "No supported tasks"),
@@ -35,15 +35,16 @@ final class AppForgePatchDialog {
       new DshaDialogBuilder(activity)
           .setTitle(UiText.choose("选择改造任务", "Select modification task"))
           .setItems(labels, (dialog, index) -> work(activity, button,
-              store -> store.prepare(tasks.get(index)), plan -> review(activity, button, plan)))
+              store -> store.prepare(tasks.get(index)), plan -> review(activity, button, plan, install)))
           .setNegativeButton(android.R.string.cancel, null)
           .show();
     });
   }
 
-  private static void review(AppCompatActivity activity, Button button, AppForgePatchStore.Plan plan) {
+  private static void review(AppCompatActivity activity, Button button, AppForgePatchStore.Plan plan,
+      AppForgeInstallFlow install) {
     if (plan.outputSha() != null) {
-      receipt(activity, plan);
+      receipt(activity, plan, install);
       return;
     }
     Runnable cancel = () -> work(activity, button, store -> {
@@ -58,16 +59,21 @@ final class AppForgePatchDialog {
             + plan.taskId() + "\nSHA-256 " + plan.digest())
         .setPositiveButton(UiText.choose("批准并修改", "Approve and patch"),
             (dialog, which) -> work(activity, button,
-                store -> store.approveAndApply(plan), result -> receipt(activity, result)))
+                store -> store.approveAndApply(plan), result -> receipt(activity, result, install)))
         .setNegativeButton(android.R.string.cancel, (dialog, which) -> cancel.run())
         .setOnCancelListener(dialog -> cancel.run())
         .show();
   }
 
-  private static void receipt(AppCompatActivity activity, AppForgePatchStore.Plan plan) {
-    message(activity, UiText.choose("资源文字已修改", "Resource text patched"),
-        plan.state() + "\n" + plan.taskId() + "\nSHA-256 " + plan.outputSha() + "\n"
-            + UiText.choose("工作产物待签名验证。", "The work artifact awaits signing and verification."));
+  private static void receipt(AppCompatActivity activity, AppForgePatchStore.Plan plan,
+      AppForgeInstallFlow install) {
+    new DshaDialogBuilder(activity)
+        .setTitle(UiText.choose("资源文字已修改", "Resource text patched"))
+        .setMessage(plan.state() + "\n" + plan.taskId() + "\nSHA-256 " + plan.outputSha())
+        .setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton(UiText.choose("签名并校验", "Sign and verify"),
+            (dialog, which) -> install.prepare(plan.taskId()))
+        .show();
   }
 
   private static <T> void work(AppCompatActivity activity, Button button, Action<T> action,

@@ -26,3 +26,8 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 2026-11-09，`AppForge-Sprint1-ResourcePatch.apk` 已在指定 OPPO PEUM00（USB ADB `3bf35552`）同签名覆盖安装，设备摘要与构建摘要 `5396859e3036a60a7fed745af3377273ce8035c6d2e7ce258419506b1aa8ae3c` 一致。12 项定向测试通过。
 - 同一现有任务先取消，SQLite 记录 `CANCELLED`，未创建工作目录。重新审核产生新凭证，批准后记录 `APPROVED → PATCHING → PATCHED`。冷启动重开任务，历史、产物和摘要保持一致。宿主 `aapt2` 独立确认 `string/fixture_message` 为 `AppForge fixture patched`，DEX 和 AndroidManifest 字节相同。只读输入与原已安装 APK 的 SHA-256 一致。工作产物按预期未签名。回执位于本地 `build/appforge/sprint1-patch-device/`。
 - 已完成第二段。下一段接入 APK 对齐、独立本地签名及安装前校验，单独记录签名冲突和系统安装回执。
+- 第三段复用锁定版本的 apksig，对齐并签署已批准的工作产物，签名密钥留在 Android Keystore。签名前为共存产物修改固定夹具的 Manifest 和资源包标识，保留批准后的文字和 DEX。签名后复核包名、版本、签名、对齐和工作产物载荷，通过才展示 `READY_TO_INSTALL`。签名目录原子发布，安装只通过系统确认处理独立包名。
+- 指定 OPPO PEUM00（USB ADB `3bf35552`）已安装 `AppForge-Sprint1-Install.apk`，设备摘要为 `2a1fde97192a1f3d54b591c5da71a53d5c1867055322e8b13cf71415877a93f2`。13 项定向测试通过。App 端与宿主分别核验两份产物对齐和 v2 签名，两份都保留修改后的文字。同包名产物证书与原版不同，App 预检拦截，Android Package Manager 的隔离负向用例返回 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，原版摘要一致。
+- 先从系统「文件」完成取消及共存安装。候选应用的安装来源授权开启后，仅重置刚生成的无数据共存夹具，从 App 重新测试。系统取消后 App 收到 `INSTALL_RESULT_CANCELLED`，共存包仍未安装，一次性缓存已清空。
+- 从 App 再次打开系统安装器并完成确认，系统显示「安装完成」，返回 App 显示「改造版已安装」，安装缓存已清空。共存版 `cn.appforge.sprint1.modified` 的安装摘要 `390fa557b22befe50352c131b5c34d40d2dc676b94af05a73b59daaf17e51686` 与签名产物一致，冷启动显示 `AppForge fixture patched`。原版 `cn.appforge.sprint0.closeout` 始终保留，摘要仍为 `77de674c025be4a1525f7d1ce560069412cfd7ad88960f35a3877d2a8e9ae198`，复核启动显示 `AppForge fixture rebuilt`。回执位于本地 `build/appforge/sprint1-install-device/`。
+- 固定自有夹具的原生改造到安装链路已通过。后续接入通用工具链、Harness 任务编排及首个 `apk-ad-removal` Skill。
