@@ -64,6 +64,8 @@
         <activity android:name=".ui.AppForgeDraftActivity" android:exported="false" />
         <activity android:name=".ui.AppForgeHarnessImportActivity" android:exported="false" />
         <activity android:name=".ui.AppForgeHarnessInstallActivity" android:exported="false" />
+        <service android:name=".core.AppForgeScriptService" android:exported="false"
+            android:isolatedProcess="true" />
 
         <activity android:name=".ui.AccessibilitySetupActivity" android:exported="false" />
         <activity

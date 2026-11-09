@@ -67,7 +67,17 @@ final class AppForgeAgentDialog {
     var result = new TextView(activity);
     result.setTextIsSelectable(true);
     UUID task = AppForgeAgent.currentTask();
-    if (AppForgeAccess.mode() == AppForgeAccess.Mode.SUPERVISED && task != null) {
+    boolean supervisedMode = AppForgeAccess.mode() == AppForgeAccess.Mode.SUPERVISED;
+    if (supervisedMode && android.os.Build.VERSION.SDK_INT >= 30) {
+      var scripts = new Button(activity);
+      scripts.setText(UiText.choose("审核并运行 Skill 脚本", "Review and run skill script"));
+      scripts.setOnClickListener(v -> {
+        dialog.dismiss();
+        AppForgeSupervisedScriptDialog.open(activity);
+      });
+      body.addView(scripts);
+    }
+    if (supervisedMode && task != null) {
       var supervised = new Button(activity);
       supervised.setText(UiText.choose("申请执行诊断命令", "Request diagnostic command"));
       supervised.setOnClickListener(v -> reviewProbe(activity, task, result));

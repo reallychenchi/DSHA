@@ -112,7 +112,16 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 通过 Android 文件选择器选中自有广告夹具。监督模式下启动主工作台会回到监督页。原生普通派发仍拒绝 Shell、越界路径和其他任务，Android 设备所有者能力和安全设置权限仍被拒绝。取消审批未产生执行记录。批准一次返回 `APPFORGE_AGENT_FULL_OK`，第二次申请重新弹出审批并取消，执行记录只增加一次。
 - 显式退出后，普通 Shell 派发仍被拒绝。再次开启监督模式并终止候选进程，冷启动恢复受限模式。已安装原版和共存包前后 SHA-256 均一致。回执在本地 `build/appforge/sprint1-supervised/`。
 - 同一候选显式开启完全访问后，运行时更新经过 `proot` 健康检查并返回主工作台。原有固定诊断命令在完全访问下可直接执行，探针入口仍拒绝其他命令。退出后再次显示受限模式。
-- 当前审批执行器只接入固定诊断命令。第三方 Skill 脚本和其他扩展命令的实际审批与执行仍是 F10 待验项。
+- 固定诊断命令沿用此审批入口。已启用 Skill 的脚本执行见下一节。
+
+## F10 监督模式运行已启用 Skill 脚本
+
+- 「Agent 工具 → 审核并运行 Skill 脚本」只列出已启用的受管 ZIP Skill。支持 Android 11+ 的 `scripts/**/*.sh`，脚本为可完整预览的 UTF-8，限 16 KiB。审核页显示完整脚本、Skill 目标、归档和脚本摘要，以及执行范围。批准时重新核对启用版本和完整投影，继续使用审核时的脚本字节。
+- 每次运行绑定一个非导出的 Android 隔离服务，只传入批准的脚本。运行用系统 Shell，不继承应用环境，不传宿主文件或 APK。执行最长 10 秒，输出有界，诊断日志不保存脚本原文和输出。完成或取消后等待该隔离实例断开；回收未确认时维持退出门禁。[Android 隔离服务](https://developer.android.com/guide/topics/manifest/service-element)
+- OPPO `3bf35552` 安装 `AppForge-Sprint1-SupervisedScript.apk`，设备和候选 SHA-256 为 `375c3706598862d7d028c1da6647a9d5cd3013e35ba1f7e1c46dee98acfc32b9`。56 项定向 JVM 测试通过。自有 ZIP SHA-256 为 `4c840568fe51955ba655328cc996d474a3251ade294b3ebf252f2ca5b23a8324`，由手机 ZIP 审核流程导入并显式启用。
+- 取消审批没有新增执行授权记录。重新打开并批准后，脚本以 UID `99024` 执行，退出码为 0。读取宿主私有文件被拒，访问设备回环套接字也被拒，同一端点对 ADB shell 返回 HTTP 200。脚本另起会话的子进程随隔离实例退出。另一条审批打开后修改自有投影中的脚本，批准时返回 `SKILL_ZIP_PROJECTION_CHANGED`，未新增执行授权记录，测试投影随后恢复为原字节。
+- 对长脚本分别测试主动取消、执行超时和终止宿主进程。主动取消和超时分别返回 `APPFORGE_SCRIPT_CANCELLED` 和 `APPFORGE_SCRIPT_TIMEOUT`。三次均先观察到运行中的隔离实例及另起会话的子进程，操作后两者均退出。宿主冷启动回到受限模式，已安装原版和共存 APK 摘要保持一致。移除临时回环转发，保留已启用的自有测试 Skill 供后续回归。回执位于本地 `build/appforge/sprint1-supervised-script/`。
+- 当前入口用于已启用 ZIP Skill 的 Android Shell 脚本。Harness 发起的通用扩展命令审批、其他解释器和工作区文件传递仍待接入。
 
 ## F02 本地 APK 与 E04 Android 界面
 

@@ -24,6 +24,8 @@ public final class AppForgeAccess {
   private static final AppForgeApproval approval = new AppForgeApproval();
   private static CompletableFuture<Void> retirement;
   private static Process agentProbe;
+  private static AppForgeScriptRun script;
+  private static AppForgeApproval.Request scriptRequest;
 
   record Probe(Process process, long generation) {}
 
@@ -43,7 +45,7 @@ public final class AppForgeAccess {
 
   public static synchronized boolean needsRetirement(Context context) {
     return marker(context).exists() || retirement != null && !retirement.isDone()
-        || mode == Mode.RESTRICTED && agentProbe != null;
+        || mode == Mode.RESTRICTED && (agentProbe != null || script != null);
   }
 
   public static synchronized void confirmSupervised(Context context) throws IOException {
@@ -68,7 +70,10 @@ public final class AppForgeAccess {
     Context app = context.getApplicationContext();
     if (retirement != null && !retirement.isDone()) return retirement;
     boolean workbench = marker(app).exists();
-    if (!workbench && agentProbe == null) return CompletableFuture.completedFuture(null);
+    AppForgeScriptRun running = script;
+    if (running != null) running.cancel();
+    if (!workbench && agentProbe == null && running == null)
+      return CompletableFuture.completedFuture(null);
     retirement =
         CompletableFuture.runAsync(
             () -> {
@@ -88,6 +93,7 @@ public final class AppForgeAccess {
                     throw new IOException("APPFORGE_DEVICE_BRIDGE_STILL_RUNNING");
                 }
                 retireAgentProbe();
+                if (running != null) running.retired().get(6, java.util.concurrent.TimeUnit.SECONDS);
                 if (workbench && !marker(app).delete()) throw new IOException("APPFORGE_RETIREMENT_MARKER");
               } catch (Exception failure) {
                 throw retirementFailure(app, failure);
@@ -111,16 +117,52 @@ public final class AppForgeAccess {
   }
 
   static synchronized AppForgeApproval.Request prepareAgentProbe(UUID task) throws IOException {
-    if (!enabled() || mode != Mode.SUPERVISED) throw new IOException("APPFORGE_TOOL_NOT_ALLOWED");
-    return approval.prepare(task, AppForgeAgent.FULL_PROBE);
+    return prepareApproval(task, AppForgeAgent.FULL_PROBE);
   }
 
   static synchronized void cancelAgentProbe(AppForgeApproval.Request request) {
     approval.cancel(request);
   }
 
-  static synchronized Probe startApprovedAgentProbe(AppForgeApproval.Request request) throws IOException {
+  static synchronized AppForgeApproval.Request prepareApproval(UUID id, String command)
+      throws IOException {
+    requireSupervision();
+    return approval.prepare(id, command);
+  }
+
+  @androidx.annotation.RequiresApi(30)
+  static synchronized CompletableFuture<AppForgeScriptRun.Result> startScript(
+      Context context, AppForgeApproval.Request request, String source) throws IOException {
+    requireSupervision();
+    approval.consume(request);
+    if (script != null) throw new IOException("APPFORGE_SCRIPT_BUSY");
+    var run = new AppForgeScriptRun(context, source);
+    run.start();
+    script = run;
+    scriptRequest = request;
+    run.retired().thenRun(() -> {
+      synchronized (AppForgeAccess.class) {
+        if (script == run) {
+          script = null;
+          scriptRequest = null;
+        }
+      }
+    });
+    DiagnosticLog.record(context, "APPFORGE_SCRIPT_APPROVED", "operation=skill-script");
+    return run.result();
+  }
+
+  static synchronized void cancelScript(AppForgeApproval.Request request) {
+    approval.cancel(request);
+    if (script != null && scriptRequest == request) script.cancel();
+  }
+
+  static void requireSupervision() throws IOException {
     if (!enabled() || mode != Mode.SUPERVISED) throw new IOException("APPFORGE_TOOL_NOT_ALLOWED");
+  }
+
+  static synchronized Probe startApprovedAgentProbe(AppForgeApproval.Request request) throws IOException {
+    requireSupervision();
     approval.consume(request);
     return startProbe(request.command());
   }

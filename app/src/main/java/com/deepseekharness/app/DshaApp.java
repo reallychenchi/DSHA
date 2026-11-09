@@ -142,6 +142,7 @@ public class DshaApp extends Application
   @Override
   public void onCreate() {
     super.onCreate();
+    if (Build.VERSION.SDK_INT >= 30 && android.os.Process.isIsolated()) return;
     // 必须早于界面 Locale.setDefault；保留系统原始语言供「跟随系统」使用。
     com.deepseekharness.app.util.SystemLanguage.initialize(this);
     com.deepseekharness.app.data.PortableSettings.initialize(this);
