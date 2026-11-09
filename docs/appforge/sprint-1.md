@@ -83,3 +83,10 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - OPPO `3bf35552` 同签名安装 `AppForge-Sprint1-InstallRecovery.apk`，设备与候选 SHA-256 均为 `4ed744b6767dd61bdb501bca77fe4198bb62a884830a5f1ecc1d9d9ed6eda356`。60 项定向 JVM 测试通过。
 - 对已签名任务 `eb487837-ab7f-43fd-a5a2-d7add561312b` 测试两次。首次在系统安装确认前终止候选，冷启动后原 `PENDING` 回执字节一致。主动核对得到 `UNCONFIRMED`，共存 APK 摘要和更新时间保持原值。第二次明确确认系统更新，在 ColorOS 已显示安装完成且 APK 摘要与产物一致后、系统回调前终止候选。冷启动后原 `PENDING` 回执仍未变化。主动核对得到 `INSTALLED`，显示从系统核对，未写入虚构的系统返回码。
 - 两次均从受限模式执行核对，过程中没有重开安装器，对应临时 APK 均已清理。原版一直保留，摘要一致。设备回到受限模式。证据位于本地 `build/appforge/sprint1-install-recovery/`。
+
+## E05 运行中主动取消
+
+- Android 在分析和构建期间显示「取消运行」。请求绑定当前任务，只中断该任务正在等待的 PRoot 进程。Android 等待原有终止逻辑完成后写入 `CANCELLED`。进入签名和结果提交后，按钮提示正在收尾。重新改造需创建并审批新任务。
+- OPPO `3bf35552` 同签名安装 `AppForge-Sprint1-RunningCancel.apk`，设备与候选 SHA-256 均为 `34b1c631a37bec1f896806b2bb2c13ba83314a1edcec8a230996df5aa73ec091`。62 项定向 JVM 测试通过。离线构建缺少既有依赖元数据，联网重试成功，未变更依赖版本。
+- 从应用列表选择原版并批准任务 `d5b6e343-79f1-423a-b586-1bd1f6caadda`。界面显示「正在构建 APK」且本次 guest Node 进程仍在运行时点击取消。界面显示「任务已取消」后，进程清单已无该构建命令，任务无签名输出目录，记录为 `ANALYZING → REVIEW → BUILDING → CANCELLED`。
+- 冷启动后受限模式仍可查看取消记录。输入副本、已安装原版和已有共存包摘要均与操作前一致。真机证据覆盖构建期间主动取消，分析阶段的取消入口复用同一机制。证据位于本地 `build/appforge/sprint1-running-cancel/`。

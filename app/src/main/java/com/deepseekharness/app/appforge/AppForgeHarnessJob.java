@@ -49,6 +49,42 @@ public final class AppForgeHarnessJob {
     }
   }
   public record Artifact(UUID taskId, String inputSha, String sha) {}
+  public static final class Cancelled extends IOException {
+    private Cancelled() { super("APPFORGE_HARNESS_CANCELLED"); }
+  }
+
+  /** 只中断本次任务的 guest 等待。进入结果提交后，取消不再改变结果。 */
+  public static final class Cancellation {
+    private boolean requested, sealed;
+    private Thread guestWaiter;
+
+    public synchronized boolean request() {
+      if (sealed || requested) return false;
+      requested = true;
+      if (guestWaiter != null) guestWaiter.interrupt();
+      return true;
+    }
+
+    synchronized void check() throws Cancelled {
+      if (requested) throw new Cancelled();
+    }
+
+    synchronized void seal() throws Cancelled {
+      check();
+      sealed = true;
+    }
+
+    synchronized void enterGuest() throws Cancelled {
+      check();
+      guestWaiter = Thread.currentThread();
+    }
+
+    synchronized void leaveGuest() {
+      guestWaiter = null;
+      if (requested) Thread.interrupted();
+    }
+  }
+
   public record TaskStatus(UUID taskId, String skill, String inputSha, String phase,
       String error, String outputSha, long updatedAt, List<String> timeline) {}
 
@@ -79,12 +115,8 @@ public final class AppForgeHarnessJob {
     running = false;
   }
 
-  public Plan analyze(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected) throws Exception {
-    return analyze(inventory, selected, null);
-  }
-
   public Plan analyze(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
-      AppForgeRecipeDiscovery.Choice choice) throws Exception {
+      AppForgeRecipeDiscovery.Choice choice, Cancellation cancellation) throws Exception {
     begin();
     UUID tracked = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("分析 APK")) {
@@ -96,6 +128,7 @@ public final class AppForgeHarnessJob {
         history().begin(receipt.taskId(), receipt.sha256(), choice == null ? SKILL : choice.version().name());
       }
       tracked = receipt.taskId();
+      cancellation.check();
       byte[] imported = null;
       if (choice != null) {
         var discovery = new AppForgeRecipeDiscovery(context);
@@ -112,10 +145,11 @@ public final class AppForgeHarnessJob {
       Files.createDirectories(skills);
       if (imported == null) copyAsset("appforge-apk-ad-removal.SKILL.md", skills.resolve("SKILL.md"));
       else Files.write(skills.resolve("SKILL.md"), imported, StandardOpenOption.CREATE_NEW);
-      JSONObject result = invoke("analyze", run, receipt.sha256(), null, choice);
+      JSONObject result = invoke("analyze", run, receipt.sha256(), null, choice, cancellation);
       String digest = result.getString("digest");
       var plan = new Plan(receipt.taskId(), run, receipt.sha256(), digest, choice);
       verifyPlan(plan);
+      cancellation.seal();
       record(tracked, Phase.REVIEW, "", digest);
       return plan;
     } catch (Exception failure) {
@@ -135,23 +169,25 @@ public final class AppForgeHarnessJob {
     }
   }
 
-  public Artifact approveAndBuild(Plan plan) throws Exception {
+  public Artifact approveAndBuild(Plan plan, Cancellation cancellation) throws Exception {
     begin();
     UUID tracked = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("按已批准计划重建 APK")) {
       requireReview(plan);
       record(plan.taskId(), Phase.BUILDING, "", "");
       tracked = plan.taskId();
+      cancellation.check();
       byte[] approvedPlan = verifyPlan(plan);
       requireHarness();
       requireOriginal(plan.inputSha());
       if (plan.choice() != null) new AppForgeRecipeDiscovery(context).verifySkill(plan.choice());
       decide(plan, "APPROVED");
-      JSONObject result = invoke("build", plan.runId(), plan.inputSha(), plan.digest(), plan.choice());
+      JSONObject result = invoke("build", plan.runId(), plan.inputSha(), plan.digest(), plan.choice(), cancellation);
       Path unsigned = work(plan.runId()).resolve("rebuilt.apk");
       if (!plan.digest().equals(result.getString("approval"))
           || !hash(unsigned).equals(result.getString("unsignedSha")))
         throw new IOException("APPFORGE_HARNESS_ARTIFACT_MISMATCH");
+      cancellation.seal();
       Path dir = task(plan.taskId()).resolve("harness-output");
       Files.createDirectory(dir);
       Path staged = dir.resolve("unsigned.apk");
@@ -176,14 +212,19 @@ public final class AppForgeHarnessJob {
     }
   }
 
-  private void recordFailure(UUID task, Exception failure) {
+  private void recordFailure(UUID task, Exception failure) throws IOException {
     if (task == null) return;
     String detail = failure.getMessage();
     String code = detail != null && detail.matches("APPFORGE_[A-Z0-9_]{1,80}")
         ? detail : "APPFORGE_HARNESS_FAILED";
     try {
-      record(task, Phase.FAILED, code, "");
+      if (failure instanceof Cancelled) record(task, Phase.CANCELLED, "", "");
+      else record(task, Phase.FAILED, code, "");
     } catch (IOException historyFailure) {
+      if (failure instanceof Cancelled) {
+        historyFailure.addSuppressed(failure);
+        throw historyFailure;
+      }
       failure.addSuppressed(historyFailure);
     }
   }
@@ -325,7 +366,7 @@ public final class AppForgeHarnessJob {
   }
 
   private JSONObject invoke(String phase, UUID id, String inputSha, String digest,
-      AppForgeRecipeDiscovery.Choice choice) throws Exception {
+      AppForgeRecipeDiscovery.Choice choice, Cancellation cancellation) throws Exception {
     String directory = "/root/" + JOBS + "/" + id;
     String command = "node " + ShellQuote.arg(directory + "/" + RUNNER) + " " + ShellQuote.arg(phase)
         + " " + ShellQuote.arg(directory) + " " + ShellQuote.arg(inputSha)
@@ -334,7 +375,17 @@ public final class AppForgeHarnessJob {
       if (digest == null) command += " -";
       command += " " + ShellQuote.arg(choice.version().name()) + " " + ShellQuote.arg(choice.binding());
     }
-    var process = HarnessController.get(context).proot().execAndReadWithProotResult(command, 150_000);
+    BoundedProcessRunner.Result process;
+    cancellation.enterGuest();
+    try {
+      process = HarnessController.get(context).proot().execAndReadWithProotResult(command, 150_000);
+    } catch (InterruptedException interrupted) {
+      cancellation.check();
+      throw interrupted;
+    } finally {
+      cancellation.leaveGuest();
+    }
+    cancellation.check();
     String output = requireGuestOutput(process, phase);
     var lines = output.lines().filter(line -> line.startsWith(MARKER)).toArray(String[]::new);
     if (lines.length != 1) throw new IOException("APPFORGE_HARNESS_RECEIPT_MISSING");

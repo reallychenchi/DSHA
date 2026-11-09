@@ -80,7 +80,8 @@ final class AppForgeHarnessDialog {
         .setNeutralButton(UiText.choose("发现适用 Skill", "Find compatible skills"),
             (dialog, which) -> discover(activity, inventory, selected))
         .setPositiveButton(UiText.choose("分析广告夹具", "Analyze ad fixture"),
-            (dialog, which) -> work(activity, () -> job.analyze(inventory, selected),
+            (dialog, which) -> runTask(activity, UiText.choose("正在分析 APK", "Analyzing APK"),
+                cancellation -> job.analyze(inventory, selected, null, cancellation),
                 plan -> review(activity, job, plan)))
         .show();
   }
@@ -117,7 +118,8 @@ final class AppForgeHarnessDialog {
     if (runnable) dialog.setPositiveButton(UiText.choose("分析匹配 Recipe", "Analyze matched Recipe"),
         (ignored, which) -> {
           var job = new AppForgeHarnessJob(activity);
-          work(activity, () -> job.analyze(inventory, selected, choice), plan -> review(activity, job, plan));
+          runTask(activity, UiText.choose("正在分析 APK", "Analyzing APK"),
+              cancellation -> job.analyze(inventory, selected, choice, cancellation), plan -> review(activity, job, plan));
         });
     dialog.show();
   }
@@ -148,7 +150,8 @@ final class AppForgeHarnessDialog {
         .setNegativeButton(android.R.string.cancel, (dialog, which) -> cancel.run())
         .setOnCancelListener(dialog -> cancel.run())
         .setPositiveButton(UiText.choose("批准 Harness 构建", "Approve Harness build"), (dialog, which) ->
-            work(activity, () -> job.approveAndBuild(plan), artifact -> ready(activity, artifact)))
+            runTask(activity, UiText.choose("正在构建 APK", "Building APK"),
+                cancellation -> job.approveAndBuild(plan, cancellation), artifact -> ready(activity, artifact)))
         .show();
   }
 
@@ -168,6 +171,30 @@ final class AppForgeHarnessDialog {
   }
 
   private static <T> void work(AppCompatActivity activity, Callable<T> action, Consumer<T> done) {
+    work(activity, action, done, () -> {});
+  }
+
+  @FunctionalInterface
+  private interface TaskAction<T> {
+    T run(AppForgeHarnessJob.Cancellation cancellation) throws Exception;
+  }
+
+  private static <T> void runTask(AppCompatActivity activity, String title, TaskAction<T> action, Consumer<T> done) {
+    var cancellation = new AppForgeHarnessJob.Cancellation();
+    var progress = new DshaDialogBuilder(activity).setTitle(title)
+        .setMessage(UiText.choose("请等待当前阶段完成。", "Wait for the current stage to finish."))
+        .setCancelable(false)
+        .setNegativeButton(UiText.choose("取消运行", "Cancel running task"), null).show();
+    progress.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).setOnClickListener(button -> {
+      button.setEnabled(false);
+      progress.setMessage(cancellation.request()
+          ? UiText.choose("正在停止任务。", "Stopping the task.")
+          : UiText.choose("任务正在提交结果。", "The task is saving its result."));
+    });
+    work(activity, () -> action.run(cancellation), done, progress::dismiss);
+  }
+
+  private static <T> void work(AppCompatActivity activity, Callable<T> action, Consumer<T> done, Runnable finished) {
     CompletableFuture.supplyAsync(() -> {
       try {
         return action.call();
@@ -179,7 +206,11 @@ final class AppForgeHarnessDialog {
       }
     }).whenComplete((value, error) -> activity.runOnUiThread(() -> {
       if (activity.isFinishing() || activity.isDestroyed()) return;
+      finished.run();
       if (error == null) done.accept(value);
+      else if (error.getCause() instanceof AppForgeHarnessJob.Cancelled)
+        message(activity, UiText.choose("任务已取消", "Task cancelled"),
+            UiText.choose("可从 Harness 任务记录查看结果。", "View the result in Harness task history."));
       else failure(activity, error.getCause() == null ? error : error.getCause());
     }));
   }

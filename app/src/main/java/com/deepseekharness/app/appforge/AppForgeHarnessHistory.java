@@ -25,7 +25,8 @@ final class AppForgeHarnessHistory {
       return switch (this) {
         case ANALYZING -> previous == null;
         case REVIEW -> previous == ANALYZING;
-        case BUILDING, CANCELLED -> previous == REVIEW;
+        case BUILDING -> previous == REVIEW;
+        case CANCELLED -> previous == REVIEW || previous == ANALYZING || previous == BUILDING;
         case READY_TO_INSTALL -> previous == BUILDING;
         case FAILED, INTERRUPTED -> previous == ANALYZING || previous == BUILDING;
       };
