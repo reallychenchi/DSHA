@@ -152,18 +152,32 @@ final class AppForgeHarnessDialog {
     }, id -> message(activity, UiText.choose("已取消广告改造", "Ad modification cancelled"), id.toString()));
     new DshaDialogBuilder(activity)
         .setTitle(UiText.choose("审核 Harness 去广告计划", "Review Harness ad-removal plan"))
-        .setMessage(plan.skillName() + "\n"
-            + (plan.choice() == null ? "" : plan.choice().recipe().id() + "\n")
-            + AppForgeHarnessJob.SOURCE + "\n"
-            + "fixture_ad_enabled: true → false\n" + AppForgeHarnessJob.targetPackage() + "\n"
-            + UiText.choose("原版保留，安装由系统确认。", "The original is retained. Android confirms installation.") + "\n"
-            + plan.taskId() + "\nSHA-256 " + plan.digest())
+        .setMessage(planSummary(plan))
         .setNegativeButton(android.R.string.cancel, (dialog, which) -> cancel.run())
         .setOnCancelListener(dialog -> cancel.run())
         .setPositiveButton(UiText.choose("批准 Harness 构建", "Approve Harness build"), (dialog, which) ->
             runTask(activity, UiText.choose("正在构建 APK", "Building APK"),
                 cancellation -> job.approveAndBuild(plan, cancellation), artifact -> ready(activity, artifact)))
         .show();
+  }
+
+  private static String planSummary(AppForgeHarnessJob.Plan plan) {
+    return plan.skillName() + "\n"
+        + (plan.choice() == null ? "" : plan.choice().recipe().id() + "\n")
+        + AppForgeHarnessJob.SOURCE + "\n→ " + AppForgeHarnessJob.targetPackage() + "\n\n"
+        + UiText.choose("修改范围\n", "Changes\n")
+        + "res/values/bools.xml · " + AppForgeHarnessJob.AD_RESOURCE + ": true → false\n"
+        + UiText.choose("AndroidManifest.xml · 改为共存包名。只改工作副本，原版保留。\n\n",
+            "AndroidManifest.xml · Set a side-by-side package name. Changes are limited to the working copy.\n\n")
+        + UiText.choose("工具与权限\n已用 JADX、Apktool 和 AAPT2 分析。批准后本机用 Apktool 和 AAPT2 重建，再由 AppForge 对齐、签名并校验。"
+                + "此配方无需联网或 Root，安装需要另行授权和系统确认。\n\n",
+            "Tools and permissions\nJADX, Apktool, and AAPT2 checked the input. After approval, Apktool and AAPT2 rebuild it locally, "
+                + "then AppForge aligns, signs, and verifies it. This recipe needs no network or root. Installation requires separate authorization and Android confirmation.\n\n")
+        + UiText.choose("预期与失败处理\n改造包应保留正文并隐藏广告横幅，效果需安装后对照。资源或包身份不匹配时停止，未通过校验的产物不能安装。\n\n",
+            "Expected result and failures\nThe variant should keep the article and hide the ad banner. Compare both apps after installation. "
+                + "A resource or package mismatch stops the task. An unverified APK cannot be installed.\n\n")
+        + plan.taskId() + "\n" + UiText.choose("输入 SHA-256 ", "Input SHA-256 ") + plan.inputSha()
+        + "\n" + UiText.choose("计划 SHA-256 ", "Plan SHA-256 ") + plan.digest();
   }
 
   private static void ready(AppCompatActivity activity, AppForgeHarnessJob.Artifact artifact) {

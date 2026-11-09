@@ -35,6 +35,7 @@ import org.json.JSONObject;
 @RequiresApi(30)
 public final class AppForgeHarnessJob {
   public static final String SOURCE = "cn.appforge.sprint1.adfixture";
+  public static final String AD_RESOURCE = "fixture_ad_enabled";
   static final String LEGACY_TARGET = "cn.appforge.sprint1.adpatched";
   static final String STANDARD_TARGET = LEGACY_TARGET + ".standard";
   private static final String RECIPE = "appforge-fixture-ad-v1";
@@ -458,7 +459,7 @@ public final class AppForgeHarnessJob {
         || !(plan.choice() == null ? "" : plan.choice().binding()).equals(decoded.optString("binding"))
         || !SOURCE.equals(decoded.optString("sourcePackage")) || !targetPackage().equals(decoded.optString("targetPackage"))
         || !plan.inputSha().equals(decoded.optString("inputSha"))
-        || !"fixture_ad_enabled".equals(decoded.optString("resource"))
+        || !AD_RESOURCE.equals(decoded.optString("resource"))
         || !Boolean.TRUE.equals(decoded.opt("before")) || !Boolean.FALSE.equals(decoded.opt("after")))
       throw new IOException("APPFORGE_HARNESS_APPROVAL_MISMATCH");
     return bytes;
