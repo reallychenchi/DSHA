@@ -40,4 +40,11 @@ public final class DiagnosticHistory {
     String value = append(read(fs, directory), line);
     fs.atomic(directory, NAME, value.getBytes(StandardCharsets.UTF_8));
   }
+
+  static int clearAppForge(BackupFileSystem fs, File directory) throws IOException {
+    var cleared = AppForgeOperationLog.clear(read(fs, directory));
+    if (cleared.entries() > 0)
+      fs.atomic(directory, NAME, cleared.remaining().getBytes(StandardCharsets.UTF_8));
+    return cleared.entries();
+  }
 }

@@ -104,6 +104,10 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
       history.setText(UiText.choose("Harness 任务记录", "Harness task history"));
       history.setOnClickListener(v -> AppForgeHarnessDialog.history(this));
       body.addView(history);
+      var operations = new Button(this);
+      operations.setText(UiText.choose("AppForge 操作日志", "AppForge operation log"));
+      operations.setOnClickListener(v -> AppForgeTaskLogActivity.openOperations(this));
+      body.addView(operations);
       var drafts = new Button(this);
       drafts.setText(UiText.choose("已签名任务草稿", "Signed task drafts"));
       drafts.setOnClickListener(v -> AppForgeDraftActivity.open(this, null));

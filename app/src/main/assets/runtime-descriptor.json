@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "runtimeId": "9e6768e864f12380a0ba2352efdd5e838e89f8ea6d46f12a70c4dba3574c2b07",
+  "runtimeId": "8258a73b18c8367f8d76bd5f2d94ef6f548005506609cb9996b5859fa919696b",
   "baseVersion": "10",
   "dshVersion": "0.2.1-rc.2",
   "launcherContract": "DSHA_ARM64_V2",
@@ -127,8 +127,8 @@
     "core/ColdSetupTiming.java": "97a4cfca074bcc24552ee56343b562a7335099032e2f0eaf1099f2c7cd6026f1",
     "core/ConfigStore.java": "bce36d1c7bd84128c351e6c47ad18d5b2bf24a6646e273125a48a4b88adfe133",
     "core/DeviceGrants.java": "be243a6f49eea2a565f4b3e042bdd293a9b37a89c0f7371a2872a71f8bacee3c",
-    "core/DiagnosticHistory.java": "fe88fcc19be89c55ad47389f00e3848f18662eaff437e8141d9df7135e0877ee",
-    "core/DiagnosticLog.java": "3900e1f9c63a5f3e853bf93c4f8741cbc3c6780d27be15bee9bcb5458d96ebb4",
+    "core/DiagnosticHistory.java": "6f1cd8641d1e4623c482e5af3a793a0dd383f958a2c1eb789ba87ac098bf0a02",
+    "core/DiagnosticLog.java": "18e75bdf6adc83319ae86084eee1b0da8475c503f49c4808743cf4cc2ac527ed",
     "core/HarnessController.java": "9d369903b4033ac01ba71a22fbfa83342ccf8c0749d5648c97162f36b6d0ea6f",
     "core/HarnessSessionState.java": "4728ef28b8056b78f55d7966dc31eb2f2082f2af8a69e9e47d4223101a921ef7",
     "core/HostConfigService.java": "f05576add7958e42e3d66efed66afa889393205c5df8ac1dec7d81fd168c65a3",

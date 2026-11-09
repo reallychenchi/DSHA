@@ -3,6 +3,8 @@ package com.deepseekharness.app.core;
 import android.content.Context;
 import com.deepseekharness.app.util.SensitiveData;
 import java.io.File;
+import java.io.IOException;
+import com.deepseekharness.app.backup.AndroidBackupFileSystem;
 import java.nio.charset.StandardCharsets;
 
 /** 只记录应用操作阶段及脱敏结果；不采集模型消息、终端输入或配置全文。 */
@@ -17,10 +19,8 @@ public final class DiagnosticLog {
         String safe =
             SensitiveData.redact(String.valueOf(message)).replaceAll("[\\p{Cntrl}&&[^\\n]]", " ");
         if (safe.length() > 800) safe = safe.substring(0, 800) + "…";
-        var fs = new com.deepseekharness.app.backup.AndroidBackupFileSystem();
-        File folder =
-            com.deepseekharness.app.util.ColdInstallPackages.privateFiles(
-                fs, new File(context.getApplicationInfo().dataDir), context.getFilesDir());
+        var fs = new AndroidBackupFileSystem();
+        File folder = directory(context, fs);
         String line =
             new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.ROOT)
                     .format(new java.util.Date())
@@ -38,10 +38,8 @@ public final class DiagnosticLog {
   public static String read(Context context) {
     synchronized (LOCK) {
       try {
-        var fs = new com.deepseekharness.app.backup.AndroidBackupFileSystem();
-        File folder =
-            com.deepseekharness.app.util.ColdInstallPackages.privateFiles(
-                fs, new File(context.getApplicationInfo().dataDir), context.getFilesDir());
+        var fs = new AndroidBackupFileSystem();
+        File folder = directory(context, fs);
         String value = DiagnosticHistory.read(fs, folder);
         return value.isEmpty()
             ? com.deepseekharness.app.util.UiText.text("暂无失败或操作记录\n")
@@ -50,6 +48,25 @@ public final class DiagnosticLog {
         return com.deepseekharness.app.util.UiText.text("无法读取操作记录\n");
       }
     }
+  }
+
+  public static AppForgeOperationLog.Report appForgeReport(Context context) throws IOException {
+    synchronized (LOCK) {
+      var fs = new AndroidBackupFileSystem();
+      return AppForgeOperationLog.report(DiagnosticHistory.read(fs, directory(context, fs)));
+    }
+  }
+
+  public static int clearAppForge(Context context) throws IOException {
+    synchronized (LOCK) {
+      var fs = new AndroidBackupFileSystem();
+      return DiagnosticHistory.clearAppForge(fs, directory(context, fs));
+    }
+  }
+
+  private static File directory(Context context, AndroidBackupFileSystem fs) throws IOException {
+    return com.deepseekharness.app.util.ColdInstallPackages.privateFiles(
+        fs, new File(context.getApplicationInfo().dataDir), context.getFilesDir());
   }
 
   public static void installCrashHandler(Context context) {

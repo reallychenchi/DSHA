@@ -111,7 +111,14 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - OPPO `3bf35552` 同签名安装 `AppForge-Sprint1-TaskLog.apk`，设备与候选 SHA-256 均为 `f9e16b8b8a4dc14b0724f3d43cc3e75d608dbc1174cda014163f160c9d8d799f`。64 项定向 JVM 测试通过，包括额外私密字段排除和错误安装回执绑定拒绝。
 - 在受限模式打开失败任务 `72df769b-2031-4a71-b99d-1fe2e0efe4b9`。取消系统保存后未创建文件。再次确认后保存，报告保留两个阶段和失败码，SHA-256 为 `d860266b6cbfd07b899f54443b8dae63ff2dcb756d0184d8b0e349d3d796fd17`。
 - 已签名任务 `d42e08d2-3a7a-4ff9-8700-0ba847711f93` 的报告包含四个阶段及取消、安装成功两条回执，SHA-256 为 `cb1cf5bf48ede6f5749a8263e040333b8369e6e1551b03ed7859f7759b2661e0`。两份文件均经 App 读回核对，宿主独立复核摘要与内部记录。证据位于本地 `build/appforge/sprint1-log-export/`。
-- 本次导出范围是 Harness 已记录的任务阶段和系统安装回执。其他日志来源与历史清理仍待补齐。
+- 任务阶段和安装回执同时用于产物与安装状态核对，继续保留。AppForge 当前操作诊断另有独立清理入口。
+
+## F11 脱敏操作日志导出和清理
+
+- 受限及监督模式可打开「AppForge 操作日志」。导出按允许字段重建 JSON，仅包含本地时间、事件代码和已知的模式或操作类型，使用系统文件选择器并核对预览与写入摘要。
+- 清理须单独确认，仅移除当前诊断记录中的 AppForge 和 Skill 管理事件，保留其他 DSHA 诊断、任务阶段和安装回执。保留的历史恢复副本与其他宿主或 guest 日志来源不在本次范围内。
+- OPPO `3bf35552` 同签名安装 `AppForge-Sprint1-OperationLog.apk`，设备与候选 SHA-256 均为 `b568f01321e4fba3a3c2daa5a134bbb6dfdab8fe34d4fa926e6110db4a3a1a59`。72 项定向 JVM 测试通过。
+- 真机使用自有诊断夹具。导出的三条记录通过读回校验，未包含夹具私有字段。取消清理后文件摘要不变，确认后仅删除三条 AppForge 记录。既有任务文件、原版和共存包的摘要均保持一致。候选原有诊断文件已恢复并核对摘要，设备回到受限模式。证据位于本地 `build/appforge/sprint1-operation-log/`。
 
 ## F10 监督模式首段
 
