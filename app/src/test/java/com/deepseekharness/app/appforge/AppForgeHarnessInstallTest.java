@@ -5,6 +5,8 @@ import static org.junit.Assert.*;
 import android.app.Activity;
 import com.deepseekharness.app.appforge.AppForgeHarnessInstall.Outcome;
 import com.deepseekharness.app.appforge.AppForgeHarnessInstall.Receipt;
+import com.deepseekharness.app.appforge.AppForgeHarnessInstall.RuntimeCheck;
+import com.deepseekharness.app.appforge.AppForgeHarnessInstall.RuntimeResult;
 import com.deepseekharness.app.backup.JvmBackupFileSystem;
 import java.util.List;
 import java.util.UUID;
@@ -65,6 +67,30 @@ public class AppForgeHarnessInstallTest {
     json.remove("targetPackage");
     java.nio.file.Files.write(path, com.deepseekharness.app.backup.BackupJson.write(json, 4096));
     assertEquals(AppForgeHarnessJob.LEGACY_TARGET, store.read(task, pending.attempt()).targetPackage());
+  }
+
+  @Test
+  public void runtimeObservationIsBoundToInstalledBytesAndUpdateTime() throws Exception {
+    UUID task = UUID.randomUUID();
+    UUID attempt = UUID.randomUUID();
+    var check = new RuntimeCheck(RuntimeResult.EFFECT_PASSED, 50);
+    var installed = new Receipt(task, attempt, "harness-1.apk", APK, "", APK,
+        Outcome.INSTALLED, 20, 30, "-1", 0, 25, AppForgeHarnessJob.STANDARD_TARGET, check);
+    var dir = temp.newFolder();
+    var fs = new JvmBackupFileSystem();
+    var store = new AppForgeHarnessInstall.Store(fs, dir);
+    store.write(installed);
+    assertEquals(installed, new AppForgeHarnessInstall.Store(fs, dir).read(task, attempt));
+    assertTrue(AppForgeHarnessInstall.matchesInstallation(installed, APK, 25));
+    assertFalse(AppForgeHarnessInstall.matchesInstallation(installed, PRIOR, 25));
+    assertFalse(AppForgeHarnessInstall.matchesInstallation(installed, APK, 26));
+    assertFalse(AppForgeHarnessInstall.matchesInstallation(installed, "", 0));
+
+    var cancelled = new Receipt(task, attempt, "harness-1.apk", APK, APK, APK,
+        Outcome.CANCELLED, 20, 30, "0", 25, 25, AppForgeHarnessJob.STANDARD_TARGET, check);
+    assertFalse(AppForgeHarnessInstall.matchesInstallation(cancelled, APK, 25));
+    assertThrows(java.io.IOException.class, () -> store.write(cancelled));
+    assertEquals(installed, store.read(task, attempt));
   }
 
   @Test

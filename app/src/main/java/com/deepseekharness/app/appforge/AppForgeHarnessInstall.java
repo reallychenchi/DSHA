@@ -2,6 +2,7 @@ package com.deepseekharness.app.appforge;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import androidx.annotation.RequiresApi;
 import com.deepseekharness.app.backup.AndroidBackupFileSystem;
 import com.deepseekharness.app.backup.BackupFileSystem;
@@ -30,9 +31,18 @@ public final class AppForgeHarnessInstall {
   private final Context context;
 
   public enum Outcome { PENDING, INSTALLED, CANCELLED, FAILED, UNCONFIRMED }
+  public enum RuntimeResult { START_FAILED, STARTED, EFFECT_PASSED, EFFECT_FAILED }
+  public record RuntimeCheck(RuntimeResult result, long recordedAt) {}
   public record Receipt(UUID task, UUID attempt, String cache, String expected, String before,
       String observed, Outcome outcome, long started, long finished, String systemResult,
-      long beforeUpdated, long observedUpdated, String targetPackage) {}
+      long beforeUpdated, long observedUpdated, String targetPackage, RuntimeCheck runtimeCheck) {
+    public Receipt(UUID task, UUID attempt, String cache, String expected, String before,
+        String observed, Outcome outcome, long started, long finished, String systemResult,
+        long beforeUpdated, long observedUpdated, String targetPackage) {
+      this(task, attempt, cache, expected, before, observed, outcome, started, finished,
+          systemResult, beforeUpdated, observedUpdated, targetPackage, null);
+    }
+  }
 
   public AppForgeHarnessInstall(Context context) {
     this.context = context.getApplicationContext();
@@ -81,6 +91,50 @@ public final class AppForgeHarnessInstall {
     synchronized (LOCK) {
       return store(task).list(task);
     }
+  }
+
+  public Receipt currentForRuntime(UUID task) throws IOException {
+    synchronized (LOCK) {
+      if (liveAttempt != null) return null;
+      var receipts = store(task).list(task);
+      if (receipts.stream().anyMatch(receipt -> receipt.outcome() == Outcome.PENDING)) return null;
+      for (int i = receipts.size() - 1; i >= 0; i--) {
+        var receipt = receipts.get(i);
+        if (receipt.outcome() != Outcome.INSTALLED) continue;
+        var installed = job.installedArtifact(receipt.targetPackage());
+        return matchesInstallation(receipt, installed.sha(), installed.updatedAt()) ? receipt : null;
+      }
+      return null;
+    }
+  }
+
+  static boolean matchesInstallation(Receipt receipt, String sha, long updatedAt) {
+    return receipt.outcome() == Outcome.INSTALLED && receipt.observedUpdated() > 0
+        && receipt.expected().equals(sha) && receipt.observedUpdated() == updatedAt;
+  }
+
+  public Intent runtimeLaunchIntent(UUID task, UUID attempt) throws IOException {
+    var receipt = requireCurrentForRuntime(task, attempt);
+    Intent intent = context.getPackageManager().getLaunchIntentForPackage(receipt.targetPackage());
+    if (intent == null) throw new IOException("APPFORGE_RUNTIME_LAUNCH_UNAVAILABLE");
+    return intent;
+  }
+
+  public void recordRuntimeCheck(UUID task, UUID attempt, RuntimeResult result) throws IOException {
+    synchronized (LOCK) {
+      var receipt = requireCurrentForRuntime(task, attempt);
+      var check = new RuntimeCheck(result, System.currentTimeMillis());
+      store(task).write(new Receipt(task, attempt, receipt.cache(), receipt.expected(), receipt.before(),
+          receipt.observed(), receipt.outcome(), receipt.started(), receipt.finished(), receipt.systemResult(),
+          receipt.beforeUpdated(), receipt.observedUpdated(), receipt.targetPackage(), check));
+    }
+  }
+
+  private Receipt requireCurrentForRuntime(UUID task, UUID attempt) throws IOException {
+    var receipt = currentForRuntime(task);
+    if (receipt == null || !receipt.attempt().equals(attempt))
+      throw new IOException("APPFORGE_RUNTIME_INSTALL_CHANGED");
+    return receipt;
   }
 
   public Receipt finish(UUID task, UUID attempt, Integer result) throws IOException {
@@ -180,7 +234,10 @@ public final class AppForgeHarnessInstall {
             json.containsKey("beforeUpdated") ? BackupJson.number(json, "beforeUpdated") : 0,
             json.containsKey("observedUpdated") ? BackupJson.number(json, "observedUpdated") : 0,
             json.containsKey("targetPackage") ? BackupJson.string(json, "targetPackage")
-                : AppForgeHarnessJob.LEGACY_TARGET);
+                : AppForgeHarnessJob.LEGACY_TARGET,
+            json.containsKey("runtimeResult") || json.containsKey("runtimeTime")
+                ? new RuntimeCheck(RuntimeResult.valueOf(BackupJson.string(json, "runtimeResult")),
+                    BackupJson.number(json, "runtimeTime")) : null);
         if (task.toString().equals(json.get("task")) && id.toString().equals(json.get("attempt"))
             && valid(receipt)) return receipt;
       } catch (IllegalArgumentException invalid) {
@@ -191,14 +248,19 @@ public final class AppForgeHarnessInstall {
 
     void write(Receipt receipt) throws IOException {
       if (!valid(receipt)) throw new IOException("APPFORGE_INSTALL_RECEIPT");
-      fs.atomic(dir, PREFIX + receipt.attempt() + ".json", BackupJson.write(Map.ofEntries(
+      var fields = new java.util.HashMap<String, Object>(Map.ofEntries(
           Map.entry("task", receipt.task().toString()), Map.entry("attempt", receipt.attempt().toString()),
           Map.entry("cache", receipt.cache()), Map.entry("expected", receipt.expected()),
           Map.entry("before", receipt.before()), Map.entry("observed", receipt.observed()),
           Map.entry("outcome", receipt.outcome().name()), Map.entry("started", receipt.started()),
           Map.entry("finished", receipt.finished()), Map.entry("systemResult", receipt.systemResult()),
           Map.entry("beforeUpdated", receipt.beforeUpdated()), Map.entry("observedUpdated", receipt.observedUpdated()),
-          Map.entry("targetPackage", receipt.targetPackage())), LIMIT));
+          Map.entry("targetPackage", receipt.targetPackage())));
+      if (receipt.runtimeCheck() != null) {
+        fields.put("runtimeResult", receipt.runtimeCheck().result().name());
+        fields.put("runtimeTime", receipt.runtimeCheck().recordedAt());
+      }
+      fs.atomic(dir, PREFIX + receipt.attempt() + ".json", BackupJson.write(fields, LIMIT));
     }
 
     private static boolean valid(Receipt receipt) {
@@ -206,6 +268,9 @@ public final class AppForgeHarnessInstall {
           && receipt.cache().matches("harness-[0-9]+\\.apk") && receipt.expected().matches("[a-f0-9]{64}")
           && digestOrEmpty(receipt.before()) && digestOrEmpty(receipt.observed())
           && (receipt.outcome() != Outcome.INSTALLED || receipt.expected().equals(receipt.observed()))
+          && (receipt.runtimeCheck() == null || (receipt.outcome() == Outcome.INSTALLED
+              && receipt.observedUpdated() > 0 && receipt.runtimeCheck().result() != null
+              && receipt.runtimeCheck().recordedAt() > 0))
           && (receipt.systemResult().isEmpty() || receipt.systemResult().matches("-?[0-9]{1,10}"))
           && ((receipt.outcome() == Outcome.PENDING) == (receipt.finished() == 0));
     }

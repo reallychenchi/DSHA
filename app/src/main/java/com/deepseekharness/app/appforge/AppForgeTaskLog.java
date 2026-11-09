@@ -40,7 +40,7 @@ public final class AppForgeTaskLog {
     for (var attempt : attempts) {
       if (!task.id().equals(attempt.task()) || !task.latest().sha().equals(attempt.expected()))
         throw new IOException("APPFORGE_LOG_RECEIPT_MISMATCH");
-      installs.add(ordered(Map.ofEntries(
+      var fields = new TreeMap<String, Object>(Map.ofEntries(
           Map.entry("attempt", attempt.attempt().toString()),
           Map.entry("outcome", attempt.outcome().name()),
           Map.entry("startedMs", attempt.started()), Map.entry("finishedMs", attempt.finished()),
@@ -48,7 +48,13 @@ public final class AppForgeTaskLog {
           Map.entry("expectedSha256", attempt.expected()), Map.entry("beforeSha256", attempt.before()),
           Map.entry("observedSha256", attempt.observed()),
           Map.entry("beforeUpdatedMs", attempt.beforeUpdated()),
-          Map.entry("observedUpdatedMs", attempt.observedUpdated()))));
+          Map.entry("observedUpdatedMs", attempt.observedUpdated())));
+      if (attempt.runtimeCheck() != null) {
+        var check = attempt.runtimeCheck();
+        fields.put("manualRuntimeCheck", ordered(Map.of(
+            "result", check.result().name(), "timeMs", check.recordedAt())));
+      }
+      installs.add(fields);
     }
     String phase = task.latest().phase().name();
     byte[] bytes = BackupJson.write(ordered(Map.of(

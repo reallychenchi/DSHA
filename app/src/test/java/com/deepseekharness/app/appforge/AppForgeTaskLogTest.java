@@ -40,7 +40,9 @@ public class AppForgeTaskLogTest {
     installs.write(new AppForgeHarnessInstall.Receipt(task, UUID.randomUUID(),
         "harness-872.apk", ARTIFACT, "", "", Outcome.CANCELLED, 10, 20, "0", 0, 0, AppForgeHarnessJob.LEGACY_TARGET));
     installs.write(new AppForgeHarnessInstall.Receipt(task, UUID.randomUUID(),
-        "harness-873.apk", ARTIFACT, "", ARTIFACT, Outcome.INSTALLED, 30, 40, "-1", 0, 40, AppForgeHarnessJob.LEGACY_TARGET));
+        "harness-873.apk", ARTIFACT, "", ARTIFACT, Outcome.INSTALLED, 30, 40, "-1", 0, 40,
+        AppForgeHarnessJob.LEGACY_TARGET, new AppForgeHarnessInstall.RuntimeCheck(
+            AppForgeHarnessInstall.RuntimeResult.STARTED, 50)));
 
     var report = AppForgeTaskLog.encode(history.read(task), installs.list(task));
     var json = BackupJson.read(report.bytes(), 16384);
@@ -52,6 +54,9 @@ public class AppForgeTaskLogTest {
     assertEquals("c".repeat(64), ((Map<?, ?>) stages.get(1)).get("sha256"));
     assertEquals("CANCELLED", ((Map<?, ?>) attempts.get(0)).get("outcome"));
     assertEquals("INSTALLED", ((Map<?, ?>) attempts.get(1)).get("outcome"));
+    assertFalse(((Map<?, ?>) attempts.get(0)).containsKey("manualRuntimeCheck"));
+    assertEquals(Map.of("result", "STARTED", "timeMs", 50L),
+        ((Map<?, ?>) attempts.get(1)).get("manualRuntimeCheck"));
     String text = new String(report.bytes(), StandardCharsets.UTF_8);
     assertFalse(text.contains("private-fixture"));
     assertFalse(text.contains("/data/user"));

@@ -27,8 +27,11 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
   private AppForgeHarnessInstall install;
   private Button launch;
   private Button reconcile;
+  private Button openVariant;
+  private Button recordRuntime;
   private TextView details;
   private boolean busy;
+  private int refreshGeneration;
 
   private final androidx.activity.result.ActivityResultLauncher<Intent> installer =
       registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),
@@ -67,7 +70,20 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
     reconcile.setText(t("核对待确认安装", "Check pending installation"));
     reconcile.setVisibility(android.view.View.GONE);
     body.addView(reconcile);
-    refresh();
+    openVariant = new Button(this);
+    openVariant.setText(t("打开改造包", "Open modified app"));
+    openVariant.setVisibility(android.view.View.GONE);
+    body.addView(openVariant);
+    recordRuntime = new Button(this);
+    recordRuntime.setText(t("记录人工验证", "Record manual verification"));
+    recordRuntime.setVisibility(android.view.View.GONE);
+    body.addView(recordRuntime);
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    if (install != null && !busy) refresh();
   }
 
   @Override
@@ -76,16 +92,21 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
     if (attempt != null) state.putString(ATTEMPT, attempt.toString());
   }
 
-  private record InstallView(String targetPackage, java.util.List<AppForgeHarnessInstall.Receipt> receipts) {}
+  private record InstallView(String targetPackage, java.util.List<AppForgeHarnessInstall.Receipt> receipts,
+      AppForgeHarnessInstall.Receipt current) {}
 
   private void refresh() {
+    int generation = ++refreshGeneration;
     launch.setEnabled(false);
     reconcile.setEnabled(false);
+    openVariant.setEnabled(false);
+    recordRuntime.setEnabled(false);
     AppForgeSkillZipDialog.work(this, () -> {
       var receipts = install.list(task);
       String target = receipts.isEmpty() ? install.targetPackage(task) : receipts.get(0).targetPackage();
-      return new InstallView(target, receipts);
+      return new InstallView(target, receipts, install.currentForRuntime(task));
     }, view -> {
+      if (generation != refreshGeneration) return;
       var receipts = view.receipts();
       var text = new StringBuilder(t("Harness 安装回执", "Harness installation receipts"))
           .append("\n").append(view.targetPackage()).append("\n").append(task)
@@ -94,8 +115,7 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
           .append("\n").append(t("最近一次安装：", "Latest installation attempt: "))
           .append(receipts.isEmpty()
               ? t("未测试", "not tested") : outcomeText(receipts.get(receipts.size() - 1)))
-          .append("\n").append(t("启动验证：未测试", "Launch verification: not tested"))
-          .append("\n").append(t("目标效果：未测试", "Target effect: not tested"));
+          .append("\n").append(runtimeSummary(view.current()));
       AppForgeHarnessInstall.Receipt pending = null;
       for (var receipt : receipts) {
         if (receipt.outcome() == AppForgeHarnessInstall.Outcome.PENDING) pending = receipt;
@@ -117,7 +137,76 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
       reconcile.setVisibility(pendingId != null && attempt == null ? android.view.View.VISIBLE : android.view.View.GONE);
       reconcile.setEnabled(!busy && pendingId != null && attempt == null);
       reconcile.setOnClickListener(v -> reviewReconcile(pendingId));
+      var current = view.current();
+      boolean canCheck = current != null && !busy && attempt == null && AppForgeAccess.allowsWorkbench();
+      openVariant.setVisibility(canCheck ? android.view.View.VISIBLE : android.view.View.GONE);
+      openVariant.setEnabled(canCheck);
+      openVariant.setOnClickListener(canCheck ? v -> openVariant(current.attempt()) : null);
+      recordRuntime.setVisibility(canCheck ? android.view.View.VISIBLE : android.view.View.GONE);
+      recordRuntime.setEnabled(canCheck);
+      recordRuntime.setOnClickListener(canCheck ? v -> reviewRuntime(current.attempt()) : null);
     });
+  }
+
+  private String runtimeSummary(AppForgeHarnessInstall.Receipt receipt) {
+    String notTested = t("未测试", "not tested");
+    String passed = t("人工确认通过", "manually confirmed");
+    String failed = t("人工确认未通过", "manually reported as failed");
+    var check = receipt == null ? null : receipt.runtimeCheck();
+    String started = notTested;
+    String effect = notTested;
+    if (check != null) {
+      started = check.result() == AppForgeHarnessInstall.RuntimeResult.START_FAILED ? failed : passed;
+      effect = switch (check.result()) {
+        case EFFECT_PASSED -> passed;
+        case EFFECT_FAILED -> failed;
+        default -> notTested;
+      };
+    }
+    return t("启动验证：", "Launch verification: ") + started + "\n"
+        + t("目标效果：", "Target effect: ") + effect;
+  }
+
+  private void openVariant(UUID id) {
+    if (busy || attempt != null || !AppForgeAccess.allowsWorkbench()) return;
+    AppForgeSkillZipDialog.work(this, () -> install.runtimeLaunchIntent(task, id), intent -> {
+      if (busy || attempt != null || !AppForgeAccess.allowsWorkbench()) return;
+      try {
+        startActivity(intent);
+      } catch (android.content.ActivityNotFoundException | SecurityException error) {
+        failure(new java.io.IOException("APPFORGE_RUNTIME_LAUNCH_UNAVAILABLE", error));
+      }
+    });
+  }
+
+  private void reviewRuntime(UUID id) {
+    if (busy || attempt != null || !AppForgeAccess.allowsWorkbench()) return;
+    var results = AppForgeHarnessInstall.RuntimeResult.values();
+    String[] labels = java.util.Arrays.stream(results).map(this::runtimeLabel).toArray(String[]::new);
+    new DshaDialogBuilder(this).setTitle(t("你实际观察到的结果", "What did you observe?"))
+        .setItems(labels, (dialog, which) -> confirmRuntime(id, results[which], labels[which]))
+        .setNegativeButton(android.R.string.cancel, null).show();
+  }
+
+  private String runtimeLabel(AppForgeHarnessInstall.RuntimeResult result) {
+    return switch (result) {
+      case START_FAILED -> t("无法启动", "Could not open the app");
+      case STARTED -> t("能启动，尚未核对效果", "Opened, effect not checked");
+      case EFFECT_PASSED -> t("正文正常，广告横幅消失", "Article visible, banner gone");
+      case EFFECT_FAILED -> t("能启动，效果未达预期", "Opened, expected effect was not observed");
+    };
+  }
+
+  private void confirmRuntime(UUID id, AppForgeHarnessInstall.RuntimeResult result, String label) {
+    new DshaDialogBuilder(this).setTitle(t("保存人工验证？", "Save manual verification?"))
+        .setMessage(label).setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton(t("保存", "Save"), (dialog, which) -> {
+          if (busy || attempt != null || !AppForgeAccess.allowsWorkbench()) return;
+          AppForgeSkillZipDialog.work(this, () -> {
+            install.recordRuntimeCheck(task, id, result);
+            return result;
+          }, saved -> refresh());
+        }).show();
   }
 
   private String outcomeText(AppForgeHarnessInstall.Receipt receipt) {
