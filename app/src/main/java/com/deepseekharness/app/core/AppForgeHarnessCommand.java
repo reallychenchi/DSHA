@@ -24,23 +24,28 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class AppForgeHarnessCommand {
   private static final String JOBS = ".appforge-command-jobs";
   private static final String RUNNER = "appforge-command.mjs";
+  private static final String MODEL = "appforge-model-turn.mjs";
+  private static final String MODEL_KEY = "APPFORGE_MODEL_KEY";
   private static final String SDK = "appforge-command-consent.cjs";
   private static final String TOOL = "appforge_shell";
   private static final String MARKER = "APPFORGE_COMMAND ";
   private static final String DENIED = "APPFORGE_COMMAND_DENIED";
   private static final int RECORD_LIMIT = 128 * 1024;
 
-  public record Review(UUID id, String tool, String command, String sha) {}
+  public record Review(UUID id, String tool, String command, String sha, boolean modelTurn) {}
   public record Receipt(String state, int exit, String output, String code) {}
 
-  private record Decision(Receipt receipt, String sha) {}
+  public record Completion(Receipt receipt, String answer) {}
+
+  private record Decision(Receipt receipt, String sha, String commandSha) {}
 
   private final Context context;
-  private final String command, commandSha;
+  private final String input;
+  private final boolean modelTurn;
   private final UUID id = UUID.randomUUID();
   private final AndroidBackupFileSystem fs = new AndroidBackupFileSystem();
   private final CompletableFuture<Review> review = new CompletableFuture<>();
-  private final CompletableFuture<Receipt> result = new CompletableFuture<>();
+  private final CompletableFuture<Completion> result = new CompletableFuture<>();
   private final CompletableFuture<Void> retired = new CompletableFuture<>();
   private final AtomicBoolean cancelled = new AtomicBoolean();
   private final AtomicBoolean submitted = new AtomicBoolean();
@@ -50,15 +55,24 @@ public final class AppForgeHarnessCommand {
   private volatile AppForgeApproval.Request grant;
   private volatile Decision decision;
 
-  private AppForgeHarnessCommand(Context context, String command) {
+  private AppForgeHarnessCommand(Context context, String input, boolean modelTurn) {
     this.context = context.getApplicationContext();
-    this.command = command;
-    commandSha = AppForgeFixturePatch.digest(command.getBytes(StandardCharsets.UTF_8));
+    this.input = input;
+    this.modelTurn = modelTurn;
   }
 
   public static AppForgeHarnessCommand start(Context context, String command) throws IOException {
-    AppForgeScriptText.requireValid(command);
-    var run = new AppForgeHarnessCommand(context, command);
+    return start(context, command, false);
+  }
+
+  public static AppForgeHarnessCommand startModelTurn(Context context, String prompt) throws IOException {
+    return start(context, prompt, true);
+  }
+
+  private static AppForgeHarnessCommand start(Context context, String input, boolean modelTurn)
+      throws IOException {
+    AppForgeScriptText.requireValid(input);
+    var run = new AppForgeHarnessCommand(context, input, modelTurn);
     AppForgeAccess.registerCommand(run);
     run.launch();
     return run;
@@ -70,7 +84,8 @@ public final class AppForgeHarnessCommand {
   }
 
   public CompletableFuture<Review> review() { return review; }
-  public CompletableFuture<Receipt> result() { return result; }
+  public CompletableFuture<Completion> result() { return result; }
+  public boolean modelTurn() { return modelTurn; }
   CompletableFuture<Void> retired() { return retired; }
 
   public void approve() {
@@ -80,7 +95,7 @@ public final class AppForgeHarnessCommand {
         checkActive();
         var exact = readRequest();
         if (!exact.equals(review.getNow(null))) throw new IOException("APPFORGE_COMMAND_BINDING");
-        AppForgeAccess.startScript(context, grant, command, "harness-command").whenCompleteAsync((value, error) -> {
+        AppForgeAccess.startScript(context, grant, exact.command, "harness-command").whenCompleteAsync((value, error) -> {
           if (error == null)
             respond(new Receipt("completed", value.exit(), SensitiveData.redact(value.output()), ""));
           else respond(new Receipt("failed", -1, "", code(error, "APPFORGE_COMMAND_FAILED")));
@@ -113,7 +128,7 @@ public final class AppForgeHarnessCommand {
 
   private void guestRun() {
     File parent = null;
-    Receipt receipt = null;
+    Completion completion = null;
     Exception problem = null;
     String stage = "prepare";
     guest = Thread.currentThread();
@@ -129,14 +144,17 @@ public final class AppForgeHarnessCommand {
       fs.directory(slot);
       job = slot;
       copyAsset(slot, RUNNER);
+      copyAsset(slot, MODEL);
       File sdk = copyAsset(slot, SDK);
-      fs.atomic(slot, "input.json", json(Map.of("id", id.toString(), "command", command)));
+      fs.atomic(slot, "input.json", json(Map.of("id", id.toString(),
+          modelTurn ? "prompt" : "command", input)));
       String guestDir = "/root/" + JOBS + "/" + id;
       String run = "exec /usr/bin/env -i PATH=/usr/bin:/bin HOME=" + ShellQuote.arg(guestDir)
           + " LANG=C APPFORGE_CONSENT_ID=\"$APPFORGE_CONSENT_ID\""
           + " APPFORGE_CONSENT_TOKEN=\"$APPFORGE_CONSENT_TOKEN\""
           + " APPFORGE_CONSENT_PACKAGE=\"$APPFORGE_CONSENT_PACKAGE\""
           + " APPFORGE_CONSENT_PORT=\"$APPFORGE_CONSENT_PORT\""
+          + (modelTurn ? " " + MODEL_KEY + "=\"$" + MODEL_KEY + "\"" : "")
           + " /usr/local/bin/node " + ShellQuote.arg(guestDir + "/" + RUNNER)
           + " " + ShellQuote.arg(guestDir);
       checkActive();
@@ -144,36 +162,54 @@ public final class AppForgeHarnessCommand {
       com.deepseekharness.app.util.BoundedProcessRunner.Result process;
       try (var consent = new AppForgeCommandConsent(context, id,
           () -> !cancelled.get() && AppForgeAccess.mode() == AppForgeAccess.Mode.SUPERVISED)) {
-        process = proot.collectAppForgeCommand(run, 75_000, sdk, consent.environment());
+        var environment = new java.util.HashMap<>(consent.environment());
+        if (modelTurn) {
+          var key = new ConfigStore(context).readApiKey();
+          if (!key.usable()) throw new IOException("APPFORGE_MODEL_KEY_UNAVAILABLE");
+          if (key.requireValue().isEmpty()) throw new IOException("APPFORGE_MODEL_KEY_REQUIRED");
+          environment.put(MODEL_KEY, key.requireValue());
+        }
+        process = proot.collectAppForgeCommand(run, 75_000, sdk, environment);
       }
       if (process.exitCode != 0 || process.timedOut || process.truncated) {
-        var code = java.util.regex.Pattern.compile("^(?:Error: )?(APPFORGE_[A-Z_]+|DSHA_NATIVE_CONSENT_[A-Z_]+)")
-            .matcher(process.output);
-        var safe = process.output.lines().map(line -> code.reset(line))
-            .filter(java.util.regex.Matcher::find).map(match -> match.group(1)).findFirst().orElse("");
+        var codes = java.util.regex.Pattern.compile("^Error: (APPFORGE_[A-Z_]+|DSHA_NATIVE_CONSENT_[A-Z_]+)$");
+        var safe = process.output.lines().map(codes::matcher)
+            .filter(java.util.regex.Matcher::matches).map(match -> match.group(1)).findFirst().orElse("");
         DiagnosticLog.record(context, "APPFORGE_COMMAND_GUEST_RESULT",
             "exit=" + process.exitCode + " timedOut=" + process.timedOut + " " + safe);
+        if (modelTurn) throw new IOException(safe.startsWith("APPFORGE_MODEL_") ? safe : "APPFORGE_MODEL_INCOMPLETE");
       }
       String output = GuestCommandOutcome.requireCompleted(process, "APPFORGE_COMMAND_GUEST");
       stage = "verify";
       var lines = output.lines().filter(line -> line.startsWith(MARKER)).toList();
       if (lines.size() != 1) throw new IOException("APPFORGE_COMMAND_RESULT_MISMATCH");
-      var expected = decision;
-      if (expected == null) throw new IOException("APPFORGE_COMMAND_RESULT_MISMATCH");
       Map<String, Object> proof = BackupJson.read(
           lines.get(0).substring(MARKER.length()).getBytes(StandardCharsets.UTF_8), RECORD_LIMIT);
-      var value = expected.receipt;
-      if (!proof.equals(Map.of("id", id.toString(), "tool", TOOL, "commandSha", commandSha,
-          "decisionSha", expected.sha, "state", value.state, "toolError", !"completed".equals(value.state))))
-        throw new IOException("APPFORGE_COMMAND_RESULT_MISMATCH");
-      receipt = value;
+      String answer = "";
+      if (modelTurn) {
+        if (!(proof.remove("answer") instanceof String text) || text.isBlank()
+            || text.getBytes(StandardCharsets.UTF_8).length > 8 * 1024)
+          throw new IOException("APPFORGE_MODEL_ANSWER");
+        answer = SensitiveData.redact(text);
+      }
+      var expected = decision;
+      if (modelTurn && expected == null
+          && proof.equals(Map.of("id", id.toString(), "state", "answered")) && review.complete(null)) {
+        completion = new Completion(null, answer);
+      } else {
+        if (expected == null) throw new IOException("APPFORGE_COMMAND_RESULT_MISMATCH");
+        var value = expected.receipt;
+        if (!proof.equals(Map.of("id", id.toString(), "tool", TOOL, "commandSha", expected.commandSha,
+            "decisionSha", expected.sha, "state", value.state, "toolError", !"completed".equals(value.state))))
+          throw new IOException("APPFORGE_COMMAND_RESULT_MISMATCH");
+        completion = new Completion(value, answer);
+      }
     } catch (Exception failure) {
       problem = failure;
       if (!cancelled.get()) {
-        String detail = failure.getMessage();
         DiagnosticLog.record(context, "APPFORGE_COMMAND_GUEST_FAILED",
             "stage=" + stage + " " + failure.getClass().getSimpleName() + " "
-                + (detail == null ? "" : detail.lines().findFirst().orElse("")));
+                + code(failure, "APPFORGE_COMMAND_FAILED"));
       }
     } finally {
       guest = null;
@@ -190,19 +226,20 @@ public final class AppForgeHarnessCommand {
       retired.complete(null);
       if (cancelled.get()) problem = new IOException("APPFORGE_COMMAND_CANCELLED");
       if (problem != null) fail(problem);
-      else result.complete(receipt);
+      else result.complete(completion);
     }
   }
 
   private void loadRequest() {
     try {
-      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(modelTurn ? 65 : 12);
       while (System.nanoTime() < deadline) {
+        if (review.isDone()) return;
         checkActive();
         File slot = job;
         if (slot != null && !fs.stat(fs.child(slot, "request.json")).type.equals("MISSING")) {
           var exact = readRequest();
-          grant = AppForgeAccess.prepareApproval(id, command);
+          grant = AppForgeAccess.prepareApproval(id, exact.command);
           checkActive();
           review.complete(exact);
           return;
@@ -227,18 +264,24 @@ public final class AppForgeHarnessCommand {
 
   private Review readRequest() throws IOException {
     var request = BackupJson.read(fs.small(fs.child(job, "request.json"), RECORD_LIMIT), RECORD_LIMIT);
+    if (!(request.get("command") instanceof String command) || !modelTurn && !input.equals(command))
+      throw new IOException("APPFORGE_COMMAND_BINDING");
+    AppForgeScriptText.requireValid(command);
+    String commandSha = AppForgeFixturePatch.digest(command.getBytes(StandardCharsets.UTF_8));
     if (!request.equals(Map.of("id", id.toString(), "tool", TOOL, "commandSha", commandSha,
         "command", command))) throw new IOException("APPFORGE_COMMAND_BINDING");
-    return new Review(id, TOOL, command, commandSha);
+    return new Review(id, TOOL, command, commandSha, modelTurn);
   }
 
   private void respond(Receipt value) {
     try {
       synchronized (mailbox) {
         checkActive();
-        byte[] bytes = json(Map.of("id", id.toString(), "commandSha", commandSha,
+        var exact = review.getNow(null);
+        if (exact == null) throw new IOException("APPFORGE_COMMAND_BINDING");
+        byte[] bytes = json(Map.of("id", id.toString(), "commandSha", exact.sha,
             "state", value.state, "exit", value.exit, "output", value.output, "code", value.code));
-        decision = new Decision(value, AppForgeFixturePatch.digest(bytes));
+        decision = new Decision(value, AppForgeFixturePatch.digest(bytes), exact.sha);
         fs.atomic(job, "decision.json", bytes);
       }
     } catch (Exception failure) {

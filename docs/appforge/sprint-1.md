@@ -145,7 +145,16 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - OPPO `3bf35552` 安装 `AppForge-Sprint1-HarnessCommand-v4.apk`，设备和候选 SHA-256 为 `0c61e41d33ad942c917d0b0cc94505e5a2fd06b281a78f30fcd53d221dc3f3b6`。62 项定向 JVM 测试通过。新增测试覆盖有效凭据、错误凭据、非查询方法和路径、撤销后的查询，以及全局允许保持关闭。
 - 第一次提交自有测试命令 `id` 后选择拒绝，ToolRuntime 收到 `APPFORGE_COMMAND_DENIED`，无新增执行授权。第二次重新审批后返回退出码 0，输出为独立 UID `99028`、SELinux 域 `isolated_app`。回执由同一 ToolRuntime 调用返回，Android 核对命令、决定摘要与结果状态。
 - 审批页打开后，将自有测试请求中的 `id` 改为 `pwd`，批准时返回 `APPFORGE_COMMAND_BINDING`，无新增执行授权。另一次批准 `false` 后，Harness 收到退出码 1。退出监督模式后，App 回到受限模式，未发现此次 ToolRuntime 或隔离 Shell 进程，临时任务目录为空，原版与共存版 APK 摘要均保持一致。回执位于本地 `build/appforge/sprint1-harness-command/`。
-- 此入口验证的是用户输入经受管 ToolRuntime 发起请求。模型会话自动发起的命令、工作区参数传递和宿主被强杀后的临时任务清理仍待补齐。
+- 此入口验证用户输入经受管 ToolRuntime 发起请求。工作区参数传递和宿主被强杀后的临时任务清理仍待补齐。
+
+## F10 监督模式的模型命令
+
+- 「Agent 工具 → 监督模型请求」使用已配置的 DeepSeek API Key，通过内置 Harness AgentLoop 发起一个独立回合。发送前说明提示词发往 DeepSeek。会话只注册 `appforge_shell`，允许一次命令请求和一次携带结果的模型后续请求。模型会话在内存中运行。
+- 请求沿用任务 ID、命令摘要、原生同意查询和一次性审批，确认后复核命令字节，再交给原有隔离 Shell。审批页显示目标、范围以及退出码和脱敏输出的发送范围。拒绝只回传工具错误，不执行 Shell。普通模型回复直接显示。
+- Android Standard Debug 候选构建成功，39 项 AppForge 定向 JVM 测试通过。使用当前受管 Harness 和自有回环模型的 6 项宿主测试通过，覆盖批准、拒绝、普通回复、重复工具请求、原生同意不可用和取消。测试核对工具结果带原始模型调用 ID 返回同一回合。
+- OPPO `3bf35552` 安装候选 `AppForge-Sprint1-ModelCommand.apk`，设备 SHA-256 为 `f20a5450368b18d0fe6bc9baa6c39cf4c134e7a9744725b244266fd97a5a4984`。缺少 Key 时提示配置，手输命令拒绝后无新增授权，批准 `id` 后返回退出码 0 及 Android 隔离 UID。
+- 同机另测回环夹具 `9d58936135dfdd5c0df85240d6a5ebbb2df4af7c17aad6672be0633cb67e2d40`。夹具构建仅替换模型端点和凭据来源，使用 ADB reverse 与自有服务，不使用真实账号。拒绝时模型收到绑定到原调用的错误，未执行 Shell。批准后仅执行一次，隔离 UID `99031` 的结果返回同一调用，模型后续回复显示在手机。纯文本回复未新增授权。测试后恢复原候选并比对摘要，删除临时转发和自有输入探针，设备回到受限模式。原版及共存包前后 SHA-256 一致。证据位于本地 `build/appforge/sprint1-model-command/`。
+- 当前入口每次创建独立回合，跨回合历史、真实 DeepSeek 服务和工作区文件传递仍待验证。
 
 ## F02 本地 APK 与 E04 Android 界面
 

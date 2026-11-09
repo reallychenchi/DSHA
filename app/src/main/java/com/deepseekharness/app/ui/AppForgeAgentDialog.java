@@ -80,9 +80,16 @@ final class AppForgeAgentDialog {
       command.setText(UiText.choose("Harness 扩展命令", "Harness extension command"));
       command.setOnClickListener(v -> {
         dialog.dismiss();
-        AppForgeHarnessCommandDialog.open(activity);
+        AppForgeHarnessCommandDialog.open(activity, false);
       });
       body.addView(command);
+      var model = new Button(activity);
+      model.setText(UiText.choose("监督模型请求", "Supervised model request"));
+      model.setOnClickListener(v -> {
+        dialog.dismiss();
+        AppForgeHarnessCommandDialog.open(activity, true);
+      });
+      body.addView(model);
     }
     if (supervisedMode && task != null) {
       var supervised = new Button(activity);

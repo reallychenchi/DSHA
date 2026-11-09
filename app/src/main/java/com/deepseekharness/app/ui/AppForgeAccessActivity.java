@@ -174,8 +174,8 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
     new DshaDialogBuilder(this)
         .setTitle(UiText.choose("开启监督模式？", "Enable supervised mode?"))
         .setMessage(UiText.choose(
-            "本次会话可逐条批准受管诊断命令和已启用 Skill 的 Shell 脚本。终端和完整工作台仍关闭，Android 系统权限独立管理。",
-            "This session can approve managed diagnostic commands and enabled skill shell scripts one at a time. The terminal and full workbench stay closed. Android permissions are managed separately."))
+            "本次会话可逐条批准受管诊断命令、模型提出的命令和已启用 Skill 的 Shell 脚本。终端和完整工作台仍关闭，Android 系统权限独立管理。",
+            "This session can approve managed diagnostic commands, model-proposed commands and enabled skill shell scripts one at a time. The terminal and full workbench stay closed. Android permissions are managed separately."))
         .setNegativeButton(android.R.string.cancel, null)
         .setPositiveButton(UiText.choose("开启", "Enable"), (dialog, which) -> {
           try {
