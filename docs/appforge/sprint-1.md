@@ -96,7 +96,14 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 2026-11-09，在 OPPO `3bf35552` 上验证 `AppForge-Sprint1-LocalApk-v2.apk`，设备 APK SHA-256 为 `7213a1991602c611cc9ead4b3e743178a384f8ed1cc07607afaee6819bbdad1b`。通过 ColorOS 的应用流量设置只禁用候选 App 的移动数据和 WLAN。测试探针以候选 UID `10332` 请求同一公开 HTTPS 端点，隔离前和恢复后均返回 HTTP 200，隔离期间返回 `UnknownHostException`。同一设备的 ADB shell 仍返回 HTTP 200。
 - 冷启动断网候选，在受限模式打开 Harness 任务记录，能看到已有签名任务。显式开启完全访问后，本机 DSH 仍达到就绪。另起一次联网分析，观察到任务的 PRoot guest Node 进程后关闭候选的两个联网开关。切换前后观察到同一进程，设备记录时间位于该任务的 `ANALYZING` 和 `REVIEW` 之间。
 - 任务 `b96c10dd-872f-478b-ac4b-65b8859ba4ab` 断网后继续展示计划。显式批准后达到 `READY_TO_INSTALL`，顺序为 `ANALYZING → REVIEW → BUILDING → READY_TO_INSTALL`。签名产物 SHA-256 为 `fe96bcf1b5989a01952b18917c8cfb48b9ee1c7b8d18a2095f0b61325457577f`，宿主独立通过 apksigner 和 zipalign 校验。输入快照与原版摘要一致，已安装原版和共存包前后摘要均一致。该任务停在签名阶段，退出后回到受限模式。
-- 本次验证覆盖本地确定性配方。F11 的远程模型不可达错误和重试界面仍待验证。原联网设置已恢复，回执位于本地 `build/appforge/sprint1-offline/`。
+- 本次验证覆盖本地确定性配方。原联网设置已恢复，回执位于本地 `build/appforge/sprint1-offline/`。
+
+## F11 模型不可达后的会话恢复
+
+- 在同一 OPPO 和同一 `AppForge-Sprint1-LocalApk-v2.apk` 上，通过候选的简易终端启动包内 DSH Web。测试使用独立的 `HOME`、`DSH_HOME` 和空工作区，使用测试凭据，将 DeepSeek Messages 请求指向设备回环上的自有端点。通过 ADB 转发在桌面浏览器操作该 DSH Web 页面。设备 Chrome 切到前台时，候选回环服务出现超时，因此本轮让候选保持前台。
+- 端点无监听时发送测试消息。页面保留用户输入和当前会话，显示「已重试模型请求（5/5）」「本轮运行失败 DeepSeek Messages transport failed」及错误码 `TRANSPORT`，输入框可继续使用。
+- 启动回环端点后，在同一会话主动重发同一测试消息。模拟端点记录该次流式 `POST /v1/messages`，页面显示「已完成」和模拟回复，首轮失败仍在会话内。此用例覆盖真机 DSH 运行时及其 Web 前端的连接失败和重新发送。最终候选的内嵌 WebView 和真实远程模型服务仍需回归。
+- 测试后停止两项回环服务、移除临时转发和自有 UI 探针。候选、已安装原版和共存包的 SHA-256 均与测试前一致。设备回到受限模式。脱敏回执位于本地 `build/appforge/sprint1-model-error/`。
 
 ## F02 本地 APK 与 E04 Android 界面
 
