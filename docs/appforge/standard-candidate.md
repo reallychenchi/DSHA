@@ -35,6 +35,15 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 - 显式进入完全访问后，DSH 启动就绪。应用列表触发 ColorOS 授权提示，未获授权时显示「没有可见的其他应用」。随后从系统文件选择器导入同一自有广告夹具。任务 `dd5fa930-e76e-4320-ba43-764eddc7eb36` 的审核页显示将 `fixture_ad_enabled` 从 `true` 改为 `false`。批准后达到 `READY_TO_INSTALL`，产物目标为 `cn.appforge.sprint1.adpatched.standard`，签名产物 SHA-256 为 `36ce91606d006719e150af8e1231538728c70352c02d0778bd98b1e8a35f772d`。
 - 安装回执页显示同一任务及目标。尝试打开系统安装器时提示「需要系统安装来源授权」，没有进入系统安装界面。新共存目标仍未安装。原广告夹具、旧共存版和旧调试候选的已安装 APK 摘要与覆盖前一致。
 
+## 同包回归
+
+- 从受限页打开新共存目标的任务 `dd5fa930-e76e-4320-ba43-764eddc7eb36`，预览 `SKILL.md` 和 Recipe，再经系统文件选择器保存组合 ZIP。实际 ZIP SHA-256 与审核页一致，为 `b75b900ee175217349fe5b98fdf12b676858a761f73ac63947c833aab67252a0`。宿主复核 ZIP 只有两份预览文件、原始 APK 摘要匹配，且 Recipe 记录 `buildSigned=true`、`adGoneVerified=false`。证据在本地 `build/appforge/standard-coexist/regression/`。
+- E04 从系统选择器导入自有资源失配夹具 `AppForge-E04-false.apk`。界面提示目标资源缺失或与配方不匹配。任务 `9283c6f3-ec81-4468-a31d-9b5181927f0f` 的历史显示 `ANALYZING → FAILED`，错误码 `APPFORGE_HARNESS_ANALYZE_RECIPE_MISMATCH`，无构建或签名阶段。
+- E08 从系统选择器分别导入目录穿越和软链接 ZIP，返回 `SKILL_ZIP_PATH` 和 `SKILL_ZIP_ENTRY_TYPE`。两个输入均未到审核页，管理页仍显示没有已保存的 ZIP。
+- 从 DSH 就绪页打开内嵌 WebView，实际渲染 DSH 预览版说明和账号引导。关闭引导后，页面的无障碍树包含会话和发送控件。本轮未输入凭据或发送模型消息。
+- 同一台 OPPO 的飞行模式开启，Wi-Fi 与移动数据均关闭，没有默认网络。系统侧到 ClawHub 的探测返回 DNS 失败，未发出 HTTP 请求。E06 的在线获取与 E07 的真实发布仍需在可达网络下验证。
+- 测试结束后回到受限模式。新共存目标尚未安装，旧调试候选、原广告夹具及旧共存版的 APK 摘要与本轮前一致。
+
 ## 后续验收
 
 - 在 OPPO 的 AppForge 页面点「已安装应用 → 应用权限设置 → 权限管理 → 读取应用列表 → 允许」。返回 AppForge，确认应用列表出现自有广告夹具。ColorOS 若直接弹出「AppForge 需要读取应用列表」，可从弹窗授权。
