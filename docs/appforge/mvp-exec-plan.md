@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Sprint 0 | OPPO 上已完成工具链和权限验证。按用户确认的口径，ADB 用于准备、UI 自动化和取证，App 及工具链不依赖 ADB。见 [Sprint 0 证据](sprint-0-evidence.md#sprint-0-退出验证)。 | 在最终候选包回归权限。 |
 | Sprint 1 | 同一候选已从应用列表选包走到系统安装和双包冷启动。单 APK 提取、Split 拦截、签名冲突、安装取消及此前的干净目标首次安装均有记录。见 [Sprint 1 记录](sprint-1.md)。 | 在同一候选补齐 E01 干净目标首次安装、E04 资源不匹配、E05 中断恢复，以及结果页持久化安装回执。 |
-| Sprint 2 | 本地 ZIP 预检、确认、按摘要保存与显式启用/停用已接入，Harness Provider 已复核加载。ClawHub 与 GitHub 下载进入同一 ZIP 审核。已接入版本差异审查、回退和停用版本卸载。 | 验证可达网络下的 ClawHub 实际获取和 GitHub 自有公开 Skill 导入。补齐 Recipe 匹配和实际 Skill 调用。真机覆盖 E06。E08 已有目录穿越和软链接负向回执。 |
+| Sprint 2 | 本地 ZIP 预检、启用/停用、版本审查、回退和卸载已接入。ClawHub 与 GitHub 下载进入同一 ZIP 审核。应用详情可发现已启用的 Recipe，精确匹配时可进入 Harness 审批流程。 | 验证可达网络下的 ClawHub 实际获取和 GitHub 自有公开 Skill 导入。继续扩展受管 Recipe 类型和候选版本重新分析。E06 在线获取仍待验收，E08 已有目录穿越和软链接负向回执。 |
 | Sprint 3 | 待实施。 | 生成与导出、脱敏和预览、dry-run、用户确认、发布回执与跨设备复用。真机覆盖 E07。 |
 | 公开内测 DoD | 现有记录按候选分散。 | 逐项核对主页面、三种权限模式、任务与安装状态、日志脱敏导出和兼容性矩阵。 |
 
@@ -72,3 +72,13 @@
 - 真机复用先前自有 ZIP，导入新版后审核页展示新增和删除脚本，`allowed-tools` 由 `Read` 变为 `Read Bash`。取消确认后原版仍处于启用状态。确认切换后 Harness 加载新版，回退后加载旧版。随后卸载停用的新版，旧版归档字节和 Sprint 1 原版 APK 摘要均保持不变。测试回执在本地 `build/appforge/sprint2-skill-versions/`。
 - 最终候选 `AppForge-Sprint2-SkillVersions-v2.apk` 的设备 SHA-256 为 `6714f086907b09d80dd16b67c687e9af61631be9029e10ad36aec7488c83b421`。审核页显示完整权限声明，使用超过 1,024 字符的自有声明验证可读到末尾。取消后旧版仍启用，随后卸载试验版本、停用旧版并退出到受限模式。最终候选同一组 43 项 JVM 测试通过。
 - 下一步接入 Recipe 兼容性匹配和应用详情发现入口，再用自有夹具验证真正执行。
+
+## Sprint 2 应用详情与 Recipe
+
+- 「应用详情 → 发现适用 Skill」读取已启用且目录仍与批准 ZIP 逐文件一致的 Skill。识别 `recipes/<id>.json`，对本机单 APK 比较包名、版本、签名证书 SHA-256 和完整 APK SHA-256。版本变化提示重新分析，签名、字节或受管操作不匹配时停在详情。拆分 APK 继续沿用单 APK 入口的拦截。
+- Recipe v1 当前执行器接受 `target.apkStructure=single-apk`、`target.apkSha256`、版本列表、原证书摘要，以及自有夹具的单个 `fixture-ad-flag-off` 操作。该操作只允许将 `fixture_ad_enabled` 从 `true` 改为 `false`。其余操作显示不支持。Harness 分析阶段还会在解包副本核对资源和 DEX 特征。
+- 计划摘要绑定所选 Skill ZIP、Recipe 和 `SKILL.md` 的摘要。Android 从已启用版本取经过核验的 `SKILL.md`，交给该任务的 Harness Provider。构建前重新核对当前启用版本和 APK 原件。ZIP 中的脚本不会被这个执行器调用，重建、签名和系统安装沿用受管 APK 流程。
+- OPPO `3bf35552` 上的 `AppForge-Sprint2-Recipe.apk` SHA-256 为 `971a19bba3aae9c5a1f78d5928b39446409e127405b4dfde82c49efd6b0b3029`。通过系统文件选择器导入并启用自有 Skill ZIP。错误摘要的 Recipe 显示不匹配，详情没有分析按钮。精确匹配项经用户界面批准后，Harness 加载导入的 Skill 并完成改造。独立核对了审批绑定、签名、对齐、资源修改和 DEX 保持一致。
+- ColorOS 安装器确认共存版同版本更新，安装 APK SHA-256 与该任务签名产物一致，为 `d6eafeaa421aedc1b3350ec36ef1c828abd4ef506d54263039711cb38dff1aa0`。双包冷启动均显示文章，仅原版显示广告横幅。原版 APK 摘要仍为 `1f99c78a2ba3d627e41b17f484c00f9efd3f3646d9e930ebfac8fea5795d2dae`。回执在本地 `build/appforge/sprint2-recipe/`。
+- 最终候选 `AppForge-Sprint2-Recipe-v2.apk` 的设备 SHA-256 为 `a5d14e4a3f2947fa90fe9128f497dc8dd47b65d89d03c836babf2b8cd4b9c881`。收紧执行器的夹具版本支持。45 项定向 JVM 测试通过。在 OPPO 受限模式复验两种匹配结果与执行门禁，之后停用自有 Skill 并退出到受限模式。
+- Sprint 2 已有自建 Skill 的本地导入与执行证据。ClawHub 在线获取和 GitHub 自有公开夹具的真机成功导入仍需单独验收。下一步可用成功任务的受管计划与校验记录生成可审核、可导出的 Skill/Recipe 草稿。

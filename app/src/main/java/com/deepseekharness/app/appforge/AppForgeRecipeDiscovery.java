@@ -1,0 +1,104 @@
+package com.deepseekharness.app.appforge;
+
+import android.content.Context;
+import androidx.annotation.RequiresApi;
+import com.deepseekharness.app.backup.AndroidBackupFileSystem;
+import com.deepseekharness.app.backup.BackupArchive;
+import com.deepseekharness.app.skills.SkillZipInbox;
+import com.deepseekharness.app.skills.SkillZipProjection;
+import com.deepseekharness.app.util.AppForgeFixturePatch;
+import com.deepseekharness.app.util.SkillDocument;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/** 从已启用的受管 Skill 读取 Recipe，用本机 APK 证据给出匹配结果。 */
+@RequiresApi(30)
+public final class AppForgeRecipeDiscovery {
+  private static final int MAX_APK = 8 * 1024 * 1024;
+  private final AndroidBackupFileSystem fs = new AndroidBackupFileSystem();
+  private final SkillZipInbox inbox;
+  private final SkillZipProjection projection;
+
+  public record Choice(SkillZipInbox.Version version, String path, AppForgeRecipe recipe,
+      String recipeSha, String skillSha, AppForgeRecipe.Match status) {
+    public String binding() {
+      return version.sha() + ":" + recipeSha + ":" + skillSha;
+    }
+  }
+
+  public record Results(List<Choice> choices, int invalidCount) {}
+
+  public AppForgeRecipeDiscovery(Context context) throws IOException {
+    inbox = new SkillZipInbox(context.getNoBackupFilesDir().getCanonicalFile().toPath());
+    projection = new SkillZipProjection(fs, context.getFilesDir().getCanonicalFile(), inbox);
+  }
+
+  public Results find(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected) throws IOException {
+    var source = inventory.source(selected);
+    String digest = AppForgeHarnessJob.SOURCE.equals(selected.packageName()) ? inputSha(source) : "";
+    var results = new ArrayList<Choice>();
+    int invalid = 0;
+    for (var version : inbox.list(fs)) {
+      if (!projection.enabled(version)) continue;
+      var files = projection.snapshot(version);
+      byte[] document = files.get("SKILL.md");
+      var skill = SkillDocument.parse(document);
+      for (var entry : files.entrySet()) {
+        String path = entry.getKey();
+        if (!path.matches("recipes/[a-z0-9]+(?:-[a-z0-9]+)*\\.json")) continue;
+        AppForgeRecipe recipe;
+        try {
+          recipe = AppForgeRecipe.parse(entry.getValue());
+        } catch (IOException invalidRecipe) {
+          invalid++;
+          continue;
+        }
+        if (!recipe.packageName().equals(selected.packageName())) continue;
+        var status = skill.modelInvocable
+            ? recipe.match(selected.packageName(), selected.versionCode(), source.signers(), digest)
+            : AppForgeRecipe.Match.UNSUPPORTED;
+        results.add(new Choice(version, path, recipe, AppForgeFixturePatch.digest(entry.getValue()),
+            AppForgeFixturePatch.digest(document), status));
+      }
+    }
+    results.sort(Comparator.comparing(Choice::status).thenComparing(choice -> choice.recipe.id()));
+    return new Results(List.copyOf(results), invalid);
+  }
+
+  void requireMatch(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
+      Choice choice, String extractedSha) throws IOException {
+    var source = inventory.source(selected);
+    if (choice.recipe.match(selected.packageName(), selected.versionCode(), source.signers(), extractedSha)
+        != AppForgeRecipe.Match.EXACT) throw new IOException("APPFORGE_RECIPE_INPUT_CHANGED");
+  }
+
+  byte[] verifySkill(Choice choice) throws IOException {
+    var files = projection.snapshot(choice.version);
+    byte[] recipe = files.get(choice.path), document = files.get("SKILL.md");
+    if (recipe == null || document == null || !choice.recipeSha.equals(AppForgeFixturePatch.digest(recipe))
+        || !choice.skillSha.equals(AppForgeFixturePatch.digest(document))
+        || !choice.recipe.equals(AppForgeRecipe.parse(recipe)))
+      throw new IOException("APPFORGE_RECIPE_SKILL_CHANGED");
+    var skill = SkillDocument.parse(document);
+    if (!choice.version.name().equals(skill.name) || !skill.modelInvocable)
+      throw new IOException("APPFORGE_RECIPE_SKILL_CHANGED");
+    return document;
+  }
+
+  private static String inputSha(AppForgeAppInventory.Source source) throws IOException {
+    var digest = AppForgeAppInventory.sha256();
+    long total = 0;
+    try (var input = Files.newInputStream(source.apk().toPath())) {
+      byte[] buffer = new byte[8192];
+      for (int read; (read = input.read(buffer)) != -1;) {
+        total += read;
+        if (total > MAX_APK) throw new IOException("APPFORGE_HARNESS_APK_INVALID");
+        digest.update(buffer, 0, read);
+      }
+    }
+    return BackupArchive.hex(digest.digest());
+  }
+}

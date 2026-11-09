@@ -83,6 +83,8 @@ final class AppForgeInstalledApkDialog {
         .setMessage(selected.label() + "\n" + selected.packageName() + "\n"
             + UiText.choose("只读副本会保存到本应用的私有任务目录。", "A read-only copy will be stored in the private task directory."))
         .setNegativeButton(android.R.string.cancel, null)
+        .setNeutralButton(UiText.choose("发现适用 Skill", "Find compatible skills"),
+            (dialog, which) -> AppForgeHarnessDialog.discover(activity, inventory, selected))
         .setPositiveButton(UiText.choose("提取", "Extract"),
             (dialog, which) -> extract(activity, entryButton, inventory, selected))
         .show();

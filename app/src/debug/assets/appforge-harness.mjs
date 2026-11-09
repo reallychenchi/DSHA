@@ -11,13 +11,15 @@ const sourcePackage = 'cn.appforge.sprint1.adfixture';
 const targetPackage = 'cn.appforge.sprint1.adpatched';
 const resource = 'fixture_ad_enabled';
 const recipe = 'appforge-fixture-ad-v1';
-const skillName = 'apk-ad-removal';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const hex = /^[a-f0-9]{64}$/;
-const [phase, directory, expected, approval] = process.argv.slice(2);
+const [phase, directory, expected, approval, importedSkill, binding] = process.argv.slice(2);
+const skillName = importedSkill ?? 'apk-ad-removal';
 if (!['analyze', 'build'].includes(phase)
     || !/^\/root\/\.appforge-jobs\/[a-f0-9-]{36}$/.test(directory) || !hex.test(expected)
-    || (phase === 'build' ? !hex.test(approval) : approval !== undefined))
+    || (phase === 'build' ? !hex.test(approval) : approval !== (importedSkill ? '-' : undefined))
+    || (importedSkill ? !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(importedSkill) || importedSkill.length > 64
+        || !/^[a-f0-9]{64}:[a-f0-9]{64}:[a-f0-9]{64}$/.test(binding) : binding !== undefined))
   throw Error('APPFORGE_HARNESS_ARGUMENTS');
 
 const tools = '/root/.appforge-toolchain';
@@ -29,6 +31,8 @@ const { SkillRegistry } = await load('dsh-skill');
 const filesystem = await load('dsh-skill-filesystem');
 const toolSkill = await load('dsh-tool-skill');
 const home = join(directory, 'skill-home');
+if (binding && sha(await readFile(join(home, 'skills', skillName, 'SKILL.md'))) !== binding.split(':')[2])
+  throw Error('APPFORGE_HARNESS_SKILL_MISMATCH');
 const input = join(directory, 'input.apk');
 const planFile = join(directory, 'plan.json');
 const maxInputBytes = 8 * 1024 * 1024;
@@ -135,7 +139,7 @@ try {
             throw Error('APPFORGE_HARNESS_FIXTURE_CODE_MISMATCH');
           await inputDigest();
           const plan = { recipe, skill: skillName, sourcePackage, targetPackage, inputSha, resource,
-            before: true, after: false };
+            before: true, after: false, ...(binding ? { binding } : {}) };
           await writeFile(planFile, JSON.stringify(plan), { flag: 'wx' });
           return plan;
         });
@@ -148,7 +152,7 @@ try {
   } else {
     const bytes = await readFile(planFile);
     const expectedPlan = { recipe, skill: skillName, sourcePackage, targetPackage, inputSha: expected, resource,
-      before: true, after: false };
+      before: true, after: false, ...(binding ? { binding } : {}) };
     if (sha(bytes) !== approval || bytes.toString() !== JSON.stringify(expectedPlan))
       throw Error('APPFORGE_HARNESS_APPROVAL_MISMATCH');
     register('appforge_build_apk', 'Apply the approved fixture recipe and rebuild a side-by-side APK.',

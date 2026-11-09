@@ -6,6 +6,9 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
 import com.deepseekharness.app.appforge.AppForgeAppInventory;
 import com.deepseekharness.app.appforge.AppForgeHarnessJob;
+import com.deepseekharness.app.appforge.AppForgeRecipe;
+import com.deepseekharness.app.appforge.AppForgeRecipeDiscovery;
+import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.core.DiagnosticLog;
 import com.deepseekharness.app.util.UiText;
 import java.io.IOException;
@@ -21,9 +24,12 @@ final class AppForgeHarnessDialog {
   static void open(AppCompatActivity activity, AppForgeAppInventory inventory,
       AppForgeAppInventory.Entry selected) {
     if (!AppForgeHarnessJob.SOURCE.equals(selected.packageName())) {
-      message(activity, selected.label(), UiText.choose(
-          "此版本的 apk-ad-removal 仅支持自有广告夹具。",
-          "This version of apk-ad-removal supports the self-owned ad fixture only."));
+      new DshaDialogBuilder(activity).setTitle(selected.label()).setMessage(UiText.choose(
+              "此版本的 apk-ad-removal 仅支持自有广告夹具。",
+              "This version of apk-ad-removal supports the self-owned ad fixture only."))
+          .setNegativeButton(android.R.string.cancel, null)
+          .setPositiveButton(UiText.choose("发现适用 Skill", "Find compatible skills"),
+              (dialog, which) -> discover(activity, inventory, selected)).show();
       return;
     }
     var job = new AppForgeHarnessJob(activity);
@@ -32,10 +38,59 @@ final class AppForgeHarnessDialog {
         .setMessage(selected.label() + "\n" + selected.packageName() + "\n"
             + UiText.choose("分析并生成待审核计划。", "Analyze and prepare a plan for review."))
         .setNegativeButton(android.R.string.cancel, null)
+        .setNeutralButton(UiText.choose("发现适用 Skill", "Find compatible skills"),
+            (dialog, which) -> discover(activity, inventory, selected))
         .setPositiveButton(UiText.choose("分析广告夹具", "Analyze ad fixture"),
             (dialog, which) -> work(activity, () -> job.analyze(inventory, selected),
                 plan -> review(activity, job, plan)))
         .show();
+  }
+
+  static void discover(AppCompatActivity activity, AppForgeAppInventory inventory,
+      AppForgeAppInventory.Entry selected) {
+    work(activity, () -> new AppForgeRecipeDiscovery(activity).find(inventory, selected), result -> {
+      String title = UiText.choose("应用详情 · 适用 Skill", "App details · Compatible skills");
+      String notes = result.invalidCount() == 0 ? "" : "\n"
+          + UiText.choose("不支持的 Recipe 格式数 ", "Unsupported Recipe formats ") + result.invalidCount();
+      if (result.choices().isEmpty()) {
+        message(activity, title, selected.packageName() + "\n"
+            + UiText.choose("暂无已启用的适用 Recipe。", "No matching enabled Recipe.") + notes);
+        return;
+      }
+      new DshaDialogBuilder(activity).setTitle(title + notes)
+          .setItems(result.choices().stream().map(choice -> choice.recipe().title() + "\n"
+              + choice.version().name() + " · " + status(choice.status())).toArray(String[]::new),
+              (dialog, which) -> recipeDetails(activity, inventory, selected, result.choices().get(which)))
+          .setNegativeButton(android.R.string.cancel, null).show();
+    });
+  }
+
+  private static void recipeDetails(AppCompatActivity activity, AppForgeAppInventory inventory,
+      AppForgeAppInventory.Entry selected, AppForgeRecipeDiscovery.Choice choice) {
+    boolean exact = choice.status() == AppForgeRecipe.Match.EXACT;
+    boolean runnable = exact && AppForgeAccess.allowsWorkbench();
+    var dialog = new DshaDialogBuilder(activity).setTitle(choice.recipe().title())
+        .setMessage(status(choice.status()) + "\n" + choice.version().name() + "\n"
+            + choice.version().origin().label() + "\n" + choice.recipe().id() + "\n" + selected.packageName()
+            + "\n" + selected.versionCode() + "\nSkill ZIP SHA-256 " + choice.version().sha()
+            + (exact && !runnable ? "\n" + UiText.choose("开启完全访问后可分析。", "Enable full access to analyze.") : ""))
+        .setNegativeButton(android.R.string.cancel, null);
+    if (runnable) dialog.setPositiveButton(UiText.choose("分析匹配 Recipe", "Analyze matched Recipe"),
+        (ignored, which) -> {
+          var job = new AppForgeHarnessJob(activity);
+          work(activity, () -> job.analyze(inventory, selected, choice), plan -> review(activity, job, plan));
+        });
+    dialog.show();
+  }
+
+  private static String status(AppForgeRecipe.Match status) {
+    return switch (status) {
+      case EXACT -> UiText.choose("精确匹配", "Exact match");
+      case VERSION_REVIEW -> UiText.choose("版本不同，需重新分析", "Version changed; reanalysis required");
+      case SIGNER_MISMATCH -> UiText.choose("原签名不匹配", "Original signer mismatch");
+      case INPUT_MISMATCH -> UiText.choose("APK 摘要不匹配", "APK digest mismatch");
+      case UNSUPPORTED -> UiText.choose("此执行器不支持", "Unsupported by this executor");
+    };
   }
 
   private static void review(AppCompatActivity activity, AppForgeHarnessJob job, AppForgeHarnessJob.Plan plan) {
@@ -45,7 +100,9 @@ final class AppForgeHarnessDialog {
     }, id -> message(activity, UiText.choose("已取消广告改造", "Ad modification cancelled"), id.toString()));
     new DshaDialogBuilder(activity)
         .setTitle(UiText.choose("审核 Harness 去广告计划", "Review Harness ad-removal plan"))
-        .setMessage("apk-ad-removal\n" + AppForgeHarnessJob.SOURCE + "\n"
+        .setMessage(plan.skillName() + "\n"
+            + (plan.choice() == null ? "" : plan.choice().recipe().id() + "\n")
+            + AppForgeHarnessJob.SOURCE + "\n"
             + "fixture_ad_enabled: true → false\n" + AppForgeHarnessJob.TARGET + "\n"
             + UiText.choose("原版保留，安装由系统确认。", "The original is retained. Android confirms installation.") + "\n"
             + plan.taskId() + "\nSHA-256 " + plan.digest())

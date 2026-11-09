@@ -33,7 +33,12 @@ public final class AppForgeHarnessJob {
   private static boolean running;
   private final Context context;
 
-  public record Plan(UUID taskId, UUID runId, String inputSha, String digest) {}
+  public record Plan(UUID taskId, UUID runId, String inputSha, String digest,
+      AppForgeRecipeDiscovery.Choice choice) {
+    public String skillName() {
+      return choice == null ? SKILL : choice.version().name();
+    }
+  }
   public record Artifact(UUID taskId, String inputSha, String sha) {}
 
   public AppForgeHarnessJob(Context context) {
@@ -58,24 +63,36 @@ public final class AppForgeHarnessJob {
   }
 
   public Plan analyze(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected) throws Exception {
+    return analyze(inventory, selected, null);
+  }
+
+  public Plan analyze(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
+      AppForgeRecipeDiscovery.Choice choice) throws Exception {
     begin();
     try (RuntimeTasks ignored = RuntimeTasks.begin("分析 APK")) {
       requireHarness();
       if (!SOURCE.equals(selected.packageName()))
         throw new IOException("APPFORGE_HARNESS_FIXTURE_UNSUPPORTED");
       var receipt = new AppForgeApkStore(context).extract(inventory, selected);
+      byte[] imported = null;
+      if (choice != null) {
+        var discovery = new AppForgeRecipeDiscovery(context);
+        discovery.requireMatch(inventory, selected, choice, receipt.sha256());
+        imported = discovery.verifySkill(choice);
+      }
       UUID run = UUID.randomUUID();
       Path work = work(run);
       Files.createDirectories(work.getParent());
       Files.createDirectory(work);
       Files.copy(task(receipt.taskId()).resolve("input/base.apk"), work.resolve("input.apk"));
       copyAsset(RUNNER, work.resolve(RUNNER));
-      Path skills = work.resolve("skill-home/skills").resolve(SKILL);
+      Path skills = work.resolve("skill-home/skills").resolve(choice == null ? SKILL : choice.version().name());
       Files.createDirectories(skills);
-      copyAsset("appforge-apk-ad-removal.SKILL.md", skills.resolve("SKILL.md"));
-      JSONObject result = invoke("analyze", run, receipt.sha256(), null);
+      if (imported == null) copyAsset("appforge-apk-ad-removal.SKILL.md", skills.resolve("SKILL.md"));
+      else Files.write(skills.resolve("SKILL.md"), imported, StandardOpenOption.CREATE_NEW);
+      JSONObject result = invoke("analyze", run, receipt.sha256(), null, choice);
       String digest = result.getString("digest");
-      var plan = new Plan(receipt.taskId(), run, receipt.sha256(), digest);
+      var plan = new Plan(receipt.taskId(), run, receipt.sha256(), digest, choice);
       verifyPlan(plan);
       return plan;
     } finally {
@@ -93,8 +110,9 @@ public final class AppForgeHarnessJob {
       verifyPlan(plan);
       requireHarness();
       requireOriginal(plan.inputSha());
+      if (plan.choice() != null) new AppForgeRecipeDiscovery(context).verifySkill(plan.choice());
       decide(plan, "APPROVED");
-      JSONObject result = invoke("build", plan.runId(), plan.inputSha(), plan.digest());
+      JSONObject result = invoke("build", plan.runId(), plan.inputSha(), plan.digest(), plan.choice());
       Path unsigned = work(plan.runId()).resolve("rebuilt.apk");
       if (!plan.digest().equals(result.getString("approval"))
           || !hash(unsigned).equals(result.getString("unsignedSha")))
@@ -163,7 +181,8 @@ public final class AppForgeHarnessJob {
     byte[] bytes = Files.readAllBytes(file);
     var decoded = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
     if (!AppForgeFixturePatch.digest(bytes).equals(plan.digest())
-        || !RECIPE.equals(decoded.optString("recipe")) || !SKILL.equals(decoded.optString("skill"))
+        || !RECIPE.equals(decoded.optString("recipe")) || !plan.skillName().equals(decoded.optString("skill"))
+        || !(plan.choice() == null ? "" : plan.choice().binding()).equals(decoded.optString("binding"))
         || !SOURCE.equals(decoded.optString("sourcePackage")) || !TARGET.equals(decoded.optString("targetPackage"))
         || !plan.inputSha().equals(decoded.optString("inputSha"))
         || !"fixture_ad_enabled".equals(decoded.optString("resource"))
@@ -171,11 +190,16 @@ public final class AppForgeHarnessJob {
       throw new IOException("APPFORGE_HARNESS_APPROVAL_MISMATCH");
   }
 
-  private JSONObject invoke(String phase, UUID id, String inputSha, String digest) throws Exception {
+  private JSONObject invoke(String phase, UUID id, String inputSha, String digest,
+      AppForgeRecipeDiscovery.Choice choice) throws Exception {
     String directory = "/root/" + JOBS + "/" + id;
     String command = "node " + ShellQuote.arg(directory + "/" + RUNNER) + " " + ShellQuote.arg(phase)
         + " " + ShellQuote.arg(directory) + " " + ShellQuote.arg(inputSha)
         + (digest == null ? "" : " " + ShellQuote.arg(digest));
+    if (choice != null) {
+      if (digest == null) command += " -";
+      command += " " + ShellQuote.arg(choice.version().name()) + " " + ShellQuote.arg(choice.binding());
+    }
     var process = HarnessController.get(context).proot().execAndReadWithProotResult(command, 150_000);
     String output = GuestCommandOutcome.requireCompleted(process, "APPFORGE_HARNESS");
     var lines = output.lines().filter(line -> line.startsWith(MARKER)).toArray(String[]::new);

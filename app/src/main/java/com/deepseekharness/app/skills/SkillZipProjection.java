@@ -42,6 +42,16 @@ public final class SkillZipProjection {
     return Arrays.equals(markerBytes(version), fs.small(marker, 64));
   }
 
+  /** 只返回当前启用且与审核归档逐文件一致的版本。 */
+  public Map<String, byte[]> snapshot(SkillZipInbox.Version version) throws IOException {
+    if (!enabled(version)) throw new IOException("APPFORGE_RECIPE_SKILL_CHANGED");
+    var files = SkillZip.unpack(inbox.archive(fs, version));
+    var expected = tree(files);
+    expected.put(SkillZip.PROJECTION_MARKER, markerBytes(version));
+    requireExact(activePath(version), expected);
+    return files;
+  }
+
   public record Declaration(String name, String before, String after) {}
   public record Review(List<String> added, List<String> removed, List<String> changed,
       List<String> executable, List<Declaration> declarations) {}
