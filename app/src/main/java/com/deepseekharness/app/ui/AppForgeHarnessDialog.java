@@ -173,8 +173,7 @@ final class AppForgeHarnessDialog {
             + UiText.choose("共存版已安装时，仅允许同签名、同版本更新。\n",
                 "An installed variant can only be updated with the same signer and version.\n")
             + artifact.taskId() + "\nSHA-256 " + artifact.sha())
-        .setNegativeButton(android.R.string.cancel, null)
-        .setNeutralButton(UiText.choose("生成 Skill 草稿", "Compose Skill draft"),
+        .setNegativeButton(UiText.choose("生成 Skill 草稿", "Compose Skill draft"),
             (dialog, which) -> AppForgeDraftActivity.open(activity, artifact.taskId()))
         .setPositiveButton(UiText.choose("安装去广告共存版", "Install side-by-side variant"),
             (dialog, which) -> AppForgeHarnessInstallActivity.open(activity, artifact.taskId()))

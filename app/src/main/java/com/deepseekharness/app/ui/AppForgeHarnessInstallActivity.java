@@ -88,19 +88,19 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
     }, view -> {
       var receipts = view.receipts();
       var text = new StringBuilder(t("Harness 安装回执", "Harness installation receipts"))
-          .append("\n").append(view.targetPackage()).append("\n").append(task);
+          .append("\n").append(view.targetPackage()).append("\n").append(task)
+          .append("\n\n").append(t("静态构建：通过", "Static build: passed"))
+          .append("\n").append(t("签名校验：通过", "Signature verification: passed"))
+          .append("\n").append(t("最近一次安装：", "Latest installation attempt: "))
+          .append(receipts.isEmpty()
+              ? t("未测试", "not tested") : outcomeText(receipts.get(receipts.size() - 1)))
+          .append("\n").append(t("启动验证：未测试", "Launch verification: not tested"))
+          .append("\n").append(t("目标效果：未测试", "Target effect: not tested"));
       AppForgeHarnessInstall.Receipt pending = null;
       for (var receipt : receipts) {
         if (receipt.outcome() == AppForgeHarnessInstall.Outcome.PENDING) pending = receipt;
-        text.append("\n\n").append(switch (receipt.outcome()) {
-          case PENDING -> t("安装结果待确认", "Installation outcome pending");
-          case INSTALLED -> receipt.systemResult().isEmpty()
-              ? t("已从系统核对，安装包摘要一致", "Installed APK verified from system state")
-              : t("已安装，摘要一致", "Installed, digest verified");
-          case CANCELLED -> t("已取消安装", "Installation cancelled");
-          case FAILED -> t("安装失败", "Installation failed");
-          case UNCONFIRMED -> t("安装结果无法确认", "Installation outcome unconfirmed");
-        }).append("\n").append(java.time.Instant.ofEpochMilli(receipt.started()))
+        text.append("\n\n").append(outcomeText(receipt))
+            .append("\n").append(java.time.Instant.ofEpochMilli(receipt.started()))
             .append("\n").append(t("签名产物 SHA-256 ", "Signed APK SHA-256 ")).append(receipt.expected());
         if (!receipt.observed().isEmpty())
           text.append("\n").append(t("系统安装包 SHA-256 ", "Installed APK SHA-256 ")).append(receipt.observed());
@@ -118,6 +118,18 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
       reconcile.setEnabled(!busy && pendingId != null && attempt == null);
       reconcile.setOnClickListener(v -> reviewReconcile(pendingId));
     });
+  }
+
+  private String outcomeText(AppForgeHarnessInstall.Receipt receipt) {
+    return switch (receipt.outcome()) {
+      case PENDING -> t("安装结果待确认", "Installation outcome pending");
+      case INSTALLED -> receipt.systemResult().isEmpty()
+          ? t("已从系统核对，安装包摘要一致", "Installed APK verified from system state")
+          : t("已安装，摘要一致", "Installed, digest verified");
+      case CANCELLED -> t("已取消安装", "Installation cancelled");
+      case FAILED -> t("安装失败", "Installation failed");
+      case UNCONFIRMED -> t("安装结果无法确认", "Installation outcome unconfirmed");
+    };
   }
 
   private void reviewReconcile(UUID id) {
