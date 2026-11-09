@@ -49,7 +49,7 @@ public final class SkillDocument {
   }
 
   public final String name, description, text, body;
-  public final boolean modelInvocable, userInvocable;
+  public final boolean modelInvocable, userInvocable, declaresTools;
 
   private SkillDocument(
       String name,
@@ -57,13 +57,15 @@ public final class SkillDocument {
       String text,
       String body,
       boolean modelInvocable,
-      boolean userInvocable) {
+      boolean userInvocable,
+      boolean declaresTools) {
     this.name = name;
     this.description = description;
     this.text = text;
     this.body = body;
     this.modelInvocable = modelInvocable;
     this.userInvocable = userInvocable;
+    this.declaresTools = declaresTools;
   }
 
   public static void filename(String name) throws IOException {
@@ -137,7 +139,9 @@ public final class SkillDocument {
           text,
           text.substring(body).trim(),
           !Boolean.TRUE.equals(disabled),
-          !Boolean.FALSE.equals(user));
+          !Boolean.FALSE.equals(user),
+          Set.of("allowed-tools", "permissions", "requires", "dependencies", "compatibility", "metadata")
+              .stream().anyMatch(fields::containsKey));
     } catch (IOException invalid) {
       throw invalid;
     } catch (RuntimeException invalid) {

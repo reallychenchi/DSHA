@@ -75,6 +75,10 @@ public final class SkillsActivity extends AppCompatActivity {
             if (uri == null) return;
             start(uri);
           });
+  private final ActivityResultLauncher<String[]> zipPicker =
+      registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+        if (android.os.Build.VERSION.SDK_INT >= 30) AppForgeSkillZipDialog.inspect(this, uri);
+      });
 
   private static String t(String chinese, String english) {
     return UiText.choose(chinese, english);
@@ -122,6 +126,10 @@ public final class SkillsActivity extends AppCompatActivity {
     refreshButton = button(body, t("刷新技能", "Refresh skills"), () -> start(null));
     if (com.deepseekharness.app.core.AppForgeAccess.enabled())
       button(body, t("验证本地 Skill 加载", "Verify local Skill loading"), this::verifyLocalSkill);
+    if (android.os.Build.VERSION.SDK_INT >= 30
+        && com.deepseekharness.app.core.AppForgeAccess.enabled())
+      button(body, t("导入 Skill ZIP", "Import Skill ZIP"),
+          () -> zipPicker.launch(new String[] {"application/zip", "application/x-zip-compressed"}));
     cancelButton = button(body, t("取消读取", "Cancel reading"), model::cancel);
     status = text(body, "", 14, R.color.text);
     status.setTextIsSelectable(true);

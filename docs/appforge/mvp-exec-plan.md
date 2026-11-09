@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Sprint 0 | OPPO 上已完成工具链和权限验证。按用户确认的口径，ADB 用于准备、UI 自动化和取证，App 及工具链不依赖 ADB。见 [Sprint 0 证据](sprint-0-evidence.md#sprint-0-退出验证)。 | 在最终候选包回归权限。 |
 | Sprint 1 | 同一候选已从应用列表选包走到系统安装和双包冷启动。单 APK 提取、Split 拦截、签名冲突、安装取消及此前的干净目标首次安装均有记录。见 [Sprint 1 记录](sprint-1.md)。 | 在同一候选补齐 E01 干净目标首次安装、E04 资源不匹配、E05 中断恢复，以及结果页持久化安装回执。 |
-| Sprint 2 | Harness 已能读取随包、本地的文件系统 Skill。 | 接入 ClawHub 查询与获取、GitHub 导入、安装校验、版本锁、管理与 Recipe 匹配。真机覆盖 E06、E08。 |
+| Sprint 2 | Harness 已能读取随包、本地的文件系统 Skill。已接入本地 ZIP 的安全预检、人工确认和私有停用收件箱。 | 将确认过的归档版本接入启用/停用与 Harness 加载。再接 ClawHub、GitHub、管理与 Recipe 匹配。真机覆盖 E06、E08。 |
 | Sprint 3 | 待实施。 | 生成与导出、脱敏和预览、dry-run、用户确认、发布回执与跨设备复用。真机覆盖 E07。 |
 | 公开内测 DoD | 现有记录按候选分散。 | 逐项核对主页面、三种权限模式、任务与安装状态、日志脱敏导出和兼容性矩阵。 |
 
@@ -32,3 +32,11 @@
 1. 先实现本地 Skill ZIP 的有界预检、人工确认、版本记录和启用/停用。复用 `SkillDocument` 的 SKILL.md 校验及 `SkillImports` 的当前用户目录解析。预检阶段不向 Harness 公开文件。先验收目录穿越、软链接和同名冲突。
 2. ClawHub 使用独立的来源适配器，获取版本元数据和归档后进入同一预检。官方 CLI 有搜索、详情和下载命令，普通 `install` 会直接解包，不能作为面向 Harness 目录的安装入口。GitHub 导入解析所选 ref 的 commit，再按目录和摘要交给同一预检。[ClawHub CLI](https://docs.openclaw.ai/clawhub/cli) · [Agent Skills 规范](https://agentskills.io/specification)
 3. 安装、启用和运行分别验收。新增的脚本与权限先展示，更新需显示差异并可回退。以实际 Harness Provider 的加载结果和 Recipe 匹配结果作为执行证据。
+
+## Sprint 2 本地 ZIP 预检
+
+- Skills 页新增独立的 ZIP 入口，沿用系统文件选择器。ZIP 需在根目录包含 `SKILL.md`，附加文件可以放在子目录。限制压缩包 8 MiB、解压总量 16 MiB、每项 4 MiB、最多 128 项，技能正文仍沿用原有 1 MiB 上限。
+- 原生预检拒绝越界路径、重复路径、文件与目录冲突、软链接和其他特殊文件。逐项核对实际解压字节数和 CRC，预览列出文件、脚本或可执行项及工具声明提示。用户确认后以 ZIP 摘要锁定版本，原归档和收件回执原子写入 `no_backup/appforge/skills/inbox/`。保留的版本为停用，收件箱不在 Harness 的搜索目录中。
+- 2026-11-09，OPPO PEUM00（`3bf35552`）安装 `AppForge-Sprint2-SkillZip.apk`，设备 SHA-256 为 `46c00300078e1860f001f5f24fdf6a3c8cae39f990e939e3a276e5c74ae311fa`，与构建产物一致。32 项定向 JVM 测试通过，其中新增 5 项 ZIP 预检测试。
+- 从「设置 → 数据与备份 → 技能 → 导入 Skill ZIP」选择自有夹具。正常包预览显示脚本和工具声明，取消后收件箱未创建。目录穿越与软链接包分别返回 `SKILL_ZIP_PATH` 和 `SKILL_ZIP_ENTRY_TYPE`，没有写入目标文件。批准正常包后，保存字节与输入完全一致，`DISABLED` 回执冷启动后保持一致。稳定和旧版用户技能目录均无该夹具条目。测试结束回到受限模式，Sprint 1 原版 APK 摘要不变。证据在本地 `build/appforge/sprint2-skill-zip-device/`。
+- 以上覆盖 E08 的目录穿越和软链接负向用例，以及停用收件。下一步实现收件箱版本管理和显式启用，在官方 Harness Provider 复核加载和停用结果。
