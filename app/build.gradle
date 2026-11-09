@@ -51,7 +51,7 @@ android {
         minSdk 30
         targetSdk 37
         buildConfigField 'String', 'BUNDLED_PNPM_VERSION', '"' + bundledTools.pnpm.version + '"'
-        buildConfigField 'boolean', 'APPFORGE_SPRINT0', 'false'
+        buildConfigField 'boolean', 'APPFORGE_ENABLED', 'false'
         versionCode 190
         // DSHA 修订号 + 固定的北京时间戳 + 内置 DSH 版本；同一交付重建不变。
         versionName "0.2.1-rc.2-20261022.2100-dsh0.2.1-rc.2"
@@ -109,12 +109,21 @@ android {
         debug {
             debuggable true
             if (project.findProperty('appforgeSprint0') == 'true')
-                buildConfigField 'boolean', 'APPFORGE_SPRINT0', 'true'
+                buildConfigField 'boolean', 'APPFORGE_ENABLED', 'true'
         }
         release {
             minifyEnabled false
             if (!unsignedPackage) signingConfig signingConfigs.publish
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        // AppForge 候选使用独立身份，外部签名，不读取 DSHA 的发布密钥。
+        appforge {
+            initWith release
+            debuggable false
+            signingConfig = null
+            applicationIdSuffix '.appforge'
+            versionNameSuffix '-appforge'
+            buildConfigField 'boolean', 'APPFORGE_ENABLED', 'true'
         }
     }
 
@@ -155,9 +164,17 @@ android {
         main.assets.setSrcDirs([layout.buildDirectory.dir("generated/standardAssets").get().asFile,
                 layout.buildDirectory.dir("generated/recoveryAssets").get().asFile])
         main.java.srcDir(layout.buildDirectory.dir("generated/uiLanguage").get().asFile)
+        // 旧 Sprint 0 调试候选与独立 AppForge 共用同一份运行资产。
+        debug.assets.srcDir("src/appforge/assets")
         // Both browser test entry points load one test-only HTML fixture.
         debug.assets.srcDir(rootProject.file("tools/fixtures/web-state"))
         androidTest.assets.srcDir(rootProject.file("tools/fixtures/web-state"))
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType("appforge")) { variant ->
+        variant.enable = variant.productFlavors.any { it.second == "standard" }
     }
 }
 

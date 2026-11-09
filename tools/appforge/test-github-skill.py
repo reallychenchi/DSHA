@@ -8,7 +8,7 @@ import unittest
 import zipfile
 
 
-SCRIPT = Path(__file__).resolve().parents[2] / "app/src/debug/assets/appforge-github-skill.py"
+SCRIPT = Path(__file__).resolve().parents[2] / "app/src/appforge/assets/appforge-github-skill.py"
 SPEC = importlib.util.spec_from_file_location("github_skill", SCRIPT)
 skill = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(skill)

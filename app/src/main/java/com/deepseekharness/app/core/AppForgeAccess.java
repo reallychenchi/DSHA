@@ -33,7 +33,7 @@ public final class AppForgeAccess {
   private AppForgeAccess() {}
 
   public static boolean enabled() {
-    return BuildConfig.APPFORGE_SPRINT0;
+    return BuildConfig.APPFORGE_ENABLED;
   }
 
   public static boolean allowsWorkbench() {

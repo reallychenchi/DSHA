@@ -102,6 +102,10 @@ public class SettingsFragment extends Fragment {
     ver.setText(com.deepseekharness.app.util.UiText.format("DSHA v%s · MIT 许可", version));
     TextView updateSub = v.findViewById(R.id.settings_update_sub);
     updateSub.setText(com.deepseekharness.app.util.UiText.text("稳定版与预览版更新"));
+    if (com.deepseekharness.app.core.AppForgeAccess.enabled()) {
+      TextView description = v.findViewById(R.id.settings_update_description);
+      description.setText(com.deepseekharness.app.util.UiText.choose("包内运行组件与回退", "Bundled runtime and rollback"));
+    }
 
     v.findViewById(R.id.settings_about)
         .setOnClickListener(

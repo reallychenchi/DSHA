@@ -6,7 +6,7 @@ import Module, { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import test, { after } from 'node:test';
 import { testRuntime } from '../test-runtime-fixture.mjs';
-import { runModelTurn } from '../../app/src/debug/assets/appforge-model-turn.mjs';
+import { runModelTurn } from '../../app/src/appforge/assets/appforge-model-turn.mjs';
 
 const require = createRequire(join(testRuntime('managed'), 'package.json'));
 const load = name => import(pathToFileURL(require.resolve('@deepseek-ai/' + name)));

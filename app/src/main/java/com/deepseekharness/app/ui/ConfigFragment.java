@@ -118,6 +118,8 @@ public class ConfigFragment extends Fragment {
     automaticPort.setChecked("auto".equals(c.getWebPortMode()));
     port.setEnabled(!automaticPort.isChecked());
     checkUpdate.setChecked(c.isCheckUpdate());
+    if (com.deepseekharness.app.core.AppForgeAccess.enabled())
+      checkUpdate.setVisibility(View.GONE);
     desktop.setChecked(c.isDesktopMode());
     CompoundButton gecko = v.findViewById(R.id.config_gecko_core);
     gecko.setVisibility(View.GONE);

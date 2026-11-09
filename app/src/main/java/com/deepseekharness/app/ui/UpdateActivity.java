@@ -11,6 +11,7 @@ import androidx.core.content.FileProvider;
 import androidx.lifecycle.ViewModelProvider;
 import com.deepseekharness.app.BuildConfig;
 import com.deepseekharness.app.R;
+import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.core.UpdateRepository;
 import com.deepseekharness.app.util.UpdatePolicy;
 
@@ -24,6 +25,11 @@ public final class UpdateActivity extends AppCompatActivity {
   protected void onCreate(Bundle saved) {
     super.onCreate(saved);
     setContentView(R.layout.activity_update);
+    boolean appForge = AppForgeAccess.enabled();
+    if (appForge) {
+      findViewById(R.id.update_apk_panel).setVisibility(android.view.View.GONE);
+      findViewById(R.id.update_browser).setVisibility(android.view.View.GONE);
+    }
     repository = new ViewModelProvider(this).get(UpdateRepository.class);
     resumeInstall = saved != null && saved.getBoolean("resumeInstall");
     repository.restoreInterruptedInstall(saved != null && saved.getBoolean("installPending"));
@@ -31,7 +37,7 @@ public final class UpdateActivity extends AppCompatActivity {
     ((TextView) findViewById(R.id.update_code)).setText(String.valueOf(BuildConfig.VERSION_CODE));
     ((TextView) findViewById(R.id.update_edition))
         .setText(
-            BuildConfig.LOW_ANDROID
+            appForge ? getString(R.string.app_name) : BuildConfig.LOW_ANDROID
                 ? com.deepseekharness.app.util.UiText.choose("兼容版", "Compatibility")
                 : com.deepseekharness.app.util.UiText.choose("标准版", "Standard"));
     RadioGroup channels = findViewById(R.id.update_channels);

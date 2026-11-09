@@ -71,7 +71,7 @@ public final class UpdateEngine {
     transport = source == null ? this::connect : source;
     channel = prefs().getString("channel", UpdatePolicy.defaultChannel(BuildConfig.VERSION_NAME));
     if (!UpdatePolicy.PREVIEW.equals(channel)) channel = UpdatePolicy.STABLE;
-    restore();
+    if (!AppForgeAccess.enabled()) restore();
   }
 
   private android.content.SharedPreferences prefs() {
@@ -95,7 +95,7 @@ public final class UpdateEngine {
   }
 
   public void setChannel(String value) {
-    if (busy.get() || channel.equals(value)) return;
+    if (AppForgeAccess.enabled() || busy.get() || channel.equals(value)) return;
     if (!UpdatePolicy.STABLE.equals(value) && !UpdatePolicy.PREVIEW.equals(value)) return;
     channel = value;
     startupNotice = false;
@@ -202,7 +202,7 @@ public final class UpdateEngine {
 
   /** 每个应用进程最多自动检查一次；旋转、主题重建及从 Web 返回不重复请求。 */
   public void checkOnStartup(boolean enabled) {
-    if (!enabled || startupChecked) return;
+    if (AppForgeAccess.enabled() || !enabled || startupChecked) return;
     startupChecked = true;
     if (busy.get() || shouldResume()) return;
     check(true);
@@ -223,6 +223,7 @@ public final class UpdateEngine {
   }
 
   private void check(boolean startup) {
+    if (AppForgeAccess.enabled()) return;
     final String requestedChannel = channel;
     submit(
         com.deepseekharness.app.util.UiText.format(
@@ -472,7 +473,7 @@ public final class UpdateEngine {
   }
 
   private boolean currentCandidate() {
-    return candidate != null && channel.equals(candidateChannel);
+    return !AppForgeAccess.enabled() && candidate != null && channel.equals(candidateChannel);
   }
 
   public static String channelName(String value) {
