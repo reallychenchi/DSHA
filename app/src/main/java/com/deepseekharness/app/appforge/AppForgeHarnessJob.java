@@ -2,6 +2,8 @@ package com.deepseekharness.app.appforge;
 
 import android.content.Context;
 import androidx.annotation.RequiresApi;
+import com.deepseekharness.app.appforge.AppForgeHarnessHistory.Phase;
+import com.deepseekharness.app.backup.AndroidBackupFileSystem;
 import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.core.HarnessController;
 import com.deepseekharness.app.core.RuntimeTasks;
@@ -16,6 +18,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.util.UUID;
+import java.util.ArrayList;
+import java.util.List;
 import org.json.JSONObject;
 
 /** Android 持有审批和签名权，Harness 只处理当前的临时 APK 工作区。 */
@@ -41,9 +45,17 @@ public final class AppForgeHarnessJob {
     }
   }
   public record Artifact(UUID taskId, String inputSha, String sha) {}
+  public record TaskStatus(UUID taskId, String skill, String inputSha, String phase,
+      String error, String outputSha, long updatedAt, List<String> timeline) {}
 
   public AppForgeHarnessJob(Context context) {
     this.context = context.getApplicationContext();
+  }
+
+  private AppForgeHarnessHistory history() throws IOException {
+    var fs = new AndroidBackupFileSystem();
+    return new AppForgeHarnessHistory(fs,
+        fs.child(context.getNoBackupFilesDir().getCanonicalFile(), "appforge/tasks"));
   }
 
   public static synchronized boolean exitIfIdle(Context context) {
@@ -70,11 +82,16 @@ public final class AppForgeHarnessJob {
   public Plan analyze(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
       AppForgeRecipeDiscovery.Choice choice) throws Exception {
     begin();
+    UUID tracked = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("分析 APK")) {
       requireHarness();
       if (!SOURCE.equals(selected.packageName()))
         throw new IOException("APPFORGE_HARNESS_FIXTURE_UNSUPPORTED");
       var receipt = new AppForgeApkStore(context).extract(inventory, selected);
+      synchronized (AppForgeHarnessJob.class) {
+        history().begin(receipt.taskId(), receipt.sha256(), choice == null ? SKILL : choice.version().name());
+      }
+      tracked = receipt.taskId();
       byte[] imported = null;
       if (choice != null) {
         var discovery = new AppForgeRecipeDiscovery(context);
@@ -95,19 +112,32 @@ public final class AppForgeHarnessJob {
       String digest = result.getString("digest");
       var plan = new Plan(receipt.taskId(), run, receipt.sha256(), digest, choice);
       verifyPlan(plan);
+      record(tracked, Phase.REVIEW, "", digest);
       return plan;
+    } catch (Exception failure) {
+      recordFailure(tracked, failure);
+      throw failure;
     } finally {
       finish();
     }
   }
 
   public void cancel(Plan plan) throws IOException {
-    decide(plan, "CANCELLED");
+    synchronized (AppForgeHarnessJob.class) {
+      if (running) throw new IOException("APPFORGE_HARNESS_BUSY");
+      requireReview(plan);
+      decide(plan, "CANCELLED");
+      record(plan.taskId(), Phase.CANCELLED, "", "");
+    }
   }
 
   public Artifact approveAndBuild(Plan plan) throws Exception {
     begin();
+    UUID tracked = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("按已批准计划重建 APK")) {
+      requireReview(plan);
+      record(plan.taskId(), Phase.BUILDING, "", "");
+      tracked = plan.taskId();
       byte[] approvedPlan = verifyPlan(plan);
       requireHarness();
       requireOriginal(plan.inputSha());
@@ -132,10 +162,81 @@ public final class AppForgeHarnessJob {
       Files.write(dir.resolve(APPROVED_PLAN), approvedPlan, StandardOpenOption.CREATE_NEW);
       Files.write(dir.resolve("signed.sha256"), sha.getBytes(StandardCharsets.UTF_8),
           StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+      record(tracked, Phase.READY_TO_INSTALL, "", sha);
       return new Artifact(plan.taskId(), plan.inputSha(), sha);
+    } catch (Exception failure) {
+      recordFailure(tracked, failure);
+      throw failure;
     } finally {
       finish();
     }
+  }
+
+  private void recordFailure(UUID task, Exception failure) {
+    if (task == null) return;
+    String detail = failure.getMessage();
+    String code = detail != null && detail.matches("APPFORGE_[A-Z0-9_]{1,80}")
+        ? detail : "APPFORGE_HARNESS_FAILED";
+    try {
+      record(task, Phase.FAILED, code, "");
+    } catch (IOException historyFailure) {
+      failure.addSuppressed(historyFailure);
+    }
+  }
+
+  private void record(UUID task, Phase phase, String error, String sha) throws IOException {
+    synchronized (AppForgeHarnessJob.class) {
+      history().advance(task, phase, error, sha);
+    }
+  }
+
+  private void requireReview(Plan plan) throws IOException {
+    var current = history().read(plan.taskId());
+    if (current == null || current.latest().phase() != Phase.REVIEW
+        || !current.latest().sha().equals(plan.digest()) || !current.inputSha().equals(plan.inputSha())
+        || !current.skill().equals(plan.skillName()))
+      throw new IOException("APPFORGE_HARNESS_APPROVAL_MISMATCH");
+  }
+
+  public List<TaskStatus> listHistory() throws IOException {
+    synchronized (AppForgeHarnessJob.class) {
+      Path tasks = AppForgeApkStore.taskDirectory(context);
+      if (!Files.isDirectory(tasks, LinkOption.NOFOLLOW_LINKS)) return List.of();
+      var history = history();
+      var result = new ArrayList<TaskStatus>();
+      try (var paths = Files.newDirectoryStream(tasks)) {
+        for (Path path : paths) {
+          String name = path.getFileName().toString();
+          if (!name.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+              || !Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) continue;
+          UUID id = UUID.fromString(name);
+          var task = history.read(id);
+          if (task == null) continue;
+          var last = task.latest();
+          Phase recovered = running ? null : recoverPhase(path, last);
+          if (recovered != null) {
+            record(id, recovered, "", "");
+            task = history.read(id);
+            last = task.latest();
+          }
+          var timeline = task.events().stream().map(e -> e.phase().name()
+              + " · " + java.time.Instant.ofEpochMilli(e.time())).toList();
+          result.add(new TaskStatus(id, task.skill(), task.inputSha(), last.phase().name(), last.code(),
+              last.phase() == Phase.READY_TO_INSTALL ? last.sha() : "", last.time(), timeline));
+        }
+      }
+      result.sort(java.util.Comparator.comparingLong(TaskStatus::updatedAt).reversed());
+      return List.copyOf(result);
+    }
+  }
+
+  private static Phase recoverPhase(Path path, AppForgeHarnessHistory.Event last) throws IOException {
+    if (last.phase() == Phase.ANALYZING || last.phase() == Phase.BUILDING) return Phase.INTERRUPTED;
+    Path decision = path.resolve(DECISION);
+    if (last.phase() == Phase.REVIEW && Files.isRegularFile(decision, LinkOption.NOFOLLOW_LINKS)
+        && Files.size(decision) <= 128 && ("CANCELLED\n" + last.sha()).equals(Files.readString(decision)))
+      return Phase.CANCELLED;
+    return null;
   }
 
   private void decide(Plan plan, String decision) throws IOException {

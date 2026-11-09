@@ -1,0 +1,116 @@
+package com.deepseekharness.app.appforge;
+
+import androidx.annotation.RequiresApi;
+import com.deepseekharness.app.backup.BackupFileSystem;
+import com.deepseekharness.app.backup.BackupJson;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** 私有任务记录只保存固定字段，不记录命令输出或绝对路径。 */
+@RequiresApi(30)
+final class AppForgeHarnessHistory {
+  private static final int LIMIT = 16 * 1024;
+  private static final String RECORD = "harness-history.json";
+  private final BackupFileSystem fs;
+  private final File tasks;
+
+  enum Phase {
+    ANALYZING, REVIEW, BUILDING, READY_TO_INSTALL, CANCELLED, FAILED, INTERRUPTED;
+
+    boolean follows(Phase previous) {
+      return switch (this) {
+        case ANALYZING -> previous == null;
+        case REVIEW -> previous == ANALYZING;
+        case BUILDING, CANCELLED -> previous == REVIEW;
+        case READY_TO_INSTALL -> previous == BUILDING;
+        case FAILED, INTERRUPTED -> previous == ANALYZING || previous == BUILDING;
+      };
+    }
+  }
+
+  record Event(Phase phase, long time, String code, String sha) {}
+  record Task(UUID id, String inputSha, String skill, List<Event> events) {
+    Event latest() { return events.get(events.size() - 1); }
+  }
+
+  AppForgeHarnessHistory(BackupFileSystem fs, File tasks) {
+    this.fs = fs;
+    this.tasks = tasks;
+  }
+
+  void begin(UUID id, String inputSha, String skill) throws IOException {
+    if (read(id) != null || !validSha(inputSha) || !skill.matches("[a-z0-9][a-z0-9-]{0,63}"))
+      throw new IOException("APPFORGE_HARNESS_HISTORY");
+    write(new Task(id, inputSha, skill, List.of(event(Phase.ANALYZING, "", ""))));
+  }
+
+  void advance(UUID id, Phase phase, String code, String sha) throws IOException {
+    Task current = read(id);
+    if (current == null || !phase.follows(current.latest().phase()))
+      throw new IOException("APPFORGE_HARNESS_HISTORY");
+    var events = new ArrayList<>(current.events());
+    events.add(event(phase, code, sha));
+    write(new Task(id, current.inputSha(), current.skill(), events));
+  }
+
+  Task read(UUID id) throws IOException {
+    File dir = fs.child(tasks, id.toString());
+    if (fs.stat(dir).type.equals("MISSING")) return null;
+    File file = fs.child(dir, RECORD);
+    if (fs.stat(file).type.equals("MISSING")) file = fs.child(dir, RECORD + ".previous");
+    if (fs.stat(file).type.equals("MISSING")) return null;
+    var json = BackupJson.read(fs.small(file, LIMIT), LIMIT);
+    String sha = BackupJson.string(json, "inputSha");
+    String skill = BackupJson.string(json, "skill");
+    if (!id.toString().equals(json.get("task")) || !validSha(sha)
+        || !skill.matches("[a-z0-9][a-z0-9-]{0,63}"))
+      throw new IOException("APPFORGE_HARNESS_HISTORY");
+    var events = new ArrayList<Event>();
+    Phase previous = null;
+    if (!(json.get("events") instanceof List<?> rows)) throw new IOException("APPFORGE_HARNESS_HISTORY");
+    for (Object value : rows) {
+      if (!(value instanceof Map<?, ?> fields)) throw new IOException("APPFORGE_HARNESS_HISTORY");
+      @SuppressWarnings("unchecked")
+      var row = (Map<String, ?>) fields;
+      Phase phase;
+      try {
+        phase = Phase.valueOf(BackupJson.string(row, "phase"));
+      } catch (IllegalArgumentException bad) {
+        throw new IOException("APPFORGE_HARNESS_HISTORY", bad);
+      }
+      String code = BackupJson.string(row, "code");
+      String digest = BackupJson.string(row, "sha");
+      if (!phase.follows(previous) || !validEvent(phase, code, digest))
+        throw new IOException("APPFORGE_HARNESS_HISTORY");
+      events.add(new Event(phase, BackupJson.number(row, "time"), code, digest));
+      previous = phase;
+    }
+    if (events.isEmpty()) throw new IOException("APPFORGE_HARNESS_HISTORY");
+    return new Task(id, sha, skill, List.copyOf(events));
+  }
+
+  private void write(Task task) throws IOException {
+    var events = task.events().stream().map(e -> Map.of(
+        "phase", e.phase().name(), "time", e.time(), "code", e.code(), "sha", e.sha())).toList();
+    fs.atomic(fs.child(tasks, task.id().toString()), RECORD, BackupJson.write(Map.of(
+        "task", task.id().toString(), "inputSha", task.inputSha(), "skill", task.skill(), "events", events), LIMIT));
+  }
+
+  private static Event event(Phase phase, String code, String sha) throws IOException {
+    if (!validEvent(phase, code, sha)) throw new IOException("APPFORGE_HARNESS_HISTORY");
+    return new Event(phase, System.currentTimeMillis(), code, sha);
+  }
+
+  private static boolean validEvent(Phase phase, String code, String sha) {
+    return (phase == Phase.FAILED ? code.matches("APPFORGE_[A-Z0-9_]{1,80}") : code.isEmpty())
+        && (phase == Phase.READY_TO_INSTALL || phase == Phase.REVIEW ? validSha(sha) : sha.isEmpty());
+  }
+
+  private static boolean validSha(String sha) {
+    return sha.matches("[a-f0-9]{64}");
+  }
+}

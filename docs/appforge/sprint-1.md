@@ -46,3 +46,12 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 从应用列表选中原版，第一次取消审批，无改造输出。第二次批准后进入 `READY_TO_INSTALL`。宿主独立校验了对齐、v2 签名、目标包名、资源布尔值和 DEX 字节一致性。
 - ColorOS 依次显示「已安装相同版本」「重新安装」「安装完成」。更新后的 APK SHA-256 为 `61e747a6117b2bbd6f5ac87cdf842136e2e7079dbcc23f6f316bc57d87290d60`，与该任务的签名产物一致。两版分别冷启动，文章均显示，横幅仅原版显示。原版摘要保持 `1f99c78a2ba3d627e41b17f484c00f9efd3f3646d9e930ebfac8fea5795d2dae`。两包首次安装时间保持一致。回执位于本地 `build/appforge/sprint1-coexist-update-device/`。
 - 这轮是已有共存包的同版本更新。干净目标安装见上一候选的记录，同一候选的干净目标安装、资源失配和中断恢复仍待补齐。
+
+## Harness 任务记录与中断恢复
+
+- 「受限模式 → Harness 任务记录」读取新任务的本地阶段记录，显示输入摘要、Skill、时间、错误码与签名产物摘要。旧签名任务仍可从草稿入口打开。历史页仅显示引入阶段记录后的 Harness 任务。
+- 分析和构建在实际执行前先落盘。进程终止后，打开历史页会将未结束的分析或构建标为 `INTERRUPTED`。重新执行需要从应用列表分析并重新批准。审批取消、失败和签名就绪各有独立记录。
+- 初次 OPPO 构建的 JVM 测试通过，但原生文件系统拒绝 Android 私有目录的别名。修正使用系统私有根目录的真实路径，任务子目录仍逐级校验。首次失败回执保存在本地 `build/appforge/sprint1-harness-history/v1-error.txt`。
+- OPPO `3bf35552` 同签名安装 `AppForge-Sprint1-HarnessHistory-v2.apk`，设备与候选 SHA-256 均为 `957c93f8827654dcf2b70cf681c12a5da35a471166602056ed1a355d7fa5ee8e`。53 项定向 JVM 测试通过。
+- 从应用列表选中自有广告夹具并批准改造。观察到 `BUILDING` 后终止候选进程，保留原审批记录。冷启动打开受限模式中的任务记录，显示 `ANALYZING → REVIEW → BUILDING → INTERRUPTED`。未生成签名回执，输入快照与原版 APK 的 SHA-256 均保持原值。回执位于本地 `build/appforge/sprint1-harness-history/`。
+- 从同一入口重新分析，生成新任务 ID。明确批准后完成构建和签名，阶段记录进入 `READY_TO_INSTALL`，产物摘要为 `e365365dccbd82f5f3018896c41d30132332d5803c3d29d292324250682d5103`。测试结束时设备回到受限模式。本轮仅验证构建终止及重新审批，运行中主动取消、断网、安装回执仍待验收。

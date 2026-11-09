@@ -19,6 +19,43 @@ import java.util.function.Consumer;
 /** Harness 计划显示和批准由 Android 负责。 */
 @RequiresApi(30)
 final class AppForgeHarnessDialog {
+  static void history(AppCompatActivity activity) {
+    var job = new AppForgeHarnessJob(activity);
+    work(activity, job::listHistory, tasks -> {
+      if (tasks.isEmpty()) {
+        message(activity, UiText.choose("Harness 任务记录", "Harness task history"),
+            UiText.choose("暂无包含阶段记录的任务。", "No tasks with recorded stages."));
+        return;
+      }
+      new DshaDialogBuilder(activity).setTitle(UiText.choose("Harness 任务记录", "Harness task history"))
+          .setItems(tasks.stream().map(task -> state(task) + "\n" + task.taskId()).toArray(String[]::new),
+              (dialog, which) -> showHistory(activity, tasks.get(which)))
+          .setNegativeButton(android.R.string.cancel, null).show();
+    });
+  }
+
+  private static String state(AppForgeHarnessJob.TaskStatus task) {
+    return switch (task.phase()) {
+      case "REVIEW" -> UiText.choose("待审批", "Awaiting approval");
+      case "INTERRUPTED" -> UiText.choose("任务已中断", "Task interrupted");
+      case "FAILED" -> UiText.choose("任务失败", "Task failed");
+      case "CANCELLED" -> UiText.choose("已取消", "Cancelled");
+      case "READY_TO_INSTALL" -> UiText.choose("已签名", "Signed");
+      case "ANALYZING" -> UiText.choose("正在分析", "Analyzing");
+      case "BUILDING" -> UiText.choose("正在构建", "Building");
+      default -> task.phase();
+    };
+  }
+
+  private static void showHistory(AppCompatActivity activity, AppForgeHarnessJob.TaskStatus task) {
+    String restart = "INTERRUPTED".equals(task.phase()) || "REVIEW".equals(task.phase())
+        ? "\n\n" + UiText.choose("可从应用清单重新分析并审批。", "Analyze again from the app list and approve a new plan.") : "";
+    message(activity, state(task), task.taskId() + "\n" + task.skill()
+        + "\n\n" + String.join("\n", task.timeline())
+        + "\n\n" + UiText.choose("输入 SHA-256 ", "Input SHA-256 ") + task.inputSha()
+        + (task.outputSha().isEmpty() ? "" : "\n" + UiText.choose("产物 SHA-256 ", "Output SHA-256 ") + task.outputSha())
+        + (task.error().isEmpty() ? "" : "\n" + task.error()) + restart);
+  }
   private AppForgeHarnessDialog() {}
 
   static void open(AppCompatActivity activity, AppForgeAppInventory inventory,
