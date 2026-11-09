@@ -291,6 +291,14 @@ public final class AppForgeHarnessJob {
     }
   }
 
+  AppForgeHarnessHistory.Task readHistory(UUID id) throws IOException {
+    synchronized (AppForgeHarnessJob.class) {
+      var task = history().read(id);
+      if (task == null) throw new IOException("APPFORGE_HARNESS_HISTORY");
+      return task;
+    }
+  }
+
   private static Phase recoverPhase(Path path, AppForgeHarnessHistory.Event last) throws IOException {
     if (last.phase() == Phase.ANALYZING || last.phase() == Phase.BUILDING) return Phase.INTERRUPTED;
     Path decision = path.resolve(DECISION);

@@ -56,6 +56,8 @@ final class AppForgeHarnessDialog {
     if ("READY_TO_INSTALL".equals(task.phase()))
       dialog.setNeutralButton(UiText.choose("查看安装回执", "View installation receipts"),
           (ignored, which) -> AppForgeHarnessInstallActivity.open(activity, task.taskId()));
+    dialog.setNegativeButton(UiText.choose("导出任务日志", "Export task log"),
+        (ignored, which) -> AppForgeTaskLogActivity.open(activity, task.taskId()));
     dialog.setPositiveButton(android.R.string.ok, null).show();
   }
   private AppForgeHarnessDialog() {}

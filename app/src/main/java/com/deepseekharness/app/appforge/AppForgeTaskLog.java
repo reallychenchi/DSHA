@@ -1,0 +1,65 @@
+package com.deepseekharness.app.appforge;
+
+import android.content.Context;
+import androidx.annotation.RequiresApi;
+import com.deepseekharness.app.backup.BackupJson;
+import com.deepseekharness.app.util.AppForgeFixturePatch;
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.UUID;
+
+/** 按字段重建分享报告，原始诊断、工具输出和私有路径不进入导出。 */
+@RequiresApi(30)
+public final class AppForgeTaskLog {
+  private static final int LIMIT = 1024 * 1024;
+  private final AppForgeHarnessJob job;
+  private final AppForgeHarnessInstall install;
+
+  public AppForgeTaskLog(Context context) {
+    job = new AppForgeHarnessJob(context);
+    install = new AppForgeHarnessInstall(context);
+  }
+
+  public record Report(byte[] bytes, String sha, String phase, int stages, int attempts) {}
+
+  public Report read(UUID task) throws IOException {
+    var history = job.readHistory(task);
+    var attempts = history.latest().phase() == AppForgeHarnessHistory.Phase.READY_TO_INSTALL
+        ? install.list(task) : List.<AppForgeHarnessInstall.Receipt>of();
+    return encode(history, attempts);
+  }
+
+  static Report encode(AppForgeHarnessHistory.Task task,
+      List<AppForgeHarnessInstall.Receipt> attempts) throws IOException {
+    var stages = task.events().stream().map(event -> ordered(Map.of(
+        "phase", event.phase().name(), "timeMs", event.time(),
+        "errorCode", event.code(), "sha256", event.sha()))).toList();
+    var installs = new java.util.ArrayList<Map<String, ?>>();
+    for (var attempt : attempts) {
+      if (!task.id().equals(attempt.task()) || !task.latest().sha().equals(attempt.expected()))
+        throw new IOException("APPFORGE_LOG_RECEIPT_MISMATCH");
+      installs.add(ordered(Map.ofEntries(
+          Map.entry("attempt", attempt.attempt().toString()),
+          Map.entry("outcome", attempt.outcome().name()),
+          Map.entry("startedMs", attempt.started()), Map.entry("finishedMs", attempt.finished()),
+          Map.entry("systemResult", attempt.systemResult()),
+          Map.entry("expectedSha256", attempt.expected()), Map.entry("beforeSha256", attempt.before()),
+          Map.entry("observedSha256", attempt.observed()),
+          Map.entry("beforeUpdatedMs", attempt.beforeUpdated()),
+          Map.entry("observedUpdatedMs", attempt.observedUpdated()))));
+    }
+    String phase = task.latest().phase().name();
+    byte[] bytes = BackupJson.write(ordered(Map.of(
+        "schemaVersion", 1, "task", task.id().toString(), "skill", task.skill(),
+        "inputSha256", task.inputSha(), "phase", phase, "stages", stages,
+        "installationAttempts", installs)), LIMIT);
+    return new Report(bytes, AppForgeFixturePatch.digest(bytes), phase, stages.size(), installs.size());
+  }
+
+  private static Map<String, ?> ordered(Map<String, ?> fields) {
+    // 预览和系统文件选择器可能跨进程，序列化顺序必须稳定。
+    return new TreeMap<>(fields);
+  }
+}
