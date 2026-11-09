@@ -1,8 +1,14 @@
 # AppForge Standard 独立候选
 
-在仓库根目录运行 `bash build.sh :app:assembleStandardAppforge`。未签名产物在 `app/build/outputs/apk/standard/appforge/`。沿用 [DSHA 构建环境](../../BUILD.md) 和锁定运行时输入。AppForge 候选适用于 Android 11+ arm64，包名为 `dsh.android.client.appforge`，应用名为 AppForge，禁用调试。候选包独立签名，签名前用 SDK build-tools 的 `zipalign -f -P 16 4` 对齐，签名后核对签名、对齐、包名和 SHA-256。
+首次在仓库根目录运行 `python3 -B tools/appforge/prepare-toolchain.py --fetch` 获取固定的 APK 工具输入，再运行 `bash build.sh :app:assembleStandardAppforge`。已有校验过的输入时可以离线构建。未签名产物在 `app/build/outputs/apk/standard/appforge/`。沿用 [DSHA 构建环境](../../BUILD.md) 和锁定运行时输入。AppForge 候选适用于 Android 11+ arm64，包名为 `dsh.android.client.appforge`，应用名为 AppForge，禁用调试。候选包独立签名，签名前用 SDK build-tools 的 `zipalign -f -P 16 4` 对齐，签名后核对签名、对齐、包名和 SHA-256。
 
 AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口也读取这一目录。普通 DSHA Standard 和 Low Release 仍使用 DSHA 应用身份与原签名校验。AppForge 的更新页只提供包内运行组件、回退和更新记录，AppForge 不查询 DSHA APK 更新源，也不接收其候选包。
+
+## APK 工具链
+
+- [工具输入锁](../../tools/appforge/toolchain.lock.json) 固定官方 Temurin JRE 17.0.21+9 Linux arm64、Apktool 3.0.3、JADX 1.5.6 和 ReVanced aapt2 v1.1.0。文件放在 Git 忽略的 `build/appforge/toolchain-inputs/`。构建先验 SHA-256，再生成 `appforge-toolchain.bin` 与逐文件索引。`.bin` 内保存原 gzip 字节，避免 AAPT 解压并改写资产名。独立 AppForge variant 绑定生成任务，普通 DSHA Release 与既有 Debug 入口沿用原先的依赖。
+- 新候选第一次分析时从签名 APK 解压到应用私有 guest 的 `/opt/appforge-toolchains/<索引摘要>/`。逐文件核对摘要、大小和执行位后原子发布，并在每次调用前复核整棵目录。工具路径只传给当前 Harness 任务，沿用现有 PRoot 启动入口，不加入全局 PATH、用户备份范围或 Ubuntu 基座归档。旧 Debug 仍使用之前的预置工具。
+- 两次离线生成均得到 264 个文件，索引和归档逐字节一致。归档 SHA-256 为 `6a71134e66aa0a136c0c5c9bfe4abf8e1fb51cbd8d9e1524672e7ef129dd621a`，大小 136,082,947 字节。替换 aapt2 的负向在生成前返回 `APPFORGE_TOOLCHAIN_INPUT_MISMATCH`。包内保留上游许可文本和版本出处。公开分发前还需核对 GPL 对应源码的提供方式。
 
 ## 构建和真机证据
 
@@ -15,8 +21,14 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 
 - 同签名覆盖 `AppForge-Standard-QA-v2.apk` 后，设备和宿主 SHA-256 均为 `18f439c0124f40377e81163e10083a883e04e00be02dd345ac4b07886b870cd8`。v2 修正设置页可见说明，确认保留「包内运行组件与回退」并隐藏 DSHA APK 更新控件。退出后设备回到受限模式。旧调试候选、原广告夹具和已安装共存版的摘要保持一致。证据位于本地 `build/appforge/standard-appforge/`。
 
+- 已同签名覆盖包含工具包的 `AppForge-Standard-Toolchain-QA.apk`。构建、fatal Lint 与 39 项 AppForge 定向测试通过。最终 APK 只包含工具 `.bin` 和索引，并从 APK 内逐字节核对两项资产。设备与宿主 APK SHA-256 为 `21f7e545e768d2c61d1bc972d8200ffb9a431f93c1003113d9154b42b3ef0d32`，大小 429,013,352 字节。证据在 `build/appforge/bundled-toolchain/`。该中间候选为绑定工具修改了 DSHA 启动器，进入完全访问时触发运行环境升级，最终返回 `TRIAL_TIMEOUT:RENDERING`。确认试运行进程已退出、应用无待恢复事务后才换包。
+
+- 最终候选改用 AppForge 私有工具目录和原 PRoot 入口。APK 内的 DSHA 运行时描述符逐字节等于 `c5baee7` 基线。设备和宿主 APK SHA-256 为 `633f9eb667a22c03b0694eed088298dc4f87df11d343787a6a11cf34ceda8edb`，大小 429,009,256 字节。候选仍不可调试。进入完全访问后，DSH 原环境启动就绪，未再触发环境迁移。证据在 `build/appforge/bundled-toolchain/final/`。
+
+- 最终候选在 OPPO `3bf35552` 通过系统文件选择器导入原广告 APK，输入 SHA-256 为 `1f99c78a2ba3d627e41b17f484c00f9efd3f3646d9e930ebfac8fea5795d2dae`。分析显示 `fixture_ad_enabled: true → false`。批准计划后，任务 `613d00b6-d024-4a32-8adb-5061221ad603` 达到 `READY_TO_INSTALL`，签名产物 SHA-256 为 `eb1caef1a95a87e24afb5538781ae1d4c81d4a02907b83a7d0e1cd58631d0792`。手机端没有预置或手工安装 APK 工具。退出后从受限页核对任务记录，旧调试候选、原版和已安装共存版的 SHA-256 保持原值。本轮未请求安装产物。
+- OPPO 对新 AppForge 的「读取应用列表」仍为「不允许」，因此本轮走文件入口。已有共存包仍占用固定目标名 `cn.appforge.sprint1.adpatched`。
+
 ## 后续验收
 
-- 将已验证的 Linux arm64 工具按版本和归档摘要固定，接入 AppForge 自己的离线部署与运行时校验。干净安装完成后应能直接分析和重构自有 APK。
 - 在 OPPO 的 AppForge 页面点「已安装应用 → 应用权限设置 → 权限管理 → 读取应用列表 → 允许」。返回 AppForge，确认应用列表出现自有广告夹具。ColorOS 若直接弹出「AppForge 需要读取应用列表」，可从弹窗授权。
 - 在保留原版与现有共存版的前提下，使用干净的自有目标包名，复跑 E01 的应用列表、审批、签名、系统安装和双包冷启动。补齐 PRD 的无调试环境证据。当前真机由 ADB 驱动界面及取证。

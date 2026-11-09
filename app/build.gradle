@@ -325,6 +325,25 @@ tasks.configureEach {
     if (name.matches("merge(Standard|Low).*Assets")) dependsOn(prepareRecoveryAssets)
 }
 
+abstract class AppForgeToolchainAssets extends Exec {
+    @OutputDirectory
+    abstract DirectoryProperty getAssetDirectory()
+}
+
+def appForgeToolchainInputs = rootProject.layout.buildDirectory.dir("appforge/toolchain-inputs")
+def prepareAppForgeToolchain = tasks.register("prepareAppForgeToolchain", AppForgeToolchainAssets) {
+    inputs.files(rootProject.files("tools/appforge/prepare-toolchain.py", "tools/appforge/toolchain.lock.json"))
+    inputs.files(fileTree(appForgeToolchainInputs))
+    assetDirectory.set(layout.buildDirectory.dir("generated/appforgeToolchain"))
+    commandLine(System.getenv("DSHA_PYTHON") ?: "python3", "-B",
+            rootProject.file("tools/appforge/prepare-toolchain.py").absolutePath,
+            "--inputs", appForgeToolchainInputs.get().asFile.absolutePath,
+            "--output", assetDirectory.get().asFile.absolutePath)
+}
+androidComponents.onVariants(androidComponents.selector().withBuildType("appforge")) { variant ->
+    variant.sources.assets.addGeneratedSourceDirectory(prepareAppForgeToolchain) { it.assetDirectory }
+}
+
 def verifyBackupDependencies = tasks.register("verifyBackupDependencies") {
     inputs.file(rootProject.file("tools/backup-dependencies.lock.json"))
     doLast {

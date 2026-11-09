@@ -23,7 +23,10 @@ if (!['analyze', 'build'].includes(phase)
         || !/^[a-f0-9]{64}:[a-f0-9]{64}:[a-f0-9]{64}$/.test(binding) : binding !== undefined))
   throw Error('APPFORGE_HARNESS_ARGUMENTS');
 
-const tools = '/root/.appforge-toolchain';
+const bundledTools = process.env.APPFORGE_TOOLCHAIN;
+if (bundledTools !== undefined && !/^\/opt\/appforge-toolchains\/[a-f0-9]{64}$/.test(bundledTools))
+  throw Error('APPFORGE_HARNESS_TOOLCHAIN_PATH');
+const tools = bundledTools ?? '/root/.appforge-toolchain';
 const modules = '/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai';
 const load = name => import(pathToFileURL(join(modules, name, 'lib/index.js')));
 const { Context } = await load('cordis');
@@ -41,7 +44,9 @@ const toolDigests = {
   'jre/bin/java': '7ef33df66f5d7cc1f5c9b2984b3d62eecc67e42fd4347066e106b5b3734c5477',
   'bin/aapt2': '7e5ae2e1f62fc24cab14072555ffd0a1a7e1ce27e82cc1008967b835b6d8df5b',
   'lib/apktool.jar': 'dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423',
-  'lib/jadx.jar': '966d314282d95ff7c72f597bb9c744999856666a3b856575e3c035a9c12a0b65',
+  'lib/jadx.jar': tools === bundledTools
+    ? 'fe3e12c45acf75f92369685fd02d1d7a7323385dc725680a9b98a0dac0ea554b'
+    : '966d314282d95ff7c72f597bb9c744999856666a3b856575e3c035a9c12a0b65',
 };
 for (const [file, expectedDigest] of Object.entries(toolDigests)) {
   const digest = createHash('sha256');

@@ -3,6 +3,7 @@ package com.deepseekharness.app.appforge;
 import android.content.Context;
 import android.net.Uri;
 import androidx.annotation.RequiresApi;
+import com.deepseekharness.app.BuildConfig;
 import com.deepseekharness.app.appforge.AppForgeHarnessHistory.Phase;
 import com.deepseekharness.app.backup.AndroidBackupFileSystem;
 import com.deepseekharness.app.backup.BackupJson;
@@ -416,10 +417,15 @@ public final class AppForgeHarnessJob {
       if (digest == null) command += " -";
       command += " " + ShellQuote.arg(choice.version().name()) + " " + ShellQuote.arg(choice.binding());
     }
+    var proot = HarnessController.get(context).proot();
+    if ("appforge".equals(BuildConfig.BUILD_TYPE)) {
+      String tools = AppForgeToolchain.prepare(context, proot.getRootfsDir(), cancellation);
+      command = "APPFORGE_TOOLCHAIN=" + ShellQuote.arg(tools) + " " + command;
+    }
     BoundedProcessRunner.Result process;
     cancellation.enterGuest();
     try {
-      process = HarnessController.get(context).proot().execAndReadWithProotResult(command, 150_000);
+      process = proot.execAndReadWithProotResult(command, 150_000);
     } catch (InterruptedException interrupted) {
       cancellation.check();
       throw interrupted;

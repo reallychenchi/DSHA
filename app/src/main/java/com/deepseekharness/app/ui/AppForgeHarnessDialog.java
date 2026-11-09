@@ -232,6 +232,9 @@ final class AppForgeHarnessDialog {
       case "APPFORGE_HARNESS_START_REQUIRED" ->
           UiText.choose("请先在「启动」页启动 DSHA，再返回此任务。",
               "Start DSHA on the Launch tab before returning to this task.");
+      case "APPFORGE_HARNESS_TOOLCHAIN_INVALID" ->
+          UiText.choose("包内 APK 工具链未通过校验，任务已停止。",
+              "The bundled APK tools failed verification. The task stopped.");
       case "APPFORGE_HARNESS_TARGET_CONFLICT" ->
           UiText.choose("共存包名已被不同签名或版本占用，已停止安装。",
               "The variant package has a different signer or version. Installation was blocked.");
