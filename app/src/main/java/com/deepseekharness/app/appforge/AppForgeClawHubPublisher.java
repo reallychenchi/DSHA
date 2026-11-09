@@ -124,9 +124,11 @@ final class AppForgeClawHubPublisher {
     out.write(value.getBytes(StandardCharsets.UTF_8));
   }
 
-  private static Response https(String method, URI uri, String token, String type, byte[] body)
+  static Response https(String method, URI uri, String token, String type, byte[] body)
       throws IOException {
-    if (!validToken(token) || !"https".equals(uri.getScheme()) || !"clawhub.ai".equals(uri.getHost()))
+    boolean deviceLogin = token == null && "POST".equals(method)
+        && AppForgeClawHubDeviceLogin.isEndpoint(uri);
+    if ((!deviceLogin && !validToken(token)) || !"https".equals(uri.getScheme()) || !"clawhub.ai".equals(uri.getHost()))
       throw new IOException("APPFORGE_PUBLISH_UNAUTHORIZED");
     var connection = (HttpsURLConnection) uri.toURL().openConnection();
     connection.setInstanceFollowRedirects(false);
@@ -134,7 +136,7 @@ final class AppForgeClawHubPublisher {
     connection.setReadTimeout(8_000);
     connection.setUseCaches(false);
     connection.setRequestMethod(method);
-    connection.setRequestProperty("Authorization", "Bearer " + token);
+    if (token != null) connection.setRequestProperty("Authorization", "Bearer " + token);
     connection.setRequestProperty("Accept", "application/json");
     try {
       if (body != null) {
@@ -144,8 +146,11 @@ final class AppForgeClawHubPublisher {
         try (var out = connection.getOutputStream()) { out.write(body); }
       }
       int status = connection.getResponseCode();
-      if (status != 200) return new Response(status, new byte[0]);
-      try (var in = connection.getInputStream(); var out = new ByteArrayOutputStream()) {
+      if (status != 200 && !(deviceLogin && (status == 400 || status == 428)))
+        return new Response(status, new byte[0]);
+      try (var in = status == 200 ? connection.getInputStream() : connection.getErrorStream();
+           var out = new ByteArrayOutputStream()) {
+        if (in == null) return new Response(status, new byte[0]);
         byte[] buffer = new byte[4096];
         long deadline = System.nanoTime() + 15_000_000_000L;
         for (int read; (read = in.read(buffer)) != -1;) {

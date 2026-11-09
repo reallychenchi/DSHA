@@ -9,7 +9,7 @@
 | Sprint 0 | OPPO 上已完成工具链和权限验证。按用户确认的口径，ADB 用于准备、UI 自动化和取证，App 及工具链不依赖 ADB。见 [Sprint 0 证据](sprint-0-evidence.md#sprint-0-退出验证)。 | 在最终候选包回归权限。 |
 | Sprint 1 | 同一候选已从应用列表选包走到系统安装和双包冷启动。单 APK 提取、Split 拦截、签名冲突、安装取消及此前的干净目标首次安装均有记录。见 [Sprint 1 记录](sprint-1.md)。 | 在同一候选补齐 E01 干净目标首次安装、E04 资源不匹配、E05 中断恢复，以及结果页持久化安装回执。 |
 | Sprint 2 | 本地 ZIP 预检、启用/停用、版本审查、回退和卸载已接入。ClawHub 与 GitHub 下载进入同一 ZIP 审核。应用详情可发现已启用的 Recipe，精确匹配时可进入 Harness 审批流程。 | 验证可达网络下的 ClawHub 实际获取和 GitHub 自有公开 Skill 导入。继续扩展受管 Recipe 类型和候选版本重新分析。E06 在线获取仍待验收，E08 已有目录穿越和软链接负向回执。 |
-| Sprint 3 | 已接入已签名任务的 Skill/Recipe 草稿、逐文件预览、敏感扫描、本地 ZIP 导出、ClawHub 本地发布预检及发布回执。 | 补齐设备码登录，在可达网络上验证账号授权、公开发布、第二台设备获取与复用。真机 E07 仍未闭环。 |
+| Sprint 3 | 已接入已签名任务的 Skill/Recipe 草稿、逐文件预览、敏感扫描、本地 ZIP 导出、ClawHub 发布预检、设备码登录和发布回执。 | 在可达网络上验证账号授权、公开发布、第二台设备获取与复用。真机 E07 仍未闭环。 |
 | 公开内测 DoD | 现有记录按候选分散。 | 逐项核对主页面、三种权限模式、任务与安装状态、日志脱敏导出和兼容性矩阵。 |
 
 ## 当前检查点
@@ -99,4 +99,11 @@
 - 提交前记录作者、技能名、版本和 ZIP SHA-256。请求得到受理后，另行查询对应版本的公开状态。传输结果不确定时保留回执并只允许查询，避免重复提交。[ClawHub HTTP API](https://docs.openclaw.ai/clawhub/http-api)
 - 50 项定向 JVM 测试通过。模拟接口覆盖未同意许可时不提交、multipart 文件范围、受理与公开状态分离，以及连接断开后恢复回执且不重复提交。
 - 首次 OPPO 测试中，Android 密码管理器遮挡了 Token 输入。禁用该字段的自动填充和输入法个性化学习后，同签名安装 `AppForge-Sprint3-Publish-v2.apk`。设备和候选 SHA-256 均为 `929a5d7f654dce496af5de1619fabad19d9ff3a26023b903a1dd990f1b960cfe`。组合预检与上轮导出 ZIP 摘要一致，空 Token 返回 `APPFORGE_PUBLISH_TOKEN`，未产生本机账号或发布文件。设备回到受限模式，原 APK 摘要保持不变。证据位于本地 `build/appforge/sprint3-publish/`。
-- OPPO `3bf35552` 对 `clawhub.ai:443` 的直连探测超时。设备码授权仍待实现。真实账号授权、公开提交、匿名下载和第二台设备复用仍待验收。
+- OPPO `3bf35552` 对 `clawhub.ai:443` 的直连探测超时。真实账号授权、公开提交、匿名下载和第二台设备复用仍待验收。
+
+## Sprint 3 ClawHub 设备码授权
+
+- 「查看作者与发布状态」新增设备码授权，保留手工 Token 入口。App 请求一次性代码，展示校验过的 ClawHub 授权页与用户码。用户可在本机浏览器或另一浏览器完成授权，再回 App 主动检查。检查间隔遵守服务端响应，离开流程后需要重新申请。一次性凭据只在当前流程内存中保留，换到的 API Token 经过 `whoami` 校验后才进入原有加密存储。[ClawHub 授权](https://docs.openclaw.ai/clawhub/auth) · [官方设备码实现](https://github.com/openclaw/clawhub/blob/main/packages/clawhub/src/deviceAuth.ts)
+- 52 项定向 JVM 测试通过。模拟接口覆盖未授权等待、检查频率、服务端降频、过期、拒绝、非官方授权页、成功校验作者及加密写入。
+- OPPO `3bf35552` 同签名安装 `AppForge-Sprint3-DeviceLogin-v2.apk`，设备与候选 SHA-256 均为 `b5181585c00b14774bd7ceb41afc5406d589c86e93aa8e8a1cf677578c1f4529`。预检后显示设备码和手工 Token 两个入口。空 Token 被拒绝，未写入本机账号或发布记录。设备回到受限模式，原版 APK 摘要保持不变。官方授权页的 HTTPS 探测仍超时。证据位于本地 `build/appforge/sprint3-device-login/`。
+- 联网验收步骤。将 OPPO 接到可访问 `clawhub.ai` 的网络，打开「已签名任务草稿 → ClawHub 发布预检 → 查看作者与发布状态 → 使用设备码授权」。在官方授权页核对代码和账号，批准后返回 App 点「检查授权」。预期显示实际作者，尚未提交 Skill。账号授权由用户完成。之后按公开发布授权单独确认，再用已授权的第二台真机匿名获取该版本、审核并运行 Recipe。

@@ -1,5 +1,9 @@
 package com.deepseekharness.app.ui;
 
+import android.content.ActivityNotFoundException;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.net.Uri;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.View;
@@ -7,6 +11,7 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
+import com.deepseekharness.app.appforge.AppForgeClawHubDeviceLogin;
 import com.deepseekharness.app.appforge.AppForgePublishPlan;
 import com.deepseekharness.app.appforge.AppForgePublishStore;
 import com.deepseekharness.app.appforge.AppForgeSkillComposer;
@@ -17,6 +22,7 @@ import com.deepseekharness.app.util.UiText;
 final class AppForgePublishDialog {
   private final AppCompatActivity activity;
   private final AppForgeSkillComposer.Draft draft;
+  private final AppForgeClawHubDeviceLogin deviceLogin = new AppForgeClawHubDeviceLogin();
 
   private AppForgePublishDialog(AppCompatActivity activity, AppForgeSkillComposer.Draft draft) {
     this.activity = activity;
@@ -59,9 +65,50 @@ final class AppForgePublishDialog {
         .setNegativeButton(android.R.string.cancel, null)
         .setPositiveButton(t("查看作者与发布状态", "View author and publication state"),
             (dialog, which) -> AppForgeSkillZipDialog.work(activity, () -> store().owner(), owner -> {
-              if (owner.isEmpty()) connect(plan);
+              if (owner.isEmpty()) connectOptions(plan);
               else author(plan, owner);
             })).show();
+  }
+
+  private void connectOptions(AppForgePublishPlan plan) {
+    new DshaDialogBuilder(activity).setTitle(t("连接 ClawHub 作者账号", "Connect ClawHub author account"))
+        .setItems(new String[] {t("使用设备码授权", "Authorize with a device code"),
+            t("输入 API Token", "Enter an API token")}, (dialog, index) -> {
+              if (index == 0) AppForgeSkillZipDialog.work(activity, deviceLogin::start,
+                  challenge -> deviceCode(plan, challenge, ""));
+              else connect(plan);
+            }).setNegativeButton(android.R.string.cancel, null).show();
+  }
+
+  private void deviceCode(AppForgePublishPlan plan, AppForgeClawHubDeviceLogin.Challenge challenge,
+      String status) {
+    var dialog = new DshaDialogBuilder(activity)
+        .setTitle(t("ClawHub 设备码授权", "ClawHub device authorization"))
+        .setMessage(challenge.userCode() + "\n" + challenge.verification() + "\n\n"
+            + t("在 ClawHub 网页登录，核对上方代码并授权。返回后点击「检查授权」。",
+                "Sign in on the ClawHub website, verify the code above, then authorize. Return here to check approval.")
+            + (status.isEmpty() ? "" : "\n\n" + status))
+        .setNegativeButton(android.R.string.cancel, null)
+        .setNeutralButton(t("打开授权网页", "Open authorization page"), null)
+        .setPositiveButton(t("检查授权", "Check approval"), (ignored, which) ->
+            AppForgeSkillZipDialog.work(activity, () -> deviceLogin.check(challenge, store()), result -> {
+              switch (result.state()) {
+                case AUTHORIZED -> author(plan, result.owner());
+                case PENDING -> deviceCode(plan, challenge,
+                    t("等待网页授权。", "Waiting for website approval."));
+                case TOO_SOON -> deviceCode(plan, challenge,
+                    t("请稍等几秒再检查。", "Wait a few seconds before checking again."));
+              }
+            })).show();
+    dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(view -> {
+      try {
+        activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(challenge.verification().toString()))
+            .addCategory(Intent.CATEGORY_BROWSABLE));
+      } catch (ActivityNotFoundException missing) {
+        AppForgeSkillZipDialog.message(activity, t("无法打开浏览器", "Could not open a browser"),
+            t("可在其他设备打开授权网址。", "Open the authorization URL on another device."));
+      }
+    });
   }
 
   private void connect(AppForgePublishPlan plan) {

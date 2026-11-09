@@ -70,6 +70,13 @@ public final class AppForgePublishStore {
     return account == null ? "" : BackupJson.string(account, "owner");
   }
 
+  String connectNewAccount(String token) throws IOException {
+    synchronized (LOCK) {
+      if (!owner().isEmpty()) throw new IOException("APPFORGE_PUBLISH_ACCOUNT_CONNECTED");
+      return connect(token);
+    }
+  }
+
   public void disconnect() throws IOException {
     synchronized (LOCK) {
       File root = directory(false);

@@ -9,6 +9,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -88,6 +90,98 @@ public class AppForgePublishTest {
         assertThrows(IOException.class, () -> reopened.submit(OWNER, plan(), true)).getMessage());
   }
 
+  @Test
+  public void deviceCodeChecksOnDemandAndEncryptsOnlyVerifiedAuthor() throws Exception {
+    var now = new AtomicLong();
+    var calls = new ArrayList<String>();
+    File home = temp.newFolder();
+    var store = store(home, new AppForgeClawHubPublisher((method, uri, token, type, body) -> {
+      assertEquals("GET", method);
+      assertEquals("/api/v1/whoami", uri.getPath());
+      assertEquals(TOKEN, token);
+      calls.add("whoami");
+      return json("{\"user\":{\"handle\":\"fixture-owner\"}}");
+    }));
+    var login = new AppForgeClawHubDeviceLogin((method, uri, token, type, body) -> {
+      assertEquals("POST", method);
+      assertNull(token);
+      assertEquals("https", uri.getScheme());
+      assertEquals("clawhub.ai", uri.getHost());
+      assertEquals("application/json", type);
+      String data = new String(body, StandardCharsets.UTF_8);
+      if (uri.getPath().equals("/api/cli/device/code")) {
+        calls.add("start");
+        assertTrue(data.contains("\"site_url\":\"https://clawhub.ai\""));
+        return deviceCode("https://clawhub.ai");
+      }
+      assertEquals("/api/cli/device/token", uri.getPath());
+      assertTrue(data.contains("\"device_code\":\"" + "a".repeat(64) + "\""));
+      assertTrue(data.contains("urn:ietf:params:oauth:grant-type:device_code"));
+      calls.add("check");
+      return switch (calls.size()) {
+        case 2 -> response(428, "{\"error\":\"authorization_pending\"}");
+        case 3 -> response(400, "{\"error\":\"slow_down\"}");
+        default -> json("{\"access_token\":\"" + TOKEN + "\",\"token_type\":\"bearer\"}");
+      };
+    }, now::get);
+    var challenge = login.start();
+    assertEquals("ABCD-EFGH", challenge.userCode());
+    assertEquals("https://clawhub.ai/cli/device?user_code=ABCD-EFGH", challenge.verification().toString());
+    assertEquals(AppForgeClawHubDeviceLogin.State.TOO_SOON, login.check(challenge, store).state());
+    now.set(TimeUnit.SECONDS.toNanos(5));
+    assertEquals(AppForgeClawHubDeviceLogin.State.PENDING, login.check(challenge, store).state());
+    now.set(TimeUnit.SECONDS.toNanos(10));
+    assertEquals(AppForgeClawHubDeviceLogin.State.TOO_SOON, login.check(challenge, store).state());
+    now.set(TimeUnit.SECONDS.toNanos(15));
+    assertEquals(AppForgeClawHubDeviceLogin.State.TOO_SOON, login.check(challenge, store).state());
+    assertFalse(Files.exists(home.toPath().resolve("appforge")));
+    now.set(TimeUnit.SECONDS.toNanos(20));
+    var result = login.check(challenge, store);
+    assertEquals(AppForgeClawHubDeviceLogin.State.AUTHORIZED, result.state());
+    assertEquals(OWNER, result.owner());
+    assertEquals(OWNER, store.owner());
+    assertFalse(Files.readString(home.toPath().resolve("appforge/clawhub/account.enc.json")).contains(TOKEN));
+    assertEquals("APPFORGE_DEVICE_EXPIRED",
+        assertThrows(IOException.class, () -> login.check(challenge, store)).getMessage());
+    assertEquals(List.of("start", "check", "check", "check", "whoami"), calls);
+  }
+
+  @Test
+  public void deviceCodeRejectsForeignPageAndDoesNotReuseDeniedOrExpiredCode() throws Exception {
+    var now = new AtomicLong();
+    var external = new AppForgeClawHubDeviceLogin((method, uri, token, type, body) ->
+        deviceCode("https://example.org"), now::get);
+    assertEquals("APPFORGE_DEVICE_RESPONSE",
+        assertThrows(IOException.class, external::start).getMessage());
+    var calls = new ArrayList<String>();
+    var login = new AppForgeClawHubDeviceLogin((method, uri, token, type, body) -> {
+      calls.add(uri.getPath());
+      return uri.getPath().endsWith("/code") ? deviceCode("https://clawhub.ai")
+          : response(400, "{\"error\":\"access_denied\"}");
+    }, now::get);
+    File home = temp.newFolder();
+    var store = store(home, new AppForgeClawHubPublisher((method, uri, token, type, body) -> {
+      throw new AssertionError("Unexpected account request");
+    }));
+    var denied = login.start();
+    var expired = login.start();
+    now.set(TimeUnit.SECONDS.toNanos(5));
+    assertEquals("APPFORGE_DEVICE_DENIED",
+        assertThrows(IOException.class, () -> login.check(denied, store)).getMessage());
+    now.set(TimeUnit.SECONDS.toNanos(900));
+    for (var challenge : List.of(denied, expired))
+      assertEquals("APPFORGE_DEVICE_EXPIRED",
+          assertThrows(IOException.class, () -> login.check(challenge, store)).getMessage());
+    assertEquals(List.of("/api/cli/device/code", "/api/cli/device/code", "/api/cli/device/token"), calls);
+    assertFalse(Files.exists(home.toPath().resolve("appforge")));
+  }
+
+  private static AppForgeClawHubPublisher.Response deviceCode(String site) {
+    return json("{\"device_code\":\"" + "a".repeat(64) + "\",\"user_code\":\"ABCD-EFGH\","
+        + "\"verification_uri\":\"" + site + "/cli/device?user_code=ABCD-EFGH\","
+        + "\"expires_in\":900,\"interval\":5}");
+  }
+
   private static AppForgePublishStore store(File home, AppForgeClawHubPublisher publisher) {
     return new AppForgePublishStore(home, new JvmBackupFileSystem(), new AppForgePublishStore.TokenCipher() {
       @Override public String encrypt(String token) { assertEquals(TOKEN, token); return "ciphertext"; }
@@ -96,7 +190,11 @@ public class AppForgePublishTest {
   }
 
   private static AppForgeClawHubPublisher.Response json(String body) {
-    return new AppForgeClawHubPublisher.Response(200, body.getBytes(StandardCharsets.UTF_8));
+    return response(200, body);
+  }
+
+  private static AppForgeClawHubPublisher.Response response(int status, String body) {
+    return new AppForgeClawHubPublisher.Response(status, body.getBytes(StandardCharsets.UTF_8));
   }
 
   private static AppForgePublishPlan plan() throws IOException {
