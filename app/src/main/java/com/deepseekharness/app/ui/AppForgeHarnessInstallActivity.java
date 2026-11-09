@@ -133,8 +133,7 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
   private void prepare() {
     if (busy || attempt != null || !AppForgeAccess.allowsWorkbench()) return;
     if (!getPackageManager().canRequestPackageInstalls()) {
-      AppForgeSkillZipDialog.message(this, t("需要系统安装来源授权", "Installer source permission required"),
-          t("请在系统设置允许本应用请求安装。", "Allow this app to request installation in Android settings."));
+      AppForgeInstallFlow.requestSourcePermission(this);
       return;
     }
     busy = true;

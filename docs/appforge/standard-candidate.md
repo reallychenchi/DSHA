@@ -44,8 +44,15 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 - 同一台 OPPO 的飞行模式开启，Wi-Fi 与移动数据均关闭，没有默认网络。系统侧到 ClawHub 的探测返回 DNS 失败，未发出 HTTP 请求。E06 的在线获取与 E07 的真实发布仍需在可达网络下验证。
 - 测试结束后回到受限模式。新共存目标尚未安装，旧调试候选、原广告夹具及旧共存版的 APK 摘要与本轮前一致。
 
+## 安装来源引导与前置门槛
+
+- 在原独立候选上用同一广告夹具生成新计划后点击「取消」。任务 `4e2dc2da-bb45-463c-82d8-c8331b90c1f2` 保留 `ANALYZING → REVIEW → CANCELLED`，历史没有构建阶段或产物摘要。这是审批前取消，构建中取消见 [E05 记录](sprint-1.md#e05-运行中主动取消)。
+- 在同一候选从系统文件选择器导入自有 `AppForge-E04-unsupported.apks`，界面说明检测到拆分 APK 或 APK 集合，仅支持单 APK。该测试覆盖文件入口，已安装 Split 的识别另见 [Sprint 1 记录](sprint-1.md#续跑记录)。两项回执在本地 `build/appforge/standard-coexist/final-negative/`。
+- Harness 与文字夹具的安装来源提示共用「打开系统设置」。这只打开当前 AppForge 的系统授权页。返回任务后需要用户再次点「打开系统安装器」。首轮真机在签名任务历史弹窗看不到第三个按钮「查看安装回执」。改为签名任务的主按钮后，可以从旧任务打开安装页，日志导出保留为独立按钮。
+- 最终候选 `AppForge-Standard-InstallSource-QA-v2.apk` 通过离线构建、fatal Lint、40 项定向 JVM 测试、签名及 16 KiB 对齐。设备与宿主 SHA-256 均为 `e6affa0cca56b2ecd99b16192f08db3adb3ff3cd4113acbdcdc803bf50de1330`，Android 拒绝 `run-as`。在 OPPO `3bf35552` 重开任务 `dd5fa930-e76e-4320-ba43-764eddc7eb36`，实际跳转到 AppForge 的「安装未知应用」。未授权直接返回时，安装页仍显示「尚无安装回执」，新目标仍未安装。退出后回到受限模式，原广告夹具、旧共存版和旧调试候选的 APK 摘要均一致。证据在本地 `build/appforge/install-source-link-v2/`。
+
 ## 后续验收
 
 - 在 OPPO 的 AppForge 页面点「已安装应用 → 应用权限设置 → 权限管理 → 读取应用列表 → 允许」。返回 AppForge，确认应用列表出现自有广告夹具。ColorOS 若直接弹出「AppForge 需要读取应用列表」，可从弹窗授权。
-- 在 OPPO 系统设置搜索「安装未知应用」，为 AppForge 开启「允许来自此来源的应用」。每次实际安装仍由系统安装器单独确认。
+- 在 OPPO 系统设置搜索「安装未知应用」，为 AppForge 开启「允许来自此来源的应用」。也可从 Harness 安装页点「打开系统安装器 → 打开系统设置」直达。每次实际安装仍由系统安装器单独确认。
 - 在保留原版与旧共存版的前提下，使用新目标复跑 E01 的应用列表、审批、签名、系统安装和双包冷启动。补齐 PRD 的无调试环境证据。当前真机由 ADB 驱动界面及取证。
