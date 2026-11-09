@@ -23,6 +23,7 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
   private Button inspect;
   private Button agent;
   private Button installed;
+  private Button modifications;
   private Button access;
   private final androidx.activity.result.ActivityResultLauncher<String[]> picker =
       registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
@@ -84,10 +85,14 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
     agent.setOnClickListener(v -> AppForgeAgentDialog.open(this));
     body.addView(agent);
     installed = new Button(this);
+    modifications = new Button(this);
     installed.setText(UiText.choose("已安装应用", "Installed apps"));
+    modifications.setText(UiText.choose("改造任务", "Modification tasks"));
     if (android.os.Build.VERSION.SDK_INT >= 30) {
       installed.setOnClickListener(v -> AppForgeInstalledApkDialog.open(this, installed));
       body.addView(installed);
+      modifications.setOnClickListener(v -> AppForgePatchDialog.open(this, modifications));
+      body.addView(modifications);
     }
     access = new Button(this);
     body.addView(access);
@@ -100,6 +105,7 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
     inspect.setEnabled(true);
     agent.setEnabled(true);
     installed.setEnabled(true);
+    modifications.setEnabled(true);
     access.setEnabled(true);
     access.setText(UiText.choose("开启完全访问", "Enable full access"));
     access.setOnClickListener(v -> confirm());
@@ -110,6 +116,7 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
     inspect.setEnabled(false);
     agent.setEnabled(false);
     installed.setEnabled(false);
+    modifications.setEnabled(false);
     access.setEnabled(false);
     AppForgeAccess.restrict(this).whenComplete((ignored, error) -> runOnUiThread(() -> {
       if (isFinishing() || isDestroyed()) return;

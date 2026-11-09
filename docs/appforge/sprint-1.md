@@ -20,4 +20,9 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 2026-11-08，首段候选 `AppForge-Sprint1-Extraction-v2.apk` 的 SHA-256 为 `138954c145e45d0566ae825801b45898d397e9cd1af9e34c317b440feb8d58df`。同签名、对齐与受管运行时身份校验通过，10 项定向 JVM 测试通过。
 - Android 15 arm64 模拟器从系统应用清单选取 `cn.appforge.sprint0.closeout`，取消时没有创建任务，确认后提交 `EXTRACTED`。副本权限为 `0400`，副本与已安装 APK 的 SHA-256 一致，应用进程重启后复核副本摘要仍一致。
 - OPPO PEUM00（Android 14）经用户允许「读取应用列表」后，以上流程在真机复验通过。安装 APK 和 8,593 字节的私有副本 SHA-256 均为 `77de674c025be4a1525f7d1ce560069412cfd7ad88960f35a3877d2a8e9ae198`，记录的证书摘要与独立 apksigner 核验一致，进程重启后副本仍可验证。无线 ADB 用于安装候选、操作 UI 和取证。回执位于本地 `build/appforge/sprint1-extraction-device/`。
+- OPPO 补测已安装 Split 应用。系统报告 base APK 加两个拆分，应用清单显示 `Split (2)`。选择后提示单 APK 流程不支持，任务目录未变化。既有单 APK 副本复核摘要一致，文件权限仍为 `0400`。脱敏回执为 `build/appforge/sprint1-extraction-device/split-rejection.json`。
 - 已完成首段。下一段接入任务数据库与状态迁移，从同一只读输入生成工作副本，并执行经过用户批准的资源文字替换。
+- 2026-11-09，新增第二段。私有 SQLite 记录计划摘要、一次审核凭证、状态和历史事件，沿用已有 `EXTRACTED` 输入。补丁仅接受已核验自有夹具的 APK 摘要，替换资源表中的固定文字，输出未签名工作 APK 并停在 `PATCHED`。这一段使用原生 ZIP 与固定资源表操作，无需启动 Ubuntu。通用工具链、对齐和签名在下一段接入。
+- 2026-11-09，`AppForge-Sprint1-ResourcePatch.apk` 已在指定 OPPO PEUM00（USB ADB `3bf35552`）同签名覆盖安装，设备摘要与构建摘要 `5396859e3036a60a7fed745af3377273ce8035c6d2e7ce258419506b1aa8ae3c` 一致。12 项定向测试通过。
+- 同一现有任务先取消，SQLite 记录 `CANCELLED`，未创建工作目录。重新审核产生新凭证，批准后记录 `APPROVED → PATCHING → PATCHED`。冷启动重开任务，历史、产物和摘要保持一致。宿主 `aapt2` 独立确认 `string/fixture_message` 为 `AppForge fixture patched`，DEX 和 AndroidManifest 字节相同。只读输入与原已安装 APK 的 SHA-256 一致。工作产物按预期未签名。回执位于本地 `build/appforge/sprint1-patch-device/`。
+- 已完成第二段。下一段接入 APK 对齐、独立本地签名及安装前校验，单独记录签名冲突和系统安装回执。

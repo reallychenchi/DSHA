@@ -31,7 +31,11 @@ public final class AppForgeApkStore {
   private final Path tasks;
 
   public AppForgeApkStore(Context context) {
-    this(new File(context.getNoBackupFilesDir(), "appforge/tasks").toPath());
+    this(taskDirectory(context));
+  }
+
+  static Path taskDirectory(Context context) {
+    return new File(context.getNoBackupFilesDir(), "appforge/tasks").toPath();
   }
 
   AppForgeApkStore(Path tasks) {
