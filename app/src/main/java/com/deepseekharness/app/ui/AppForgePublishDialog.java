@@ -1,0 +1,139 @@
+package com.deepseekharness.app.ui;
+
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
+import androidx.annotation.RequiresApi;
+import androidx.appcompat.app.AppCompatActivity;
+import com.deepseekharness.app.appforge.AppForgePublishPlan;
+import com.deepseekharness.app.appforge.AppForgePublishStore;
+import com.deepseekharness.app.appforge.AppForgeSkillComposer;
+import com.deepseekharness.app.util.UiText;
+
+/** 发布前预检、账号绑定、公开确认与回执查询各自独立。 */
+@RequiresApi(30)
+final class AppForgePublishDialog {
+  private final AppCompatActivity activity;
+  private final AppForgeSkillComposer.Draft draft;
+
+  private AppForgePublishDialog(AppCompatActivity activity, AppForgeSkillComposer.Draft draft) {
+    this.activity = activity;
+    this.draft = draft;
+  }
+
+  static void open(AppCompatActivity activity, AppForgeSkillComposer.Draft draft) {
+    new AppForgePublishDialog(activity, draft).selectScope();
+  }
+
+  private void selectScope() {
+    new DshaDialogBuilder(activity).setTitle(t("ClawHub 发布预检", "ClawHub publish dry run"))
+        .setItems(new String[] {t("仅 Skill", "Skill only"), t("Skill 和 Recipe", "Skill and Recipe")},
+            (dialog, index) -> version(index == 0 ? AppForgeSkillComposer.Format.SKILL : AppForgeSkillComposer.Format.COMBINED))
+        .setNegativeButton(android.R.string.cancel, null).show();
+  }
+
+  private void version(AppForgeSkillComposer.Format format) {
+    var field = new EditText(activity);
+    field.setSingleLine(true);
+    field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+    field.setFilters(new InputFilter[] {new InputFilter.LengthFilter(64)});
+    field.setText("1.0.0");
+    new DshaDialogBuilder(activity).setTitle(t("发布版本", "Release version")).setView(field)
+        .setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton(t("运行本地预检", "Run local dry run"), (dialog, which) -> {
+          String version = field.getText().toString().trim();
+          AppForgeSkillZipDialog.work(activity, () -> AppForgePublishPlan.dryRun(draft, format, version), this::preview);
+        }).show();
+  }
+
+  private void preview(AppForgePublishPlan plan) {
+    var details = new StringBuilder(plan.slug()).append("@").append(plan.version())
+        .append("\n").append("ClawHub · MIT-0\n\n")
+        .append(t("仅本地检查，未向平台上传。", "Local validation only. Nothing was uploaded."))
+        .append("\n\nZIP SHA-256 ").append(plan.zipSha());
+    plan.digests().forEach((name, hash) -> details.append("\n\n").append(name).append("\nSHA-256 ").append(hash));
+    new DshaDialogBuilder(activity).setTitle(t("ClawHub 本地预检通过", "ClawHub local dry run passed"))
+        .setMessage(details.toString())
+        .setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton(t("查看作者与发布状态", "View author and publication state"),
+            (dialog, which) -> AppForgeSkillZipDialog.work(activity, () -> store().owner(), owner -> {
+              if (owner.isEmpty()) connect(plan);
+              else author(plan, owner);
+            })).show();
+  }
+
+  private void connect(AppForgePublishPlan plan) {
+    var field = new EditText(activity);
+    field.setSingleLine(true);
+    field.setHint("ClawHub API Token");
+    field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    field.setSaveEnabled(false);
+    field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+    field.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+    field.setFilters(new InputFilter[] {new InputFilter.LengthFilter(260)});
+    new DshaDialogBuilder(activity).setTitle(t("连接 ClawHub 作者账号", "Connect ClawHub author account"))
+        .setMessage(t("在 ClawHub 设置中创建 API Token。验证后加密保存在本机。", "Create an API token in ClawHub settings. The app verifies and encrypts it on this device."))
+        .setView(field).setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton(t("验证并保存 Token", "Verify and save token"), (dialog, which) -> {
+          String token = field.getText().toString().trim();
+          field.setText("");
+          AppForgeSkillZipDialog.work(activity, () -> store().connect(token), owner -> author(plan, owner));
+        }).show();
+  }
+
+  private void author(AppForgePublishPlan plan, String owner) {
+    new DshaDialogBuilder(activity).setTitle(t("ClawHub 作者", "ClawHub author"))
+        .setMessage(owner + "\n" + plan.slug() + "@" + plan.version())
+        .setNegativeButton(android.R.string.cancel, null)
+        .setNeutralButton(t("断开本机账号", "Disconnect local account"), (dialog, which) ->
+            AppForgeSkillZipDialog.work(activity, () -> {
+              store().disconnect();
+              return "";
+            }, ignored -> AppForgeSkillZipDialog.message(activity, t("已断开账号", "Account disconnected"), owner)))
+        .setPositiveButton(t("继续", "Continue"), (dialog, which) ->
+            AppForgeSkillZipDialog.work(activity, () -> store().inspect(owner, plan), receipt -> {
+              if (receipt == null) confirm(plan, owner);
+              else result(plan, receipt);
+            })).show();
+  }
+
+  private void confirm(AppForgePublishPlan plan, String owner) {
+    new DshaDialogBuilder(activity).setTitle(t("确认公开发布到 ClawHub？", "Publish publicly to ClawHub?"))
+        .setMessage(owner + "/" + plan.slug() + "@" + plan.version() + "\n\n"
+            + String.join("\n", plan.digests().keySet()) + "\n\nZIP SHA-256 " + plan.zipSha() + "\n\n"
+            + t("MIT-0 允许他人使用、修改和再分发。提交后需等平台审核。", "MIT-0 permits use, modification and redistribution. Submission is subject to platform review."))
+        .setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton(t("接受 MIT-0 并公开提交", "Accept MIT-0 and submit"), (dialog, which) ->
+            AppForgeSkillZipDialog.work(activity, () -> store().submit(owner, plan, true),
+                receipt -> result(plan, receipt))).show();
+  }
+
+  private void result(AppForgePublishPlan plan, AppForgePublishStore.Receipt receipt) {
+    String status = switch (receipt.state()) {
+      case "PUBLISHED" -> t("平台报告已公开", "Registry reports published");
+      case "REJECTED" -> t("平台拒绝或发布失效", "Rejected or expired");
+      case "ACCEPTED" -> t("已受理，公开状态待查询", "Accepted; public status needs verification");
+      case "PENDING" -> t("平台审核中", "Platform checks pending");
+      case "CHECKS_INCOMPLETE" -> t("平台检查未完成", "Platform checks incomplete");
+      default -> t("提交结果待确认", "Submission outcome uncertain");
+    };
+    new DshaDialogBuilder(activity).setTitle(t("ClawHub 发布回执", "ClawHub publish receipt"))
+        .setMessage(status + "\n" + receipt.owner() + "/" + receipt.slug() + "@" + receipt.version()
+            + "\n" + receipt.url() + "\nZIP SHA-256 " + receipt.zipSha()
+            + (receipt.code().isEmpty() ? "" : "\n" + receipt.code()))
+        .setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton(t("查询平台状态", "Check registry status"), (dialog, which) ->
+            AppForgeSkillZipDialog.work(activity, () -> store().refresh(receipt.owner(), plan),
+                updated -> result(plan, updated))).show();
+  }
+
+  private AppForgePublishStore store() throws java.io.IOException {
+    return new AppForgePublishStore(activity.getApplicationContext());
+  }
+
+  private static String t(String chinese, String english) {
+    return UiText.choose(chinese, english);
+  }
+}

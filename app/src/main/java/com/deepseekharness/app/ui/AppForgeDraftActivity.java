@@ -91,6 +91,7 @@ public final class AppForgeDraftActivity extends AppCompatActivity {
       for (var file : draft.files(AppForgeSkillComposer.Format.COMBINED).entrySet())
         button(file.getKey(), () -> preview(file.getKey(), file.getValue()));
       button(t("选择 ZIP 导出范围", "Choose ZIP export contents"), () -> selectFormat(task, draft));
+      button(t("ClawHub 发布预检", "ClawHub publish dry run"), () -> AppForgePublishDialog.open(this, draft));
     });
   }
 

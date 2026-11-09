@@ -9,7 +9,7 @@
 | Sprint 0 | OPPO 上已完成工具链和权限验证。按用户确认的口径，ADB 用于准备、UI 自动化和取证，App 及工具链不依赖 ADB。见 [Sprint 0 证据](sprint-0-evidence.md#sprint-0-退出验证)。 | 在最终候选包回归权限。 |
 | Sprint 1 | 同一候选已从应用列表选包走到系统安装和双包冷启动。单 APK 提取、Split 拦截、签名冲突、安装取消及此前的干净目标首次安装均有记录。见 [Sprint 1 记录](sprint-1.md)。 | 在同一候选补齐 E01 干净目标首次安装、E04 资源不匹配、E05 中断恢复，以及结果页持久化安装回执。 |
 | Sprint 2 | 本地 ZIP 预检、启用/停用、版本审查、回退和卸载已接入。ClawHub 与 GitHub 下载进入同一 ZIP 审核。应用详情可发现已启用的 Recipe，精确匹配时可进入 Harness 审批流程。 | 验证可达网络下的 ClawHub 实际获取和 GitHub 自有公开 Skill 导入。继续扩展受管 Recipe 类型和候选版本重新分析。E06 在线获取仍待验收，E08 已有目录穿越和软链接负向回执。 |
-| Sprint 3 | 已接入已签名任务的 Skill/Recipe 草稿、逐文件预览、敏感扫描与本地 ZIP 导出。 | 补齐发布 dry-run、账号授权、明确确认、公开发布回执与跨设备复用。真机覆盖 E07。 |
+| Sprint 3 | 已接入已签名任务的 Skill/Recipe 草稿、逐文件预览、敏感扫描、本地 ZIP 导出、ClawHub 本地发布预检及发布回执。 | 补齐设备码登录，在可达网络上验证账号授权、公开发布、第二台设备获取与复用。真机 E07 仍未闭环。 |
 | 公开内测 DoD | 现有记录按候选分散。 | 逐项核对主页面、三种权限模式、任务与安装状态、日志脱敏导出和兼容性矩阵。 |
 
 ## 当前检查点
@@ -91,4 +91,12 @@
 - OPPO `3bf35552` 先在首个候选批准并生成已签名任务。首个候选误将改造包的 v2 要求用于有效 v3 原包，草稿校验拒绝。修复后同签名安装 `AppForge-Sprint3-Composer-v2.apk`，设备 SHA-256 为 `8f8e1b32952ab426bd9e9c084423d995a03404da84c7e23ca180d0da21376e22`，从受限页重开原任务，分别预览两份文件。47 项定向 JVM 测试通过。
 - 组合导出先取消，再确认并通过 Android 系统选择器保存。App 的读回检查通过，宿主拉取的 ZIP SHA-256 为 `b75b900ee175217349fe5b98fdf12b676858a761f73ac63947c833aab67252a0`，与审核页一致。宿主独立确认 ZIP 只有两个允许文件，证书和 APK 摘要与原包一致，运行效果仍标为未验证。
 - 将同一导出 ZIP 经系统选择器重新导入、确认并启用。应用详情将生成的 `appforge-owned-ad-recipe` 识别为精确匹配。随后停用测试 Skill，App 回到受限模式，原 APK 摘要保持不变。产物与回执在本地 `build/appforge/sprint3-composer/`。
-- 下一步将已核验的草稿接入发布 dry-run 和发布前确认。真实账号授权、公开发布、另一台设备获取和复用仍待验收。
+
+## Sprint 3 ClawHub 发布预检
+
+- 「ClawHub 发布预检」支持仅 Skill 或 Skill 和 Recipe，当前接受 `X.Y.Z` 形式的稳定版本。预检在本机执行敏感数据扫描，显示版本、文件清单、逐文件 SHA-256、ZIP 摘要和 MIT-0 许可。Recipe 可以单独本地导出，ClawHub 发布要求根目录包含 `SKILL.md`。[Skill 格式和许可](https://docs.openclaw.ai/clawhub/skill-format)
+- 当前提供手工 API Token 入口。通过 ClawHub `whoami` 校验作者身份后，将 Token 用独立 Android Keystore 密钥加密保存在应用私有、排除备份的目录。正式提交需要再确认作者、版本、文件范围和 MIT-0 条款。上传范围为预检中的 Skill 文件，回执与账号凭据分开保存。[账号授权](https://docs.openclaw.ai/clawhub/auth)
+- 提交前记录作者、技能名、版本和 ZIP SHA-256。请求得到受理后，另行查询对应版本的公开状态。传输结果不确定时保留回执并只允许查询，避免重复提交。[ClawHub HTTP API](https://docs.openclaw.ai/clawhub/http-api)
+- 50 项定向 JVM 测试通过。模拟接口覆盖未同意许可时不提交、multipart 文件范围、受理与公开状态分离，以及连接断开后恢复回执且不重复提交。
+- 首次 OPPO 测试中，Android 密码管理器遮挡了 Token 输入。禁用该字段的自动填充和输入法个性化学习后，同签名安装 `AppForge-Sprint3-Publish-v2.apk`。设备和候选 SHA-256 均为 `929a5d7f654dce496af5de1619fabad19d9ff3a26023b903a1dd990f1b960cfe`。组合预检与上轮导出 ZIP 摘要一致，空 Token 返回 `APPFORGE_PUBLISH_TOKEN`，未产生本机账号或发布文件。设备回到受限模式，原 APK 摘要保持不变。证据位于本地 `build/appforge/sprint3-publish/`。
+- OPPO `3bf35552` 对 `clawhub.ai:443` 的直连探测超时。设备码授权仍待实现。真实账号授权、公开提交、匿名下载和第二台设备复用仍待验收。
