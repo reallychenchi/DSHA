@@ -209,6 +209,8 @@ public final class AppForgeSigning {
   }
 
   void verifyHarnessInstall(Path apk, String targetPackage) throws Exception {
+    if (!AppForgeHarnessJob.supportedTarget(targetPackage))
+      throw new IOException("APPFORGE_APK_IDENTITY_MISMATCH");
     String signer = fingerprint(key(false));
     verifyEnvelope(apk, signer, targetPackage);
     PackageInfo current = installed(targetPackage);
@@ -216,10 +218,21 @@ public final class AppForgeSigning {
       throw new IOException("APPFORGE_HARNESS_TARGET_CONFLICT");
   }
 
-  static void verifyHarnessDraftSource(Path original, String originalSigner, Path unsigned, Path signed)
-      throws Exception {
+  static String harnessTarget(Path signed) throws IOException {
+    try (var file = new RandomAccessFile(signed.toFile(), "r")) {
+      var manifest = ApkUtils.getAndroidManifest(DataSources.asDataSource(file));
+      String target = ApkUtils.getPackageNameFromBinaryAndroidManifest(manifest);
+      if (AppForgeHarnessJob.supportedTarget(target)) return target;
+    } catch (com.android.apksig.apk.ApkFormatException | IllegalArgumentException invalid) {
+      throw new IOException("APPFORGE_APK_IDENTITY_MISMATCH", invalid);
+    }
+    throw new IOException("APPFORGE_APK_IDENTITY_MISMATCH");
+  }
+
+  static void verifyHarnessDraftSource(Path original, String originalSigner, Path unsigned, Path signed,
+      String targetPackage) throws Exception {
     verifyEnvelope(original, originalSigner, AppForgeHarnessJob.SOURCE, false);
-    verifyEnvelope(signed, fingerprint(key(false)), AppForgeHarnessJob.TARGET);
+    verifyEnvelope(signed, fingerprint(key(false)), targetPackage);
     verifyPayload(unsigned, signed, false);
   }
 

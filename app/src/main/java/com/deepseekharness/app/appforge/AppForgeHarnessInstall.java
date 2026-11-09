@@ -32,7 +32,7 @@ public final class AppForgeHarnessInstall {
   public enum Outcome { PENDING, INSTALLED, CANCELLED, FAILED, UNCONFIRMED }
   public record Receipt(UUID task, UUID attempt, String cache, String expected, String before,
       String observed, Outcome outcome, long started, long finished, String systemResult,
-      long beforeUpdated, long observedUpdated) {}
+      long beforeUpdated, long observedUpdated, String targetPackage) {}
 
   public AppForgeHarnessInstall(Context context) {
     this.context = context.getApplicationContext();
@@ -47,11 +47,11 @@ public final class AppForgeHarnessInstall {
         if (prior.outcome() == Outcome.PENDING) throw new IOException("APPFORGE_INSTALL_PENDING");
       }
       var artifact = job.signedArtifact(task);
-      var before = job.installedArtifact();
+      var before = job.installedArtifact(artifact.targetPackage());
       Path staged = job.stageInstall(artifact);
       var receipt = new Receipt(task, UUID.randomUUID(), staged.getFileName().toString(),
           artifact.sha(), before.sha(), "", Outcome.PENDING, System.currentTimeMillis(), 0, "",
-          before.updatedAt(), 0);
+          before.updatedAt(), 0, artifact.targetPackage());
       try {
         store.write(receipt);
       } catch (Exception failure) {
@@ -71,6 +71,10 @@ public final class AppForgeHarnessInstall {
     synchronized (LOCK) {
       return store(task).read(task, attempt);
     }
+  }
+
+  public String targetPackage(UUID task) throws IOException {
+    return job.signedArtifact(task).targetPackage();
   }
 
   public List<Receipt> list(UUID task) throws IOException {
@@ -102,12 +106,12 @@ public final class AppForgeHarnessInstall {
     var pending = store.read(task, attempt);
     if (pending == null) throw new IOException("APPFORGE_INSTALL_RECEIPT_MISSING");
     if (pending.outcome() != Outcome.PENDING) return pending;
-    var observed = job.installedArtifact();
+    var observed = job.installedArtifact(pending.targetPackage());
     Outcome resolved = reconcile ? recoveredOutcome(pending, observed.sha(), observed.updatedAt())
         : result == null ? Outcome.FAILED : outcome(pending, observed.sha(), observed.updatedAt(), result);
     var receipt = new Receipt(task, attempt, pending.cache(), pending.expected(), pending.before(),
         observed.sha(), resolved, pending.started(), System.currentTimeMillis(),
-        result == null ? "" : result.toString(), pending.beforeUpdated(), observed.updatedAt());
+        result == null ? "" : result.toString(), pending.beforeUpdated(), observed.updatedAt(), pending.targetPackage());
     store.write(receipt);
     return receipt;
   }
@@ -174,7 +178,9 @@ public final class AppForgeHarnessInstall {
             BackupJson.number(json, "started"), BackupJson.number(json, "finished"),
             json.containsKey("systemResult") ? BackupJson.string(json, "systemResult") : "",
             json.containsKey("beforeUpdated") ? BackupJson.number(json, "beforeUpdated") : 0,
-            json.containsKey("observedUpdated") ? BackupJson.number(json, "observedUpdated") : 0);
+            json.containsKey("observedUpdated") ? BackupJson.number(json, "observedUpdated") : 0,
+            json.containsKey("targetPackage") ? BackupJson.string(json, "targetPackage")
+                : AppForgeHarnessJob.LEGACY_TARGET);
         if (task.toString().equals(json.get("task")) && id.toString().equals(json.get("attempt"))
             && valid(receipt)) return receipt;
       } catch (IllegalArgumentException invalid) {
@@ -191,11 +197,13 @@ public final class AppForgeHarnessInstall {
           Map.entry("before", receipt.before()), Map.entry("observed", receipt.observed()),
           Map.entry("outcome", receipt.outcome().name()), Map.entry("started", receipt.started()),
           Map.entry("finished", receipt.finished()), Map.entry("systemResult", receipt.systemResult()),
-          Map.entry("beforeUpdated", receipt.beforeUpdated()), Map.entry("observedUpdated", receipt.observedUpdated())), LIMIT));
+          Map.entry("beforeUpdated", receipt.beforeUpdated()), Map.entry("observedUpdated", receipt.observedUpdated()),
+          Map.entry("targetPackage", receipt.targetPackage())), LIMIT));
     }
 
     private static boolean valid(Receipt receipt) {
-      return receipt.cache().matches("harness-[0-9]+\\.apk") && receipt.expected().matches("[a-f0-9]{64}")
+      return AppForgeHarnessJob.supportedTarget(receipt.targetPackage())
+          && receipt.cache().matches("harness-[0-9]+\\.apk") && receipt.expected().matches("[a-f0-9]{64}")
           && digestOrEmpty(receipt.before()) && digestOrEmpty(receipt.observed())
           && (receipt.outcome() != Outcome.INSTALLED || receipt.expected().equals(receipt.observed()))
           && (receipt.systemResult().isEmpty() || receipt.systemResult().matches("-?[0-9]{1,10}"))

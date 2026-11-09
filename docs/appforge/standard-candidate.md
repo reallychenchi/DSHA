@@ -28,7 +28,15 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 - 最终候选在 OPPO `3bf35552` 通过系统文件选择器导入原广告 APK，输入 SHA-256 为 `1f99c78a2ba3d627e41b17f484c00f9efd3f3646d9e930ebfac8fea5795d2dae`。分析显示 `fixture_ad_enabled: true → false`。批准计划后，任务 `613d00b6-d024-4a32-8adb-5061221ad603` 达到 `READY_TO_INSTALL`，签名产物 SHA-256 为 `eb1caef1a95a87e24afb5538781ae1d4c81d4a02907b83a7d0e1cd58631d0792`。手机端没有预置或手工安装 APK 工具。退出后从受限页核对任务记录，旧调试候选、原版和已安装共存版的 SHA-256 保持原值。本轮未请求安装产物。
 - OPPO 对新 AppForge 的「读取应用列表」仍为「不允许」，因此本轮走文件入口。已有共存包仍占用固定目标名 `cn.appforge.sprint1.adpatched`。
 
+## 独立候选的共存目标
+
+- AppForge Standard 新任务使用 `cn.appforge.sprint1.adpatched.standard`。审批、签名校验、安装状态和回执按同一任务的目标核对。旧 Debug 任务仍使用 `cn.appforge.sprint1.adpatched`。没有目标字段的历史安装回执按旧包名读取，历史签名产物按经摘要校验的 APK 清单识别包名。独立候选的清单只额外声明这两个已知共存包的可见性，原版仍走应用列表授权。
+- `AppForge-Standard-Coexist-QA.apk` 通过离线构建、fatal Lint、40 项 AppForge 定向 JVM 测试、APK 签名与 16 KiB 对齐检查。设备与宿主 APK SHA-256 均为 `02e72b1ba50ef2b7d5a2b4de720a05f08ca009ffe2b0857af2280225d1a5beeb`。在 OPPO `3bf35552` 同签名覆盖后进入受限模式，Android 拒绝 `run-as`。覆盖前确认新共存目标尚未安装。证据在本地 `build/appforge/standard-coexist/`。
+- 显式进入完全访问后，DSH 启动就绪。应用列表触发 ColorOS 授权提示，未获授权时显示「没有可见的其他应用」。随后从系统文件选择器导入同一自有广告夹具。任务 `dd5fa930-e76e-4320-ba43-764eddc7eb36` 的审核页显示将 `fixture_ad_enabled` 从 `true` 改为 `false`。批准后达到 `READY_TO_INSTALL`，产物目标为 `cn.appforge.sprint1.adpatched.standard`，签名产物 SHA-256 为 `36ce91606d006719e150af8e1231538728c70352c02d0778bd98b1e8a35f772d`。
+- 安装回执页显示同一任务及目标。尝试打开系统安装器时提示「需要系统安装来源授权」，没有进入系统安装界面。新共存目标仍未安装。原广告夹具、旧共存版和旧调试候选的已安装 APK 摘要与覆盖前一致。
+
 ## 后续验收
 
 - 在 OPPO 的 AppForge 页面点「已安装应用 → 应用权限设置 → 权限管理 → 读取应用列表 → 允许」。返回 AppForge，确认应用列表出现自有广告夹具。ColorOS 若直接弹出「AppForge 需要读取应用列表」，可从弹窗授权。
-- 在保留原版与现有共存版的前提下，使用干净的自有目标包名，复跑 E01 的应用列表、审批、签名、系统安装和双包冷启动。补齐 PRD 的无调试环境证据。当前真机由 ADB 驱动界面及取证。
+- 在 OPPO 系统设置搜索「安装未知应用」，为 AppForge 开启「允许来自此来源的应用」。每次实际安装仍由系统安装器单独确认。
+- 在保留原版与旧共存版的前提下，使用新目标复跑 E01 的应用列表、审批、签名、系统安装和双包冷启动。补齐 PRD 的无调试环境证据。当前真机由 ADB 驱动界面及取证。

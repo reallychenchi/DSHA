@@ -30,7 +30,8 @@ import org.json.JSONObject;
 @RequiresApi(30)
 public final class AppForgeHarnessJob {
   public static final String SOURCE = "cn.appforge.sprint1.adfixture";
-  public static final String TARGET = "cn.appforge.sprint1.adpatched";
+  static final String LEGACY_TARGET = "cn.appforge.sprint1.adpatched";
+  static final String STANDARD_TARGET = LEGACY_TARGET + ".standard";
   private static final String RECIPE = "appforge-fixture-ad-v1";
   private static final String SKILL = "apk-ad-removal";
   private static final String RUNNER = "appforge-harness.mjs";
@@ -51,7 +52,15 @@ public final class AppForgeHarnessJob {
       return choice == null ? SKILL : choice.version().name();
     }
   }
-  public record Artifact(UUID taskId, String inputSha, String sha) {}
+  public record Artifact(UUID taskId, String inputSha, String sha, String targetPackage) {}
+
+  public static String targetPackage() {
+    return "appforge".equals(BuildConfig.BUILD_TYPE) ? STANDARD_TARGET : LEGACY_TARGET;
+  }
+
+  static boolean supportedTarget(Object target) {
+    return LEGACY_TARGET.equals(target) || STANDARD_TARGET.equals(target);
+  }
   public static final class Cancelled extends IOException {
     private Cancelled() { super("APPFORGE_HARNESS_CANCELLED"); }
   }
@@ -214,13 +223,13 @@ public final class AppForgeHarnessJob {
       if (!hash(staged).equals(result.getString("unsignedSha")))
         throw new IOException("APPFORGE_HARNESS_ARTIFACT_MISMATCH");
       Path signed = dir.resolve("signed.apk");
-      String sha = AppForgeSigning.signHarnessVariant(staged, signed, TARGET);
+      String sha = AppForgeSigning.signHarnessVariant(staged, signed, targetPackage());
       verifySource(plan.taskId(), plan.inputSha());
       Files.write(dir.resolve(APPROVED_PLAN), approvedPlan, StandardOpenOption.CREATE_NEW);
       Files.write(dir.resolve("signed.sha256"), sha.getBytes(StandardCharsets.UTF_8),
           StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
       record(tracked, Phase.READY_TO_INSTALL, "", sha);
-      return new Artifact(plan.taskId(), plan.inputSha(), sha);
+      return new Artifact(plan.taskId(), plan.inputSha(), sha, targetPackage());
     } catch (Exception failure) {
       recordFailure(tracked, failure);
       throw failure;
@@ -326,7 +335,7 @@ public final class AppForgeHarnessJob {
       verifySource(artifact.taskId(), artifact.inputSha());
       Path apk = task(artifact.taskId()).resolve("harness-output/signed.apk");
       if (!hash(apk).equals(artifact.sha())) throw new IOException("APPFORGE_HARNESS_SIGNED_MISMATCH");
-      new AppForgeSigning(context).verifyHarnessInstall(apk, TARGET);
+      new AppForgeSigning(context).verifyHarnessInstall(apk, artifact.targetPackage());
       Path cache = context.getCacheDir().toPath().resolve("appforge-install");
       Files.createDirectories(cache);
       Path copy = Files.createTempFile(cache, "harness-", ".apk");
@@ -348,19 +357,22 @@ public final class AppForgeHarnessJob {
       var saved = history().read(taskId);
       if (saved == null || saved.latest().phase() != Phase.READY_TO_INSTALL)
         throw new IOException("APPFORGE_HARNESS_NOT_SIGNED");
-      return new Artifact(taskId, saved.inputSha(), saved.latest().sha());
+      String sha = saved.latest().sha();
+      Path apk = task(taskId).resolve("harness-output/signed.apk");
+      if (!sha.equals(hash(apk))) throw new IOException("APPFORGE_HARNESS_SIGNED_MISMATCH");
+      return new Artifact(taskId, saved.inputSha(), sha, AppForgeSigning.harnessTarget(apk));
     }
   }
 
   record InstalledArtifact(String sha, long updatedAt) {}
 
-  InstalledArtifact installedArtifact() throws IOException {
+  InstalledArtifact installedArtifact(String targetPackage) throws IOException {
     try {
       var pm = context.getPackageManager();
-      var before = pm.getPackageInfo(TARGET, 0);
+      var before = pm.getPackageInfo(targetPackage, 0);
       String apk = before.applicationInfo.sourceDir;
       String sha = hash(Paths.get(apk));
-      var after = pm.getPackageInfo(TARGET, 0);
+      var after = pm.getPackageInfo(targetPackage, 0);
       if (!apk.equals(after.applicationInfo.sourceDir) || before.lastUpdateTime != after.lastUpdateTime)
         throw new IOException("APPFORGE_INSTALL_PACKAGE_CHANGED");
       return new InstalledArtifact(sha, after.lastUpdateTime);
@@ -399,7 +411,7 @@ public final class AppForgeHarnessJob {
     if (!AppForgeFixturePatch.digest(bytes).equals(plan.digest())
         || !RECIPE.equals(decoded.optString("recipe")) || !plan.skillName().equals(decoded.optString("skill"))
         || !(plan.choice() == null ? "" : plan.choice().binding()).equals(decoded.optString("binding"))
-        || !SOURCE.equals(decoded.optString("sourcePackage")) || !TARGET.equals(decoded.optString("targetPackage"))
+        || !SOURCE.equals(decoded.optString("sourcePackage")) || !targetPackage().equals(decoded.optString("targetPackage"))
         || !plan.inputSha().equals(decoded.optString("inputSha"))
         || !"fixture_ad_enabled".equals(decoded.optString("resource"))
         || !Boolean.TRUE.equals(decoded.opt("before")) || !Boolean.FALSE.equals(decoded.opt("after")))
@@ -410,7 +422,8 @@ public final class AppForgeHarnessJob {
   private JSONObject invoke(String phase, UUID id, String inputSha, String digest,
       AppForgeRecipeDiscovery.Choice choice, Cancellation cancellation) throws Exception {
     String directory = "/root/" + JOBS + "/" + id;
-    String command = "node " + ShellQuote.arg(directory + "/" + RUNNER) + " " + ShellQuote.arg(phase)
+    String command = "APPFORGE_TARGET_PACKAGE=" + ShellQuote.arg(targetPackage())
+        + " node " + ShellQuote.arg(directory + "/" + RUNNER) + " " + ShellQuote.arg(phase)
         + " " + ShellQuote.arg(directory) + " " + ShellQuote.arg(inputSha)
         + (digest == null ? "" : " " + ShellQuote.arg(digest));
     if (choice != null) {

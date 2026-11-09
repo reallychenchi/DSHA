@@ -38,9 +38,9 @@ public class AppForgeTaskLogTest {
 
     var installs = new AppForgeHarnessInstall.Store(fs, dir);
     installs.write(new AppForgeHarnessInstall.Receipt(task, UUID.randomUUID(),
-        "harness-872.apk", ARTIFACT, "", "", Outcome.CANCELLED, 10, 20, "0", 0, 0));
+        "harness-872.apk", ARTIFACT, "", "", Outcome.CANCELLED, 10, 20, "0", 0, 0, AppForgeHarnessJob.LEGACY_TARGET));
     installs.write(new AppForgeHarnessInstall.Receipt(task, UUID.randomUUID(),
-        "harness-873.apk", ARTIFACT, "", ARTIFACT, Outcome.INSTALLED, 30, 40, "-1", 0, 40));
+        "harness-873.apk", ARTIFACT, "", ARTIFACT, Outcome.INSTALLED, 30, 40, "-1", 0, 40, AppForgeHarnessJob.LEGACY_TARGET));
 
     var report = AppForgeTaskLog.encode(history.read(task), installs.list(task));
     var json = BackupJson.read(report.bytes(), 16384);
@@ -59,7 +59,7 @@ public class AppForgeTaskLogTest {
     assertArrayEquals(report.bytes(), AppForgeTaskLog.encode(history.read(task), installs.list(task)).bytes());
     assertThrows(IOException.class, () -> AppForgeTaskLog.encode(history.read(task), List.of(
         new AppForgeHarnessInstall.Receipt(task, UUID.randomUUID(), "harness-999.apk", INPUT, "", "",
-            Outcome.CANCELLED, 50, 60, "0", 0, 0))));
+            Outcome.CANCELLED, 50, 60, "0", 0, 0, AppForgeHarnessJob.LEGACY_TARGET))));
   }
 
   @Test

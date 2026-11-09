@@ -152,7 +152,7 @@ final class AppForgeHarnessDialog {
         .setMessage(plan.skillName() + "\n"
             + (plan.choice() == null ? "" : plan.choice().recipe().id() + "\n")
             + AppForgeHarnessJob.SOURCE + "\n"
-            + "fixture_ad_enabled: true → false\n" + AppForgeHarnessJob.TARGET + "\n"
+            + "fixture_ad_enabled: true → false\n" + AppForgeHarnessJob.targetPackage() + "\n"
             + UiText.choose("原版保留，安装由系统确认。", "The original is retained. Android confirms installation.") + "\n"
             + plan.taskId() + "\nSHA-256 " + plan.digest())
         .setNegativeButton(android.R.string.cancel, (dialog, which) -> cancel.run())
@@ -166,7 +166,7 @@ final class AppForgeHarnessDialog {
   private static void ready(AppCompatActivity activity, AppForgeHarnessJob.Artifact artifact) {
     new DshaDialogBuilder(activity)
         .setTitle(UiText.choose("Harness 改造包已签名", "Harness APK signed"))
-        .setMessage("READY_TO_INSTALL\n" + AppForgeHarnessJob.TARGET + "\n"
+        .setMessage("READY_TO_INSTALL\n" + artifact.targetPackage() + "\n"
             + UiText.choose("共存版已安装时，仅允许同签名、同版本更新。\n",
                 "An installed variant can only be updated with the same signer and version.\n")
             + artifact.taskId() + "\nSHA-256 " + artifact.sha())

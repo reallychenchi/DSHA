@@ -100,7 +100,7 @@ public final class AppForgeSkillComposer {
         || !Long.valueOf(1).equals(metadata.get("versionCode"))
         || !"EXTRACTED".equals(metadata.get("state"))
         || !AppForgeHarnessJob.SOURCE.equals(plan.get("sourcePackage"))
-        || !AppForgeHarnessJob.TARGET.equals(plan.get("targetPackage"))
+        || !AppForgeHarnessJob.supportedTarget(plan.get("targetPackage"))
         || !"appforge-fixture-ad-v1".equals(plan.get("recipe"))
         || !"fixture_ad_enabled".equals(plan.get("resource"))
         || !Boolean.TRUE.equals(plan.get("before")) || !Boolean.FALSE.equals(plan.get("after"))
@@ -109,7 +109,8 @@ public final class AppForgeSkillComposer {
         || !inputSha.equals(AppForgeFixturePatch.digest(read(original, APK_LIMIT)))
         || !outputSha.equals(AppForgeFixturePatch.digest(read(signed, APK_LIMIT))))
       throw new IOException("APPFORGE_DRAFT_EVIDENCE_MISMATCH");
-    AppForgeSigning.verifyHarnessDraftSource(original, signer, unsigned, signed);
+    AppForgeSigning.verifyHarnessDraftSource(original, signer, unsigned, signed,
+        BackupJson.string(plan, "targetPackage"));
     return render(signer, inputSha);
   }
 

@@ -11,7 +11,6 @@ import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
 import com.deepseekharness.app.appforge.AppForgeHarnessInstall;
-import com.deepseekharness.app.appforge.AppForgeHarnessJob;
 import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.core.DiagnosticLog;
 import com.deepseekharness.app.util.UiText;
@@ -77,12 +76,19 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
     if (attempt != null) state.putString(ATTEMPT, attempt.toString());
   }
 
+  private record InstallView(String targetPackage, java.util.List<AppForgeHarnessInstall.Receipt> receipts) {}
+
   private void refresh() {
     launch.setEnabled(false);
     reconcile.setEnabled(false);
-    AppForgeSkillZipDialog.work(this, () -> install.list(task), receipts -> {
+    AppForgeSkillZipDialog.work(this, () -> {
+      var receipts = install.list(task);
+      String target = receipts.isEmpty() ? install.targetPackage(task) : receipts.get(0).targetPackage();
+      return new InstallView(target, receipts);
+    }, view -> {
+      var receipts = view.receipts();
       var text = new StringBuilder(t("Harness 安装回执", "Harness installation receipts"))
-          .append("\n").append(AppForgeHarnessJob.TARGET).append("\n").append(task);
+          .append("\n").append(view.targetPackage()).append("\n").append(task);
       AppForgeHarnessInstall.Receipt pending = null;
       for (var receipt : receipts) {
         if (receipt.outcome() == AppForgeHarnessInstall.Outcome.PENDING) pending = receipt;

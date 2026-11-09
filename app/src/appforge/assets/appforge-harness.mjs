@@ -8,7 +8,10 @@ import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 const sourcePackage = 'cn.appforge.sprint1.adfixture';
-const targetPackage = 'cn.appforge.sprint1.adpatched';
+const legacyTarget = 'cn.appforge.sprint1.adpatched';
+const targetPackage = process.env.APPFORGE_TARGET_PACKAGE ?? legacyTarget;
+if (targetPackage !== legacyTarget && targetPackage !== legacyTarget + '.standard')
+  throw Error('APPFORGE_HARNESS_TARGET_PACKAGE');
 const resource = 'fixture_ad_enabled';
 const mismatchReceipt = 'APPFORGE_HARNESS_RECIPE_MISMATCH';
 const recipe = 'appforge-fixture-ad-v1';
