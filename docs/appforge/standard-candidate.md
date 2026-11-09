@@ -51,6 +51,13 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 - Harness 与文字夹具的安装来源提示共用「打开系统设置」。这只打开当前 AppForge 的系统授权页。返回任务后需要用户再次点「打开系统安装器」。首轮真机在签名任务历史弹窗看不到第三个按钮「查看安装回执」。改为签名任务的主按钮后，可以从旧任务打开安装页，日志导出保留为独立按钮。
 - 最终候选 `AppForge-Standard-InstallSource-QA-v2.apk` 通过离线构建、fatal Lint、40 项定向 JVM 测试、签名及 16 KiB 对齐。设备与宿主 SHA-256 均为 `e6affa0cca56b2ecd99b16192f08db3adb3ff3cd4113acbdcdc803bf50de1330`，Android 拒绝 `run-as`。在 OPPO `3bf35552` 重开任务 `dd5fa930-e76e-4320-ba43-764eddc7eb36`，实际跳转到 AppForge 的「安装未知应用」。未授权直接返回时，安装页仍显示「尚无安装回执」，新目标仍未安装。退出后回到受限模式，原广告夹具、旧共存版和旧调试候选的 APK 摘要均一致。证据在本地 `build/appforge/install-source-link-v2/`。
 
+## 离线 Skill 加载
+
+- 在同一非调试候选上，通过系统文件选择器导入仓库自有的 [SKILL.md 夹具](../../tools/appforge/skill-probe/SKILL.md)。手机输入文件和仓库文件的 SHA-256 均为 `16f96deeee2e7ea94af73d99c1479456f1b3f55fd4d47a39bcf166702a2ddef4`。界面显示导入到 `/root/.dsh/skills/appforge-s0-local-check/SKILL.md`。应用内离线探针调用包内 Harness 的 Skill provider 和 `skill` 工具读取正文，返回 `PASS · APPFORGE_LOCAL_SKILL_LOADED`。证据在本地 `build/appforge/install-source-link-v2/local-skill/`。
+- 使用自有 `AppForge-Offline-Execution-QA.zip`，手机文件、宿主文件和审核页摘要均为 `a479e22e83f6daa275e8d322d11b4711a65021206b23778ea765b2ceb0421a66`。归档仅含说明与 `scripts/marker.sh`。确认审核后保存为停用，随后单独启用。
+- 退出完全访问，开启监督模式并进入脚本审核。第一次选择取消，返回监督页。再次审核并选择「仅批准本次」，应用返回退出码 0、固定标记 `APPFORGE_OFFLINE_EXECUTION_QA`，以及进程 UID `99035` 和 SELinux 域 `isolated_app`。本轮验证本地文件导入、Harness 读取和受管脚本执行，ClawHub 在线获取仍待验收。
+- 测试后停用 ZIP 并回到受限模式，保留自有只读 SKILL.md 作为回归夹具。原广告夹具、旧共存版和旧调试候选的已安装 APK 摘要与上一轮一致。最终打开「已安装应用」仍显示没有可见的其他应用，系统安装来源仍未授权，新共存目标尚未安装。
+
 ## 后续验收
 
 - 在 OPPO 的 AppForge 页面点「已安装应用 → 应用权限设置 → 权限管理 → 读取应用列表 → 允许」。返回 AppForge，确认应用列表出现自有广告夹具。ColorOS 若直接弹出「AppForge 需要读取应用列表」，可从弹窗授权。
