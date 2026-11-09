@@ -90,3 +90,11 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - OPPO `3bf35552` 同签名安装 `AppForge-Sprint1-RunningCancel.apk`，设备与候选 SHA-256 均为 `34b1c631a37bec1f896806b2bb2c13ba83314a1edcec8a230996df5aa73ec091`。62 项定向 JVM 测试通过。离线构建缺少既有依赖元数据，联网重试成功，未变更依赖版本。
 - 从应用列表选择原版并批准任务 `d5b6e343-79f1-423a-b586-1bd1f6caadda`。界面显示「正在构建 APK」且本次 guest Node 进程仍在运行时点击取消。界面显示「任务已取消」后，进程清单已无该构建命令，任务无签名输出目录，记录为 `ANALYZING → REVIEW → BUILDING → CANCELLED`。
 - 冷启动后受限模式仍可查看取消记录。输入副本、已安装原版和已有共存包摘要均与操作前一致。真机证据覆盖构建期间主动取消，分析阶段的取消入口复用同一机制。证据位于本地 `build/appforge/sprint1-running-cancel/`。
+
+## F02 本地 APK 与 E04 Android 界面
+
+- 完全访问下，从「Agent 工具 → 导入本地 APK」调用 Android 系统文件选择器。导入流限制为 8 MiB，校验归档路径和解包规模，拒绝 APK 集合与要求拆分包的 APK。单 APK 核对签名，记录包名、版本、SDK 范围、证书和 SHA-256 后发布只读输入快照。
+- 来源为 `document` 的任务以该只读副本为准。已安装来源和旧任务仍复核已安装原包摘要。受管配方的分析、审批、签名和系统安装门禁与应用列表入口共用。
+- OPPO `3bf35552` 安装 `AppForge-Sprint1-LocalApk-v2.apk`，设备和候选 SHA-256 均为 `7213a1991602c611cc9ead4b3e743178a384f8ed1cc07607afaee6819bbdad1b`。62 项定向 JVM 测试通过。
+- 通过系统文件选择器导入签名有效、资源值为 `false` 的自有夹具。Android 显示「分析已停止。目标广告资源缺失或与配方不匹配。」任务 `72df769b-2031-4a71-b99d-1fe2e0efe4b9` 持久化 `ANALYZING → FAILED`，错误码为 `APPFORGE_HARNESS_ANALYZE_RECIPE_MISMATCH`，无签名输出。选择 APK 集合时，界面提示仅支持单 APK。
+- 通过同一文件入口导入原版逐字节副本，经审批后任务 `1db002d4-75c9-4c13-a24b-ff8e22b7d44d` 达到 `READY_TO_INSTALL`，签名产物 SHA-256 为 `20ece2dce31a0d6210308b171012e6e8da34e2fbb7834c5c1d960ce8cda947dc`。两次单 APK 快照的摘要均与所选文件相同，权限为 `0400`。本轮完成至签名，已安装原版和共存包前后摘要一致，App 回到受限模式。证据位于本地 `build/appforge/sprint1-saf-import/`。

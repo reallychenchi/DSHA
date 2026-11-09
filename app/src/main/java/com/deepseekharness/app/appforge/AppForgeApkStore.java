@@ -1,11 +1,17 @@
 package com.deepseekharness.app.appforge;
 
 import android.content.Context;
+import android.net.Uri;
 import androidx.annotation.RequiresApi;
+import com.android.apksig.ApkVerifier;
+import com.android.apksig.apk.ApkUtils;
+import com.android.apksig.internal.apk.AndroidBinXmlParser;
+import com.android.apksig.util.DataSources;
 import com.deepseekharness.app.backup.BackupArchive;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -14,6 +20,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.security.DigestInputStream;
 import java.util.UUID;
+import java.util.zip.ZipFile;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -21,6 +28,7 @@ import org.json.JSONObject;
 /** 原始 APK 只读快照。只有完整核验后才发布 EXTRACTED 任务。 */
 @RequiresApi(30)
 public final class AppForgeApkStore {
+  static final String IMPORTED = "document";
   public record Receipt(UUID taskId, String packageName, String sha256, long bytes) {}
 
   @FunctionalInterface
@@ -83,25 +91,133 @@ public final class AppForgeApkStore {
           || !java.util.Objects.equals(initialAttributes.fileKey(), finalAttributes.fileKey())
           || !sha.equals(hash(original)))
         throw new IOException("APPFORGE_SOURCE_CHANGED");
-      if (!apk.toFile().setReadOnly()) throw new IOException("APPFORGE_INPUT_READ_ONLY_FAILED");
       var receipt = new Receipt(id, source.entry().packageName(), sha, bytes);
-      try (var output = new FileOutputStream(manifest.toFile())) {
-        output.write(metadata(receipt, source).getBytes(StandardCharsets.UTF_8));
-        output.getFD().sync();
-      }
-      if (!source.equals(sources.read())) throw new IOException("APPFORGE_SOURCE_CHANGED");
-      Files.move(stage, tasks.resolve(id.toString()), StandardCopyOption.ATOMIC_MOVE);
+      publish(stage, apk, manifest, receipt, source, "installed", sources);
       return receipt;
     } catch (IOException | RuntimeException failure) {
+      cleanup(failure, manifest, apk, input, stage);
+      throw failure;
+    }
+  }
+
+  Receipt importDocument(Context context, Uri uri, long maxBytes) throws Exception {
+    if (!"content".equals(uri.getScheme())) throw new IOException("APPFORGE_SOURCE_UNAVAILABLE");
+    UUID id = UUID.randomUUID();
+    Files.createDirectories(tasks);
+    Path stage = Files.createDirectory(tasks.resolve(".staging-" + id));
+    Path input = stage.resolve("input");
+    Path apk = input.resolve("base.apk");
+    Path manifest = stage.resolve("task.json");
+    try {
+      Files.createDirectory(input);
+      var digest = AppForgeAppInventory.sha256();
+      long bytes = 0;
+      var raw = context.getContentResolver().openInputStream(uri);
+      if (raw == null) throw new IOException("APPFORGE_SOURCE_UNAVAILABLE");
+      try (var stream = new DigestInputStream(raw, digest);
+           var output = new FileOutputStream(apk.toFile())) {
+        byte[] buffer = new byte[64 * 1024];
+        for (int count; (count = stream.read(buffer)) != -1; ) {
+          bytes += count;
+          if (bytes > maxBytes) throw new IOException("APPFORGE_IMPORT_LIMIT");
+          output.write(buffer, 0, count);
+        }
+        output.getFD().sync();
+      }
+      String sha = BackupArchive.hex(digest.digest());
+      if (bytes == 0 || Files.size(apk) != bytes || !sha.equals(hash(apk)))
+        throw new IOException("APPFORGE_COPY_MISMATCH");
+      var source = documentSource(context, apk);
+      var receipt = new Receipt(id, source.entry().packageName(), sha, bytes);
+      publish(stage, apk, manifest, receipt, source, IMPORTED, null);
+      return receipt;
+    } catch (Exception failure) {
+      cleanup(failure, manifest, apk, input, stage);
+      throw failure;
+    }
+  }
+
+  private void publish(Path stage, Path apk, Path manifest, Receipt receipt,
+      AppForgeAppInventory.Source source, String origin, SourceReader installed) throws IOException {
+    if (!apk.toFile().setReadOnly()) throw new IOException("APPFORGE_INPUT_READ_ONLY_FAILED");
+    try (var output = new FileOutputStream(manifest.toFile())) {
+      output.write(metadata(receipt, source, origin).getBytes(StandardCharsets.UTF_8));
+      output.getFD().sync();
+    }
+    if (installed != null && !source.equals(installed.read())) throw new IOException("APPFORGE_SOURCE_CHANGED");
+    Files.move(stage, tasks.resolve(receipt.taskId().toString()), StandardCopyOption.ATOMIC_MOVE);
+  }
+
+  private static void cleanup(Exception failure, Path... files) {
+    for (Path file : files) {
       try {
-        Files.deleteIfExists(manifest);
-        Files.deleteIfExists(apk);
-        Files.deleteIfExists(input);
-        Files.deleteIfExists(stage);
+        Files.deleteIfExists(file);
       } catch (IOException cleanup) {
         failure.addSuppressed(cleanup);
       }
-      throw failure;
+    }
+  }
+
+  private static AppForgeAppInventory.Source documentSource(Context context, Path apk) throws Exception {
+    try (var zip = new ZipFile(apk.toFile())) {
+      var manifest = zip.getEntry("AndroidManifest.xml");
+      if (manifest == null) {
+        if (zip.stream().anyMatch(entry -> entry.getName().endsWith(".apk")))
+          throw new IOException("APPFORGE_SPLIT_UNSUPPORTED");
+        throw new IOException("APPFORGE_IMPORT_APK_INVALID");
+      }
+      if (manifest.getSize() <= 0 || manifest.getSize() > 1024 * 1024 || zip.size() > 4096)
+        throw new IOException("APPFORGE_IMPORT_ARCHIVE_LIMIT");
+      long remaining = 128L * 1024 * 1024;
+      var names = new java.util.HashSet<String>();
+      var entries = zip.entries();
+      while (entries.hasMoreElements()) {
+        var entry = entries.nextElement();
+        String name = entry.getName();
+        if (!names.add(name) || name.isEmpty() || name.startsWith("/") || name.indexOf('\\') >= 0
+            || java.util.Arrays.asList(name.split("/")).contains(".."))
+          throw new IOException("APPFORGE_IMPORT_APK_INVALID");
+        if (entry.getSize() < 0 || entry.getSize() > remaining)
+          throw new IOException("APPFORGE_IMPORT_ARCHIVE_LIMIT");
+        remaining -= entry.getSize();
+      }
+    } catch (java.util.zip.ZipException malformed) {
+      throw new IOException("APPFORGE_IMPORT_APK_INVALID", malformed);
+    }
+    requireStandalone(apk);
+    var verified = new ApkVerifier.Builder(apk.toFile())
+        .setMaxCheckedPlatformVersion(android.os.Build.VERSION.SDK_INT).build().verify();
+    if (!verified.isVerified() || verified.getSignerCertificates().isEmpty())
+      throw new IOException("APPFORGE_IMPORT_SIGNATURE");
+    var info = context.getPackageManager().getPackageArchiveInfo(apk.toString(), 0);
+    if (info == null || info.applicationInfo == null) throw new IOException("APPFORGE_IMPORT_APK_INVALID");
+    if (info.splitNames != null && info.splitNames.length != 0) throw new IOException("APPFORGE_SPLIT_UNSUPPORTED");
+    var entry = new AppForgeAppInventory.Entry(info.packageName, info.packageName,
+        info.getLongVersionCode(), info.versionName, 0, 0);
+    var signers = new java.util.ArrayList<String>();
+    for (var certificate : verified.getSignerCertificates())
+      signers.add(BackupArchive.hex(AppForgeAppInventory.sha256().digest(certificate.getEncoded())));
+    signers.sort(String::compareTo);
+    return new AppForgeAppInventory.Source(entry, apk.toFile(), info.applicationInfo.minSdkVersion,
+        info.applicationInfo.targetSdkVersion, java.util.List.copyOf(signers));
+  }
+
+  private static void requireStandalone(Path apk) throws Exception {
+    try (var file = new RandomAccessFile(apk.toFile(), "r")) {
+      var xml = new AndroidBinXmlParser(ApkUtils.getAndroidManifest(DataSources.asDataSource(file)));
+      while (xml.next() != AndroidBinXmlParser.EVENT_END_DOCUMENT) {
+        if (xml.getEventType() != AndroidBinXmlParser.EVENT_START_ELEMENT) continue;
+        if ("uses-split".equals(xml.getName())) throw new IOException("APPFORGE_SPLIT_UNSUPPORTED");
+        for (int i = 0; i < xml.getAttributeCount(); i++) {
+          String name = xml.getAttributeName(i);
+          if (("manifest".equals(xml.getName()) && "split".equals(name))
+              || "requiredSplitTypes".equals(name)
+              || ("isSplitRequired".equals(name) && xml.getAttributeBooleanValue(i)))
+            throw new IOException("APPFORGE_SPLIT_UNSUPPORTED");
+        }
+      }
+    } catch (com.android.apksig.apk.ApkFormatException | AndroidBinXmlParser.XmlParserException invalid) {
+      throw new IOException("APPFORGE_IMPORT_APK_INVALID", invalid);
     }
   }
 
@@ -116,7 +232,7 @@ public final class AppForgeApkStore {
     return BackupArchive.hex(digest.digest());
   }
 
-  private static String metadata(Receipt receipt, AppForgeAppInventory.Source source)
+  private static String metadata(Receipt receipt, AppForgeAppInventory.Source source, String origin)
       throws IOException {
     var entry = source.entry();
     try {
@@ -124,6 +240,7 @@ public final class AppForgeApkStore {
           .put("schemaVersion", 1)
           .put("taskId", receipt.taskId().toString())
           .put("state", "EXTRACTED")
+          .put("origin", origin)
           .put("packageName", receipt.packageName())
           .put("versionCode", entry.versionCode())
           .put("versionName", entry.versionName() == null ? JSONObject.NULL : entry.versionName())

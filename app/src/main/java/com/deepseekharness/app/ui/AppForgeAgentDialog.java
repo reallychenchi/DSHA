@@ -48,6 +48,13 @@ final class AppForgeAgentDialog {
             AppForgeHarnessDialog.open(activity, inventory, selected));
       });
       body.addView(harness);
+      var importApk = new Button(activity);
+      importApk.setText(UiText.choose("导入本地 APK", "Import local APK"));
+      importApk.setOnClickListener(v -> {
+        dialog.dismiss();
+        AppForgeHarnessImportActivity.open(activity);
+      });
+      body.addView(importApk);
       var history = new Button(activity);
       history.setText(UiText.choose("Harness 任务记录", "Harness task history"));
       history.setOnClickListener(v -> {

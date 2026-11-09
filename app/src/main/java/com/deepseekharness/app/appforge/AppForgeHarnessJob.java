@@ -1,9 +1,11 @@
 package com.deepseekharness.app.appforge;
 
 import android.content.Context;
+import android.net.Uri;
 import androidx.annotation.RequiresApi;
 import com.deepseekharness.app.appforge.AppForgeHarnessHistory.Phase;
 import com.deepseekharness.app.backup.AndroidBackupFileSystem;
+import com.deepseekharness.app.backup.BackupJson;
 import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.core.HarnessController;
 import com.deepseekharness.app.core.RuntimeTasks;
@@ -117,24 +119,40 @@ public final class AppForgeHarnessJob {
 
   public Plan analyze(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
       AppForgeRecipeDiscovery.Choice choice, Cancellation cancellation) throws Exception {
+    return analyze(() -> {
+      if (!SOURCE.equals(selected.packageName()))
+        throw new IOException("APPFORGE_HARNESS_FIXTURE_UNSUPPORTED");
+      return new AppForgeApkStore(context).extract(inventory, selected);
+    }, choice, receipt -> {
+      var discovery = new AppForgeRecipeDiscovery(context);
+      discovery.requireMatch(inventory, selected, choice, receipt.sha256());
+      return discovery.verifySkill(choice);
+    }, cancellation);
+  }
+
+  public Plan analyzeDocument(Uri uri, Cancellation cancellation) throws Exception {
+    return analyze(() -> new AppForgeApkStore(context).importDocument(context, uri, MAX_APK_BYTES),
+        null, null, cancellation);
+  }
+
+  private interface SkillLoader {
+    byte[] load(AppForgeApkStore.Receipt receipt) throws Exception;
+  }
+
+  private Plan analyze(java.util.concurrent.Callable<AppForgeApkStore.Receipt> snapshot,
+      AppForgeRecipeDiscovery.Choice choice, SkillLoader loader, Cancellation cancellation) throws Exception {
     begin();
     UUID tracked = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("分析 APK")) {
       requireHarness();
-      if (!SOURCE.equals(selected.packageName()))
-        throw new IOException("APPFORGE_HARNESS_FIXTURE_UNSUPPORTED");
-      var receipt = new AppForgeApkStore(context).extract(inventory, selected);
+      var receipt = snapshot.call();
       synchronized (AppForgeHarnessJob.class) {
         history().begin(receipt.taskId(), receipt.sha256(), choice == null ? SKILL : choice.version().name());
       }
       tracked = receipt.taskId();
       cancellation.check();
-      byte[] imported = null;
-      if (choice != null) {
-        var discovery = new AppForgeRecipeDiscovery(context);
-        discovery.requireMatch(inventory, selected, choice, receipt.sha256());
-        imported = discovery.verifySkill(choice);
-      }
+      if (!SOURCE.equals(receipt.packageName())) throw new IOException("APPFORGE_HARNESS_FIXTURE_UNSUPPORTED");
+      byte[] imported = choice == null ? null : loader.load(receipt);
       UUID run = UUID.randomUUID();
       Path work = work(run);
       Files.createDirectories(work.getParent());
@@ -179,7 +197,7 @@ public final class AppForgeHarnessJob {
       cancellation.check();
       byte[] approvedPlan = verifyPlan(plan);
       requireHarness();
-      requireOriginal(plan.inputSha());
+      verifySource(plan.taskId(), plan.inputSha());
       if (plan.choice() != null) new AppForgeRecipeDiscovery(context).verifySkill(plan.choice());
       decide(plan, "APPROVED");
       JSONObject result = invoke("build", plan.runId(), plan.inputSha(), plan.digest(), plan.choice(), cancellation);
@@ -196,9 +214,7 @@ public final class AppForgeHarnessJob {
         throw new IOException("APPFORGE_HARNESS_ARTIFACT_MISMATCH");
       Path signed = dir.resolve("signed.apk");
       String sha = AppForgeSigning.signHarnessVariant(staged, signed, TARGET);
-      if (!hash(task(plan.taskId()).resolve("input/base.apk")).equals(plan.inputSha()))
-        throw new IOException("APPFORGE_HARNESS_INPUT_CHANGED");
-      requireOriginal(plan.inputSha());
+      verifySource(plan.taskId(), plan.inputSha());
       Files.write(dir.resolve(APPROVED_PLAN), approvedPlan, StandardOpenOption.CREATE_NEW);
       Files.write(dir.resolve("signed.sha256"), sha.getBytes(StandardCharsets.UTF_8),
           StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
@@ -298,7 +314,7 @@ public final class AppForgeHarnessJob {
   public Path stageInstall(Artifact artifact) throws Exception {
     begin();
     try {
-      requireOriginal(artifact.inputSha());
+      verifySource(artifact.taskId(), artifact.inputSha());
       Path apk = task(artifact.taskId()).resolve("harness-output/signed.apk");
       if (!hash(apk).equals(artifact.sha())) throw new IOException("APPFORGE_HARNESS_SIGNED_MISMATCH");
       new AppForgeSigning(context).verifyHarnessInstall(apk, TARGET);
@@ -348,6 +364,23 @@ public final class AppForgeHarnessJob {
     var info = context.getPackageManager().getApplicationInfo(SOURCE, 0);
     if (!hash(Paths.get(info.sourceDir)).equals(expected))
       throw new IOException("APPFORGE_HARNESS_ORIGINAL_CHANGED");
+  }
+
+  private void verifySource(UUID id, String expected) throws Exception {
+    Path root = task(id);
+    if (!hash(root.resolve("input/base.apk")).equals(expected))
+      throw new IOException("APPFORGE_HARNESS_INPUT_CHANGED");
+    Path metadata = root.resolve("task.json");
+    int limit = 16 * 1024;
+    if (!Files.isRegularFile(metadata, LinkOption.NOFOLLOW_LINKS) || Files.size(metadata) > limit)
+      throw new IOException("APPFORGE_TASK_METADATA");
+    var fields = BackupJson.read(Files.readAllBytes(metadata), limit);
+    if (!id.toString().equals(fields.get("taskId")) || !expected.equals(fields.get("sha256"))
+        || !SOURCE.equals(fields.get("packageName")))
+      throw new IOException("APPFORGE_TASK_METADATA");
+    Object origin = fields.get("origin");
+    if (origin == null || "installed".equals(origin)) requireOriginal(expected);
+    else if (!AppForgeApkStore.IMPORTED.equals(origin)) throw new IOException("APPFORGE_TASK_METADATA");
   }
 
   private byte[] verifyPlan(Plan plan) throws Exception {

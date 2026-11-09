@@ -40,6 +40,7 @@ public class AppForgeApkStoreTest {
     assertEquals(BackupArchive.hex(AppForgeAppInventory.sha256().digest(bytes)), receipt.sha256());
     var metadata = new JSONObject(Files.readString(task.resolve("task.json")));
     assertEquals("EXTRACTED", metadata.getString("state"));
+    assertEquals("installed", metadata.getString("origin"));
     assertEquals(receipt.sha256(), metadata.getString("sha256"));
     assertEquals("fixture-signer", metadata.getJSONArray("signerSha256").getString(0));
   }

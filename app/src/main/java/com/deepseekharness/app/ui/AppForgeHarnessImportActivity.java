@@ -1,0 +1,40 @@
+package com.deepseekharness.app.ui;
+
+import android.content.Intent;
+import android.os.Bundle;
+import android.widget.Button;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.RequiresApi;
+import androidx.appcompat.app.AppCompatActivity;
+import com.deepseekharness.app.core.AppForgeAccess;
+import com.deepseekharness.app.util.UiText;
+
+/** 从系统文件选择器读取当前用户选择的 APK。 */
+@RequiresApi(30)
+public final class AppForgeHarnessImportActivity extends AppCompatActivity {
+  private final androidx.activity.result.ActivityResultLauncher<String[]> picker =
+      registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+        if (uri != null && AppForgeAccess.allowsWorkbench()) AppForgeHarnessDialog.analyzeDocument(this, uri);
+      });
+
+  static void open(AppCompatActivity activity) {
+    activity.startActivity(new Intent(activity, AppForgeHarnessImportActivity.class));
+  }
+
+  @Override
+  protected void onCreate(Bundle state) {
+    super.onCreate(state);
+    if (!AppForgeAccess.enabled() || !AppForgeAccess.allowsWorkbench()) {
+      finish();
+      return;
+    }
+    var select = new Button(this);
+    select.setText(UiText.choose("选择本地 APK 并分析", "Select a local APK to analyze"));
+    select.setOnClickListener(v -> picker.launch(new String[] {"*/*"}));
+    var body = new android.widget.LinearLayout(this);
+    int pad = Math.round(24 * getResources().getDisplayMetrics().density);
+    body.setPadding(pad, pad, pad, pad);
+    body.addView(select);
+    setContentView(body);
+  }
+}

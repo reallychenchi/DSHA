@@ -60,6 +60,12 @@ final class AppForgeHarnessDialog {
   }
   private AppForgeHarnessDialog() {}
 
+  static void analyzeDocument(AppCompatActivity activity, android.net.Uri uri) {
+    var job = new AppForgeHarnessJob(activity);
+    runTask(activity, UiText.choose("正在分析 APK", "Analyzing APK"),
+        cancellation -> job.analyzeDocument(uri, cancellation), plan -> review(activity, job, plan));
+  }
+
   static void open(AppCompatActivity activity, AppForgeAppInventory inventory,
       AppForgeAppInventory.Entry selected) {
     if (!AppForgeHarnessJob.SOURCE.equals(selected.packageName())) {
@@ -233,6 +239,14 @@ final class AppForgeHarnessDialog {
       case AppForgeHarnessJob.BUILD_RESOURCE_MISMATCH ->
           UiText.choose("构建已停止。重新检查发现目标广告资源与配方不匹配。",
               "Build stopped. The ad resource failed the recipe check.");
+      case "APPFORGE_SPLIT_UNSUPPORTED" ->
+          UiText.choose("此改造入口支持单个 APK。检测到拆分 APK 或 APK 集合。",
+              "This workflow supports one APK. A split APK or APK set was detected.");
+      case "APPFORGE_IMPORT_LIMIT" -> UiText.choose("所选 APK 超过 8 MiB。", "The selected APK exceeds 8 MiB.");
+      case "APPFORGE_IMPORT_ARCHIVE_LIMIT" ->
+          UiText.choose("所选 APK 的解包规模超出限制。", "The APK exceeds the unpacking limits.");
+      case "APPFORGE_IMPORT_SIGNATURE" ->
+          UiText.choose("所选 APK 未通过签名校验。", "The selected APK failed signature verification.");
       default -> code;
     };
     message(activity, UiText.choose("Harness 任务失败", "Harness task failed"), description);
