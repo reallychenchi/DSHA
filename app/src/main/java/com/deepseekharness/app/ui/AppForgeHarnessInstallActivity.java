@@ -27,6 +27,7 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
   private UUID attempt;
   private AppForgeHarnessInstall install;
   private Button launch;
+  private Button reconcile;
   private TextView details;
   private boolean busy;
 
@@ -63,6 +64,10 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
     launch.setText(t("打开系统安装器", "Open system installer"));
     launch.setOnClickListener(v -> prepare());
     body.addView(launch);
+    reconcile = new Button(this);
+    reconcile.setText(t("核对待确认安装", "Check pending installation"));
+    reconcile.setVisibility(android.view.View.GONE);
+    body.addView(reconcile);
     refresh();
   }
 
@@ -74,15 +79,18 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
 
   private void refresh() {
     launch.setEnabled(false);
+    reconcile.setEnabled(false);
     AppForgeSkillZipDialog.work(this, () -> install.list(task), receipts -> {
       var text = new StringBuilder(t("Harness 安装回执", "Harness installation receipts"))
           .append("\n").append(AppForgeHarnessJob.TARGET).append("\n").append(task);
-      boolean pending = false;
+      AppForgeHarnessInstall.Receipt pending = null;
       for (var receipt : receipts) {
-        pending |= receipt.outcome() == AppForgeHarnessInstall.Outcome.PENDING;
+        if (receipt.outcome() == AppForgeHarnessInstall.Outcome.PENDING) pending = receipt;
         text.append("\n\n").append(switch (receipt.outcome()) {
           case PENDING -> t("安装结果待确认", "Installation outcome pending");
-          case INSTALLED -> t("已安装，摘要一致", "Installed, digest verified");
+          case INSTALLED -> receipt.systemResult().isEmpty()
+              ? t("已从系统核对，安装包摘要一致", "Installed APK verified from system state")
+              : t("已安装，摘要一致", "Installed, digest verified");
           case CANCELLED -> t("已取消安装", "Installation cancelled");
           case FAILED -> t("安装失败", "Installation failed");
           case UNCONFIRMED -> t("安装结果无法确认", "Installation outcome unconfirmed");
@@ -98,8 +106,22 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
       if (!AppForgeAccess.allowsWorkbench())
         text.append("\n\n").append(t("开启完全访问后可请求安装。", "Enable full access to request installation."));
       details.setText(text.toString());
-      launch.setEnabled(!busy && !pending && attempt == null && AppForgeAccess.allowsWorkbench());
+      launch.setEnabled(!busy && pending == null && attempt == null && AppForgeAccess.allowsWorkbench());
+      UUID pendingId = pending == null ? null : pending.attempt();
+      reconcile.setVisibility(pendingId != null && attempt == null ? android.view.View.VISIBLE : android.view.View.GONE);
+      reconcile.setEnabled(!busy && pendingId != null && attempt == null);
+      reconcile.setOnClickListener(v -> reviewReconcile(pendingId));
     });
+  }
+
+  private void reviewReconcile(UUID id) {
+    if (busy || attempt != null || id == null) return;
+    new DshaDialogBuilder(this).setTitle(t("系统安装器已关闭？", "Is the system installer closed?"))
+        .setMessage(t("关闭系统安装页后，可从已安装应用核对结果。证据不足时，回执会保留为无法确认。",
+            "Close the installer before checking the installed app. The receipt stays unconfirmed if the result cannot be verified."))
+        .setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton(t("核对结果", "Check result"), (dialog, which) -> settle(() -> install.reconcile(task, id)))
+        .show();
   }
 
   private void prepare() {
@@ -146,10 +168,15 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
   }
 
   private void settle(UUID id, Integer result) {
+    settle(() -> install.finish(task, id, result));
+  }
+
+  private void settle(java.util.concurrent.Callable<AppForgeHarnessInstall.Receipt> resolve) {
     busy = true;
+    reconcile.setEnabled(false);
     java.util.concurrent.CompletableFuture.runAsync(() -> {
       try {
-        var receipt = install.finish(task, id, result);
+        var receipt = resolve.call();
         revokeUriPermission(uri(receipt), Intent.FLAG_GRANT_READ_URI_PERMISSION);
         Files.deleteIfExists(install.staged(receipt));
       } catch (Exception failure) {

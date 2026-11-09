@@ -45,4 +45,19 @@ public class AppForgeHarnessInstallTest {
     reopened.write(done);
     assertEquals(List.of(first, done), store.list(task));
   }
+
+  @Test
+  public void lostCallbackRequiresMatchingBytesAndEvidenceOfNewInstallation() {
+    UUID task = UUID.randomUUID();
+    var same = new Receipt(task, UUID.randomUUID(), "harness-1.apk", APK, APK, "",
+        Outcome.PENDING, 20, 0, "", 10, 0);
+    assertEquals(Outcome.UNCONFIRMED, AppForgeHarnessInstall.recoveredOutcome(same, APK, 10));
+    assertEquals(Outcome.UNCONFIRMED, AppForgeHarnessInstall.recoveredOutcome(same, APK, 19));
+    assertEquals(Outcome.INSTALLED, AppForgeHarnessInstall.recoveredOutcome(same, APK, 21));
+    var fresh = new Receipt(task, UUID.randomUUID(), "harness-2.apk", APK, "", "",
+        Outcome.PENDING, 20, 0, "", 0, 0);
+    assertEquals(Outcome.UNCONFIRMED, AppForgeHarnessInstall.recoveredOutcome(fresh, "", 0));
+    assertEquals(Outcome.UNCONFIRMED, AppForgeHarnessInstall.recoveredOutcome(fresh, PRIOR, 21));
+    assertEquals(Outcome.INSTALLED, AppForgeHarnessInstall.recoveredOutcome(fresh, APK, 21));
+  }
 }

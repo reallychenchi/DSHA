@@ -76,3 +76,10 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - OPPO `3bf35552` 安装候选 `AppForge-Sprint1-ResourceMismatch.apk`，安装摘要为 `f8021ac18e8e54d9acf845f11ba61335a2719797cc9f17d847101b54de4e63fe`。59 项定向 JVM 测试通过，包含阶段匹配与重复回执拦截。直接启动 PRoot 的前置探针因缺少原生授权上下文被拒绝，失败记录保留。
 - 通过 App 自带终端，在原生授权环境下调用候选包内的同一执行器。三份自有副本分别含默认值 `false`、缺少目标资源、夜间配置覆盖。分析均以退出码 `1` 和 `APPFORGE_HARNESS_RECIPE_MISMATCH analyze` 停止，工作区无计划或改造 APK。另以测试计划调用构建，默认值 `false` 的副本返回 `APPFORGE_HARNESS_RECIPE_MISMATCH build`，无改造 APK。各副本输入摘要不变。证据位于本地 `build/appforge/sprint1-e04/`。
 - 负向副本只作为隔离工作区输入。用同一候选从应用列表重跑正常夹具，审批后达到 `READY_TO_INSTALL`。原版和已安装共存版摘要保持一致，App 回到受限模式，临时 UI 探针已移除。Android 阶段错误映射已有单元验证，负向任务界面仍待同入口验收。
+
+## E05 安装器回调中断后的核对
+
+- 冷启动可从受限模式打开原任务的待确认回执。用户关闭系统安装器后，选择「核对待确认安装」，再确认读取系统状态。系统 APK 摘要必须匹配该任务的签名产物，更新时间须在交接之后，且安装状态较交接前发生变化，才记录为已核对。其余情况保留为「安装结果无法确认」，无系统回调码。核对完成后清理该请求的临时 APK。发起新安装仍需显式操作。
+- OPPO `3bf35552` 同签名安装 `AppForge-Sprint1-InstallRecovery.apk`，设备与候选 SHA-256 均为 `4ed744b6767dd61bdb501bca77fe4198bb62a884830a5f1ecc1d9d9ed6eda356`。60 项定向 JVM 测试通过。
+- 对已签名任务 `eb487837-ab7f-43fd-a5a2-d7add561312b` 测试两次。首次在系统安装确认前终止候选，冷启动后原 `PENDING` 回执字节一致。主动核对得到 `UNCONFIRMED`，共存 APK 摘要和更新时间保持原值。第二次明确确认系统更新，在 ColorOS 已显示安装完成且 APK 摘要与产物一致后、系统回调前终止候选。冷启动后原 `PENDING` 回执仍未变化。主动核对得到 `INSTALLED`，显示从系统核对，未写入虚构的系统返回码。
+- 两次均从受限模式执行核对，过程中没有重开安装器，对应临时 APK 均已清理。原版一直保留，摘要一致。设备回到受限模式。证据位于本地 `build/appforge/sprint1-install-recovery/`。

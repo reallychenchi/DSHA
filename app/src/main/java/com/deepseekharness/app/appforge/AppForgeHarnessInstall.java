@@ -25,6 +25,7 @@ public final class AppForgeHarnessInstall {
   private static final Pattern NAME = Pattern.compile(PREFIX
       + "([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\\.json(?:\\.previous)?");
   private static final Object LOCK = new Object();
+  private static UUID liveAttempt;
   private final AppForgeHarnessJob job;
   private final Context context;
 
@@ -40,6 +41,7 @@ public final class AppForgeHarnessInstall {
 
   public Receipt prepare(UUID task) throws Exception {
     synchronized (LOCK) {
+      if (liveAttempt != null) throw new IOException("APPFORGE_INSTALL_PENDING");
       var store = store(task);
       for (Receipt prior : store.list(task)) {
         if (prior.outcome() == Outcome.PENDING) throw new IOException("APPFORGE_INSTALL_PENDING");
@@ -60,6 +62,7 @@ public final class AppForgeHarnessInstall {
         }
         throw failure;
       }
+      liveAttempt = receipt.attempt();
       return receipt;
     }
   }
@@ -78,27 +81,53 @@ public final class AppForgeHarnessInstall {
 
   public Receipt finish(UUID task, UUID attempt, Integer result) throws IOException {
     synchronized (LOCK) {
-      var store = store(task);
-      var pending = store.read(task, attempt);
-      if (pending == null) throw new IOException("APPFORGE_INSTALL_RECEIPT_MISSING");
-      if (pending.outcome() != Outcome.PENDING) return pending;
-      var observed = job.installedArtifact();
-      Outcome outcome = result == null ? Outcome.FAILED : outcome(pending, observed.sha(), observed.updatedAt(), result);
-      var receipt = new Receipt(task, attempt, pending.cache(), pending.expected(), pending.before(),
-          observed.sha(), outcome, pending.started(), System.currentTimeMillis(),
-          result == null ? "" : result.toString(), pending.beforeUpdated(), observed.updatedAt());
-      store.write(receipt);
-      return receipt;
+      try {
+        return complete(task, attempt, result, false);
+      } finally {
+        if (attempt.equals(liveAttempt)) liveAttempt = null;
+      }
     }
   }
 
+  /** 调用者已确认系统安装页关闭。只读取当前安装状态，避免重放请求。 */
+  public Receipt reconcile(UUID task, UUID attempt) throws IOException {
+    synchronized (LOCK) {
+      if (liveAttempt != null) throw new IOException("APPFORGE_INSTALL_PENDING");
+      return complete(task, attempt, null, true);
+    }
+  }
+
+  private Receipt complete(UUID task, UUID attempt, Integer result, boolean reconcile) throws IOException {
+    var store = store(task);
+    var pending = store.read(task, attempt);
+    if (pending == null) throw new IOException("APPFORGE_INSTALL_RECEIPT_MISSING");
+    if (pending.outcome() != Outcome.PENDING) return pending;
+    var observed = job.installedArtifact();
+    Outcome resolved = reconcile ? recoveredOutcome(pending, observed.sha(), observed.updatedAt())
+        : result == null ? Outcome.FAILED : outcome(pending, observed.sha(), observed.updatedAt(), result);
+    var receipt = new Receipt(task, attempt, pending.cache(), pending.expected(), pending.before(),
+        observed.sha(), resolved, pending.started(), System.currentTimeMillis(),
+        result == null ? "" : result.toString(), pending.beforeUpdated(), observed.updatedAt());
+    store.write(receipt);
+    return receipt;
+  }
+
+  static Outcome recoveredOutcome(Receipt pending, String observed, long updated) {
+    return pending.expected().equals(observed) && updated >= pending.started()
+        && installedChanged(pending, observed, updated)
+        ? Outcome.INSTALLED : Outcome.UNCONFIRMED;
+  }
+
   static Outcome outcome(Receipt pending, String observed, long updated, int result) {
-    boolean changed = !observed.equals(pending.before())
-        || (pending.beforeUpdated() > 0 && updated > pending.beforeUpdated());
+    boolean changed = installedChanged(pending, observed, updated);
     if (pending.expected().equals(observed) && (result == Activity.RESULT_OK || changed))
       return Outcome.INSTALLED;
     if (result == Activity.RESULT_CANCELED && !changed) return Outcome.CANCELLED;
     return result == Activity.RESULT_FIRST_USER ? Outcome.FAILED : Outcome.UNCONFIRMED;
+  }
+
+  private static boolean installedChanged(Receipt pending, String observed, long updated) {
+    return !observed.equals(pending.before()) || (pending.beforeUpdated() > 0 && updated > pending.beforeUpdated());
   }
 
   public Path staged(Receipt receipt) {
