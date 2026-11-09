@@ -216,11 +216,23 @@ public final class AppForgeSigning {
       throw new IOException("APPFORGE_HARNESS_TARGET_CONFLICT");
   }
 
+  static void verifyHarnessDraftSource(Path original, String originalSigner, Path unsigned, Path signed)
+      throws Exception {
+    verifyEnvelope(original, originalSigner, AppForgeHarnessJob.SOURCE, false);
+    verifyEnvelope(signed, fingerprint(key(false)), AppForgeHarnessJob.TARGET);
+    verifyPayload(unsigned, signed, false);
+  }
+
   private static void verifyEnvelope(Path apk, String signer, String expected) throws Exception {
+    verifyEnvelope(apk, signer, expected, true);
+  }
+
+  private static void verifyEnvelope(Path apk, String signer, String expected, boolean built)
+      throws Exception {
     hash(apk);
     var result = new ApkVerifier.Builder(apk.toFile()).setMaxCheckedPlatformVersion(Build.VERSION.SDK_INT)
         .build().verify();
-    if (!result.isVerified() || !result.isVerifiedUsingV2Scheme()
+    if (!result.isVerified() || (built && !result.isVerifiedUsingV2Scheme())
         || result.getSignerCertificates().size() != 1
         || !signer.equals(AppForgeFixturePatch.digest(result.getSignerCertificates().get(0).getEncoded())))
       throw new IOException("APPFORGE_APK_SIGNATURE_INVALID");
@@ -230,6 +242,7 @@ public final class AppForgeSigning {
       if (!expected.equals(ApkUtils.getPackageNameFromBinaryAndroidManifest(manifest.duplicate()))
           || ApkUtils.getLongVersionCodeFromBinaryAndroidManifest(manifest.duplicate()) != 1)
         throw new IOException("APPFORGE_APK_IDENTITY_MISMATCH");
+      if (!built) return;
       var sections = ApkUtils.findZipSections(source);
       for (var entry : ZipUtils.parseZipCentralDirectory(source, sections)) {
         var local = LocalFileRecord.getRecord(source, entry, sections.getZipCentralDirectoryOffset());

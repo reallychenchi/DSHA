@@ -96,6 +96,10 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
       body.addView(installed);
       modifications.setOnClickListener(v -> AppForgePatchDialog.open(this, modifications, installFlow));
       body.addView(modifications);
+      var drafts = new Button(this);
+      drafts.setText(UiText.choose("已签名任务草稿", "Signed task drafts"));
+      drafts.setOnClickListener(v -> AppForgeDraftActivity.open(this, null));
+      body.addView(drafts);
     }
     access = new Button(this);
     body.addView(access);

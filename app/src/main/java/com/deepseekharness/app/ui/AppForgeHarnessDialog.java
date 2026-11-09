@@ -121,6 +121,8 @@ final class AppForgeHarnessDialog {
                 "An installed variant can only be updated with the same signer and version.\n")
             + artifact.taskId() + "\nSHA-256 " + artifact.sha())
         .setNegativeButton(android.R.string.cancel, null)
+        .setNeutralButton(UiText.choose("生成 Skill 草稿", "Compose Skill draft"),
+            (dialog, which) -> AppForgeDraftActivity.open(activity, artifact.taskId()))
         .setPositiveButton(UiText.choose("安装去广告共存版", "Install side-by-side variant"), (dialog, which) -> {
           if (!activity.getPackageManager().canRequestPackageInstalls()) {
             message(activity, UiText.choose("需要系统安装来源授权", "Installer source permission required"),

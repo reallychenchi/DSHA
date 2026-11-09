@@ -1,0 +1,181 @@
+package com.deepseekharness.app.appforge;
+
+import android.content.Context;
+import androidx.annotation.RequiresApi;
+import com.deepseekharness.app.backup.BackupJson;
+import com.deepseekharness.app.util.AppForgeFixturePatch;
+import com.deepseekharness.app.util.SensitiveData;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+/** 只从完成签名验证的受管任务生成发布草稿。 */
+@RequiresApi(30)
+public final class AppForgeSkillComposer {
+  private static final int RECORD_LIMIT = 16 * 1024;
+  private static final int APK_LIMIT = 8 * 1024 * 1024;
+  private static final String SKILL = "SKILL.md";
+  private static final String RECIPE = "recipes/owned-fixture-ad-off.json";
+  private static final String OUTPUT = "harness-output";
+  private static final Pattern PRIVATE_PATH =
+      Pattern.compile("(?i)(?:/data/|/root/|/home/|/Users/|/storage/|/sdcard/|[A-Z]:\\\\)");
+  private final Path tasks;
+
+  public enum Format { SKILL, RECIPE, COMBINED }
+
+  public record Draft(String skill, String recipe) {
+    public Map<String, String> files(Format format) {
+      var files = new LinkedHashMap<String, String>();
+      if (format != Format.RECIPE) files.put(SKILL, skill);
+      if (format != Format.SKILL) files.put(RECIPE, recipe);
+      return java.util.Collections.unmodifiableMap(files);
+    }
+
+    public byte[] zip(Format format) throws IOException {
+      var files = files(format);
+      scan(files);
+      var bytes = new ByteArrayOutputStream();
+      try (var zip = new ZipOutputStream(bytes)) {
+        for (var file : files.entrySet()) {
+          var entry = new ZipEntry(file.getKey());
+          entry.setTime(0);
+          zip.putNextEntry(entry);
+          zip.write(file.getValue().getBytes(StandardCharsets.UTF_8));
+          zip.closeEntry();
+        }
+      }
+      return bytes.toByteArray();
+    }
+  }
+
+  public AppForgeSkillComposer(Context context) {
+    tasks = AppForgeApkStore.taskDirectory(context);
+  }
+
+  public List<UUID> completedTasks() throws IOException {
+    if (!Files.isDirectory(tasks, LinkOption.NOFOLLOW_LINKS)) return List.of();
+    var result = new ArrayList<UUID>();
+    try (var entries = Files.list(tasks)) {
+      for (Path path : entries.sorted(java.util.Comparator.reverseOrder()).toArray(Path[]::new)) {
+        if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
+            || !Files.isRegularFile(path.resolve(OUTPUT).resolve("signed.sha256"), LinkOption.NOFOLLOW_LINKS)
+            || !Files.isRegularFile(path.resolve(OUTPUT).resolve(AppForgeHarnessJob.APPROVED_PLAN), LinkOption.NOFOLLOW_LINKS))
+          continue;
+        String name = path.getFileName().toString();
+        if (name.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")) result.add(UUID.fromString(name));
+        if (result.size() == 128) break;
+      }
+    }
+    return List.copyOf(result);
+  }
+
+  public Draft compose(UUID id) throws Exception {
+    Path task = tasks.resolve(id.toString());
+    Path result = task.resolve(OUTPUT);
+    if (!Files.isDirectory(task, LinkOption.NOFOLLOW_LINKS)
+        || !Files.isDirectory(result, LinkOption.NOFOLLOW_LINKS))
+      throw new IOException("APPFORGE_DRAFT_TASK_INCOMPLETE");
+    var metadata = BackupJson.read(read(task.resolve("task.json"), RECORD_LIMIT), RECORD_LIMIT);
+    byte[] planBytes = read(result.resolve(AppForgeHarnessJob.APPROVED_PLAN), RECORD_LIMIT);
+    var plan = BackupJson.read(planBytes, RECORD_LIMIT);
+    String inputSha = BackupJson.string(metadata, "sha256");
+    String signer = signer(metadata.get("signerSha256"));
+    String decision = new String(read(task.resolve("harness-decision"), 128), StandardCharsets.UTF_8);
+    Path original = task.resolve("input/base.apk"), signed = result.resolve("signed.apk");
+    Path unsigned = result.resolve("unsigned.apk");
+    String outputSha = new String(read(result.resolve("signed.sha256"), 64), StandardCharsets.UTF_8);
+    if (!id.toString().equals(metadata.get("taskId"))
+        || !AppForgeHarnessJob.SOURCE.equals(metadata.get("packageName"))
+        || !Long.valueOf(1).equals(metadata.get("versionCode"))
+        || !"EXTRACTED".equals(metadata.get("state"))
+        || !AppForgeHarnessJob.SOURCE.equals(plan.get("sourcePackage"))
+        || !AppForgeHarnessJob.TARGET.equals(plan.get("targetPackage"))
+        || !"appforge-fixture-ad-v1".equals(plan.get("recipe"))
+        || !"fixture_ad_enabled".equals(plan.get("resource"))
+        || !Boolean.TRUE.equals(plan.get("before")) || !Boolean.FALSE.equals(plan.get("after"))
+        || !inputSha.equals(plan.get("inputSha"))
+        || !decision.equals("APPROVED\n" + AppForgeFixturePatch.digest(planBytes))
+        || !inputSha.equals(AppForgeFixturePatch.digest(read(original, APK_LIMIT)))
+        || !outputSha.equals(AppForgeFixturePatch.digest(read(signed, APK_LIMIT))))
+      throw new IOException("APPFORGE_DRAFT_EVIDENCE_MISMATCH");
+    AppForgeSigning.verifyHarnessDraftSource(original, signer, unsigned, signed);
+    return render(signer, inputSha);
+  }
+
+  static Draft render(String signer, String inputSha) throws IOException {
+    if (!signer.matches("[a-f0-9]{64}") || !inputSha.matches("[a-f0-9]{64}"))
+      throw new IOException("APPFORGE_DRAFT_EVIDENCE_MISMATCH");
+    String skill = """
+        ---
+        name: appforge-owned-ad-recipe
+        description: Review and apply an authorized AppForge fixture recipe through the managed APK tools.
+        ---
+
+        Executor: appforge-fixture-ad-v1
+
+        Use the AppForge app detail to match an enabled Recipe to the installed app.
+        Run appforge_analyze_apk on the staged copy and check its identity and resource preconditions.
+        Show the plan and wait for explicit approval before appforge_build_apk.
+        Use the host signer and Android installer. Keep the original app installed.
+        Confirm launch and compare the article and banner on the device before claiming an effect.
+        """;
+    var target = fields(Map.of("packageName", AppForgeHarnessJob.SOURCE, "versionCodes", List.of(1),
+        "originalSignerSha256", signer, "apkSha256", inputSha, "apkStructure", "single-apk"));
+    var recipe = new LinkedHashMap<String, Object>();
+    recipe.put("schemaVersion", 1);
+    recipe.put("id", "owned-fixture-ad-off");
+    recipe.put("title", "Disable the owned fixture banner");
+    recipe.put("target", target);
+    recipe.put("requiredTools", List.of("jadx", "apktool", "aapt2", "apksig"));
+    recipe.put("toolVersions", fields(Map.of("jadx", "1.5.6", "apktool", "3.0.3", "aapt2", "ReVanced v1.1.0")));
+    recipe.put("preconditions", List.of(fields(Map.of("type", "bool-resource-equals",
+        "resource", "fixture_ad_enabled", "value", true))));
+    recipe.put("operations", List.of(fields(Map.of("type", AppForgeRecipe.AD_FLAG,
+        "resource", "fixture_ad_enabled", "from", true, "to", false))));
+    recipe.put("postconditions", List.of(Map.of("type", "apk-signature-valid"),
+        fields(Map.of("type", "launch-smoke-test", "manualAllowed", true))));
+    recipe.put("validation", fields(Map.of("buildSigned", true, "testedDevices", 0, "adGoneVerified", false)));
+    String json = new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(recipe) + "\n";
+    AppForgeRecipe.parse(json.getBytes(StandardCharsets.UTF_8));
+    var draft = new Draft(skill, json);
+    scan(draft.files(Format.COMBINED));
+    return draft;
+  }
+
+  private static Map<String, ?> fields(Map<String, ?> values) {
+    return new java.util.TreeMap<>(values);
+  }
+
+  static void scan(Map<String, String> files) throws IOException {
+    for (var entry : files.entrySet()) {
+      if ((!SKILL.equals(entry.getKey()) && !RECIPE.equals(entry.getKey()))
+          || !entry.getValue().equals(SensitiveData.redact(entry.getValue()))
+          || PRIVATE_PATH.matcher(entry.getValue()).find())
+        throw new IOException("APPFORGE_DRAFT_SENSITIVE");
+    }
+  }
+
+  private static String signer(Object value) throws IOException {
+    if (!(value instanceof List<?> list) || list.size() != 1 || !(list.get(0) instanceof String signer)
+        || !signer.matches("[a-f0-9]{64}"))
+      throw new IOException("APPFORGE_DRAFT_EVIDENCE_MISMATCH");
+    return signer;
+  }
+
+  private static byte[] read(Path path, int max) throws IOException {
+    if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || Files.size(path) > max)
+      throw new IOException("APPFORGE_DRAFT_TASK_INCOMPLETE");
+    return Files.readAllBytes(path);
+  }
+}

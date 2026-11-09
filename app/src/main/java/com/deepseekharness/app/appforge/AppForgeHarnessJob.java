@@ -29,6 +29,7 @@ public final class AppForgeHarnessJob {
   private static final String MARKER = "APPFORGE_HARNESS ";
   private static final String JOBS = ".appforge-jobs";
   private static final String DECISION = "harness-decision";
+  static final String APPROVED_PLAN = "approved-plan.json";
   private static final int MAX_APK_BYTES = 8 * 1024 * 1024;
   private static boolean running;
   private final Context context;
@@ -107,7 +108,7 @@ public final class AppForgeHarnessJob {
   public Artifact approveAndBuild(Plan plan) throws Exception {
     begin();
     try (RuntimeTasks ignored = RuntimeTasks.begin("按已批准计划重建 APK")) {
-      verifyPlan(plan);
+      byte[] approvedPlan = verifyPlan(plan);
       requireHarness();
       requireOriginal(plan.inputSha());
       if (plan.choice() != null) new AppForgeRecipeDiscovery(context).verifySkill(plan.choice());
@@ -128,6 +129,7 @@ public final class AppForgeHarnessJob {
       if (!hash(task(plan.taskId()).resolve("input/base.apk")).equals(plan.inputSha()))
         throw new IOException("APPFORGE_HARNESS_INPUT_CHANGED");
       requireOriginal(plan.inputSha());
+      Files.write(dir.resolve(APPROVED_PLAN), approvedPlan, StandardOpenOption.CREATE_NEW);
       Files.write(dir.resolve("signed.sha256"), sha.getBytes(StandardCharsets.UTF_8),
           StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
       return new Artifact(plan.taskId(), plan.inputSha(), sha);
@@ -176,7 +178,7 @@ public final class AppForgeHarnessJob {
       throw new IOException("APPFORGE_HARNESS_ORIGINAL_CHANGED");
   }
 
-  private void verifyPlan(Plan plan) throws Exception {
+  private byte[] verifyPlan(Plan plan) throws Exception {
     Path file = work(plan.runId()).resolve("plan.json");
     byte[] bytes = Files.readAllBytes(file);
     var decoded = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
@@ -188,6 +190,7 @@ public final class AppForgeHarnessJob {
         || !"fixture_ad_enabled".equals(decoded.optString("resource"))
         || !Boolean.TRUE.equals(decoded.opt("before")) || !Boolean.FALSE.equals(decoded.opt("after")))
       throw new IOException("APPFORGE_HARNESS_APPROVAL_MISMATCH");
+    return bytes;
   }
 
   private JSONObject invoke(String phase, UUID id, String inputSha, String digest,
