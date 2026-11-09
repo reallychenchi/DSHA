@@ -79,6 +79,13 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 - 重开历史任务 `613d00b6-d024-4a32-8adb-5061221ad603`，目标为已装旧共存包 `cn.appforge.sprint1.adpatched`。已装版本码与任务要求均为 1，签名检查返回 `APPFORGE_HARNESS_TARGET_CONFLICT`。界面显示无法覆盖以及卸载可能丢失数据、登录状态和下载内容，停在 AppForge，安装回执前后相同。
 - 重开新共存目标的签名任务 `3683a664-8fd8-4b98-832b-10753bfe8a99`，只读预检通过后显示「需要系统安装来源授权」。未授予权限，新目标仍未安装。两份原版夹具和已装旧共存版的摘要均与对应基线一致，AppForge 回到受限模式。证据在本地 `build/appforge/install-conflict-preflight/`。
 
+## 构建中断与离线重试
+
+- 用已安装的 `AppForge-Standard-InstallConflict-QA.apk` 在 OPPO `3bf35552` 复验 E05。手机没有默认网络。经系统选择器导入自有广告夹具，批准任务 `fac822b3-1dcc-49d3-ac7e-ae36cd8860fe` 后，观察到 AppForge UID 下的 Harness `build` 进程。只停止独立候选，确认该进程退出。
+- 冷启动回到受限模式。任务历史和脱敏 JSON 均显示 `ANALYZING → REVIEW → BUILDING → INTERRUPTED`，无签名成功或安装回执。JSON 输入 SHA-256 与选入文件一致，导出文件 SHA-256 与应用读回值一致，为 `51e9522c0fbdebb87bc6c2f14d142303eb24ecb48e788107048c6e5821ce19af`。证据在本地 `build/appforge/final-candidate-recovery/`。
+- 再次显式开启完全访问，离线从系统选择器导入同一个自有 APK，重新审批。新任务 `67876a5f-4c44-49b2-8212-872b5c94156c` 达到 `READY_TO_INSTALL`，签名产物 SHA-256 为 `0e6cb1bd93fd7422c71cf2a1395dc5c351e60869aeddd7a0df635580fb6d6d12`。
+- 重开旧任务，其记录与重试前一致。选入的文件、原广告夹具、旧共存版和原文字夹具摘要均一致。新目标仍未安装，AppForge 已回到受限模式。ADB 用于启动、操作界面、终止独立候选及取证。
+
 ## 后续验收
 
 - 在 OPPO 的 AppForge 页面点「已安装应用 → 应用权限设置 → 权限管理 → 读取应用列表 → 允许」。返回 AppForge，确认应用列表出现自有广告夹具。ColorOS 若直接弹出「AppForge 需要读取应用列表」，可从弹窗授权。
