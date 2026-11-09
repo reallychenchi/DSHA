@@ -127,9 +127,11 @@ public final class SkillsActivity extends AppCompatActivity {
     if (com.deepseekharness.app.core.AppForgeAccess.enabled())
       button(body, t("验证本地 Skill 加载", "Verify local Skill loading"), this::verifyLocalSkill);
     if (android.os.Build.VERSION.SDK_INT >= 30
-        && com.deepseekharness.app.core.AppForgeAccess.enabled())
+        && com.deepseekharness.app.core.AppForgeAccess.enabled()) {
       button(body, t("导入 Skill ZIP", "Import Skill ZIP"),
           () -> zipPicker.launch(new String[] {"application/zip", "application/x-zip-compressed"}));
+      button(body, t("管理 Skill ZIP", "Manage Skill ZIP"), () -> AppForgeSkillZipDialog.manage(this));
+    }
     cancelButton = button(body, t("取消读取", "Cancel reading"), model::cancel);
     status = text(body, "", 14, R.color.text);
     status.setTextIsSelectable(true);

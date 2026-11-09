@@ -2,8 +2,10 @@ package com.deepseekharness.app.skills;
 
 import androidx.annotation.RequiresApi;
 import com.deepseekharness.app.backup.BackupArchive;
+import com.deepseekharness.app.backup.BackupFileSystem;
+import com.deepseekharness.app.backup.BackupJson;
+import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -11,12 +13,16 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import org.json.JSONException;
-import org.json.JSONObject;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
 
 /** 保留用户确认过的本地版本。收件箱位于 Harness 搜索路径之外。 */
 @RequiresApi(30)
 public final class SkillZipInbox {
+  private static final int MAX_VERSIONS = 128;
+  private static final int RECEIPT_LIMIT = 4096;
   private final Path root;
 
   public SkillZipInbox(Path noBackup) {
@@ -32,11 +38,7 @@ public final class SkillZipInbox {
       if (archive.length > SkillZip.MAX_ARCHIVE_BYTES) throw new IOException("SKILL_ZIP_SIZE");
       bytes = archive.clone();
       preview = SkillZip.inspect(bytes);
-      try {
-        sha = BackupArchive.hex(MessageDigest.getInstance("SHA-256").digest(bytes));
-      } catch (NoSuchAlgorithmException impossible) {
-        throw new IllegalStateException(impossible);
-      }
+      sha = digest(bytes);
     }
   }
 
@@ -44,26 +46,72 @@ public final class SkillZipInbox {
     return new Prepared(archive);
   }
 
+  private static String digest(byte[] bytes) {
+    try {
+      return BackupArchive.hex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    } catch (NoSuchAlgorithmException impossible) {
+      throw new IllegalStateException(impossible);
+    }
+  }
+
+  public record Version(String name, String sha, String source) {}
+
+  public List<Version> list(BackupFileSystem fs) throws IOException {
+    var directory = root.toFile();
+    if (fs.stat(directory).type.equals("MISSING")) return List.of();
+    if (!fs.stat(directory).type.equals("DIRECTORY")) throw new IOException("SKILL_ZIP_RECEIPT");
+    List<Version> versions = new ArrayList<>();
+    for (String name : fs.list(directory)) {
+      if (!name.matches("[a-f0-9]{64}")) continue;
+      versions.add(version(fs, name));
+      if (versions.size() > MAX_VERSIONS) throw new IOException("SKILL_ZIP_ENTRY_LIMIT");
+    }
+    versions.sort(Comparator.comparing(Version::name).thenComparing(Version::sha));
+    return List.copyOf(versions);
+  }
+
+  Version version(BackupFileSystem fs, String sha) throws IOException {
+    if (!sha.matches("[a-f0-9]{64}")) throw new IOException("SKILL_ZIP_RECEIPT");
+    File receipt = fs.child(root.toFile(), sha + "/receipt.json");
+    var data = BackupJson.read(fs.small(receipt, RECEIPT_LIMIT), RECEIPT_LIMIT);
+    String name = BackupJson.string(data, "name");
+    if (!name.matches("[a-z0-9]+(?:-[a-z0-9]+)*") || name.length() > 64
+        || !sha.equals(data.get("archiveSha256")) || !Boolean.TRUE.equals(data.get("versionLocked")))
+      throw new IOException("SKILL_ZIP_RECEIPT");
+    return new Version(name, sha, BackupJson.string(data, "source"));
+  }
+
+  File versionDirectory(BackupFileSystem fs, Version version) throws IOException {
+    if (!version.equals(version(fs, version.sha()))) throw new IOException("SKILL_ZIP_RECEIPT");
+    return fs.child(root.toFile(), version.sha());
+  }
+
+  byte[] archive(BackupFileSystem fs, Version version) throws IOException {
+    File source = fs.child(versionDirectory(fs, version), "skill.zip");
+    byte[] bytes = fs.small(source, SkillZip.MAX_ARCHIVE_BYTES);
+    if (!version.sha().equals(digest(bytes))) throw new IOException("SKILL_ZIP_INTEGRITY");
+    return bytes;
+  }
+
   public void retain(Prepared approved) throws IOException {
     synchronized (SkillZipInbox.class) {
       Files.createDirectories(root);
       Path target = root.resolve(approved.sha);
       if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) throw new IOException("SKILL_ZIP_EXISTS");
+      try (var entries = Files.list(root)) {
+        if (entries.filter(path -> path.getFileName().toString().matches("[a-f0-9]{64}"))
+            .limit(MAX_VERSIONS).count() == MAX_VERSIONS)
+          throw new IOException("SKILL_ZIP_ENTRY_LIMIT");
+      }
       Path staged = Files.createTempDirectory(root, ".import-");
       try {
         Files.write(staged.resolve("skill.zip"), approved.bytes, StandardOpenOption.CREATE_NEW);
-        var receipt = new JSONObject()
-            .put("name", approved.preview.document().name)
-            .put("source", "local-zip")
-            .put("state", "DISABLED")
-            .put("archiveSha256", approved.sha)
-            .put("importedAtMs", System.currentTimeMillis())
-            .put("versionLocked", true);
-        Files.write(staged.resolve("receipt.json"), receipt.toString().getBytes(StandardCharsets.UTF_8),
+        var receipt = Map.of("name", approved.preview.document().name, "source", "local-zip",
+            "state", "DISABLED", "archiveSha256", approved.sha,
+            "importedAtMs", System.currentTimeMillis(), "versionLocked", true);
+        Files.write(staged.resolve("receipt.json"), BackupJson.write(receipt, RECEIPT_LIMIT),
             StandardOpenOption.CREATE_NEW);
         Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE);
-      } catch (JSONException invalid) {
-        throw new IOException("SKILL_ZIP_RECEIPT", invalid);
       } finally {
         if (Files.exists(staged, LinkOption.NOFOLLOW_LINKS)) {
           Files.deleteIfExists(staged.resolve("receipt.json"));

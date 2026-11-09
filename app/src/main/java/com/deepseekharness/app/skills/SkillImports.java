@@ -49,7 +49,7 @@ public final class SkillImports {
     this.files = files.getAbsoluteFile();
   }
 
-  private File home() throws IOException {
+  File home() throws IOException {
     File selected = new UserDataLayout(fs, files).current();
     String relative =
         selected.getPath().substring(files.getPath().length() + 1).replace(File.separatorChar, '/');
@@ -221,7 +221,7 @@ public final class SkillImports {
     return true;
   }
 
-  private void rejectName(String name, BackupControl control) throws IOException {
+  void rejectName(String name, BackupControl control) throws IOException {
     Catalogue current = list(control);
     for (Entry entry : current.entries)
       if (entry.document.name.equals(name)) throw new IOException("SKILL_EXISTS");

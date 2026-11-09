@@ -29,6 +29,7 @@ public final class SkillZip {
   private static final int CENTRAL_HEADER_BYTES = 46;
   private static final int EXTERNAL_ATTRIBUTES_OFFSET = 38;
   private static final String DOCUMENT = "SKILL.md";
+  static final String PROJECTION_MARKER = ".appforge-archive-sha256";
 
   private SkillZip() {}
 
@@ -36,16 +37,27 @@ public final class SkillZip {
       boolean declaresTools) {}
 
   public static Preview inspect(byte[] bytes) throws IOException {
+    return parse(bytes, null);
+  }
+
+  static Map<String, byte[]> unpack(byte[] bytes) throws IOException {
+    Map<String, byte[]> files = new java.util.LinkedHashMap<>();
+    parse(bytes, files);
+    return files;
+  }
+
+  private static Preview parse(byte[] bytes, Map<String, byte[]> output) throws IOException {
     if (bytes.length == 0 || bytes.length > MAX_ARCHIVE_BYTES)
       throw new IOException("SKILL_ZIP_SIZE");
     try {
-      return read(bytes);
+      return read(bytes, output);
     } catch (ZipFormatException invalid) {
       throw new IOException("SKILL_ZIP_FORMAT");
     }
   }
 
-  private static Preview read(byte[] bytes) throws IOException, ZipFormatException {
+  private static Preview read(byte[] bytes, Map<String, byte[]> output)
+      throws IOException, ZipFormatException {
     var source = DataSources.asDataSource(ByteBuffer.wrap(bytes));
     var zip = ApkUtils.findZipSections(source);
     ByteBuffer eocd = zip.getZipEndOfCentralDirectory().order(ByteOrder.LITTLE_ENDIAN);
@@ -77,16 +89,19 @@ public final class SkillZip {
           || (entry.getCompressionMethod() != 0 && entry.getCompressionMethod() != 8))
         throw new IOException("SKILL_ZIP_FORMAT");
       checkPath(path);
+      if (path.equals(PROJECTION_MARKER) || path.startsWith(PROJECTION_MARKER + "/"))
+        throw new IOException("SKILL_ZIP_PATH");
       if (paths.putIfAbsent(path, directory) != null) throw new IOException("SKILL_ZIP_PATH");
       long length = entry.getUncompressedSize();
       expanded += length;
       if (length > MAX_FILE_BYTES || expanded > MAX_EXPANDED_BYTES
           || (directory && length != 0) || (DOCUMENT.equals(path) && length > SkillDocument.MAX_BYTES))
         throw new IOException("SKILL_ZIP_SIZE");
-      var content = new CheckedContent((int) length, DOCUMENT.equals(path));
+      var content = new CheckedContent((int) length, output != null || DOCUMENT.equals(path));
       LocalFileRecord.outputUncompressedData(source, entry, start, DataSinks.asDataSink(content));
       if (content.count != length || content.crc.getValue() != entry.getCrc32())
         throw new IOException("SKILL_ZIP_INTEGRITY");
+      if (output != null) output.put(name, content.document.toByteArray());
       if (directory) continue;
       files.add(path);
       if (DOCUMENT.equals(path)) document = SkillDocument.parse(content.document.toByteArray());
@@ -113,7 +128,10 @@ public final class SkillZip {
         || path.codePoints().anyMatch(c -> Character.isISOControl(c)
             || Character.getType(c) == Character.FORMAT))
       throw new IOException("SKILL_ZIP_PATH");
-    for (String part : path.split("/", -1)) {
+    String[] parts = path.split("/", -1);
+    if (parts.length > com.deepseekharness.app.backup.BackupLimits.DEPTH)
+      throw new IOException("SKILL_ZIP_PATH");
+    for (String part : parts) {
       if (part.isBlank() || part.equals(".") || part.equals("..")
           || part.getBytes(StandardCharsets.UTF_8).length > 255)
         throw new IOException("SKILL_ZIP_PATH");

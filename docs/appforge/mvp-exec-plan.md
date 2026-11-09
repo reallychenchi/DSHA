@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Sprint 0 | OPPO 上已完成工具链和权限验证。按用户确认的口径，ADB 用于准备、UI 自动化和取证，App 及工具链不依赖 ADB。见 [Sprint 0 证据](sprint-0-evidence.md#sprint-0-退出验证)。 | 在最终候选包回归权限。 |
 | Sprint 1 | 同一候选已从应用列表选包走到系统安装和双包冷启动。单 APK 提取、Split 拦截、签名冲突、安装取消及此前的干净目标首次安装均有记录。见 [Sprint 1 记录](sprint-1.md)。 | 在同一候选补齐 E01 干净目标首次安装、E04 资源不匹配、E05 中断恢复，以及结果页持久化安装回执。 |
-| Sprint 2 | Harness 已能读取随包、本地的文件系统 Skill。已接入本地 ZIP 的安全预检、人工确认和私有停用收件箱。 | 将确认过的归档版本接入启用/停用与 Harness 加载。再接 ClawHub、GitHub、管理与 Recipe 匹配。真机覆盖 E06、E08。 |
+| Sprint 2 | Harness 已能读取随包、本地的文件系统 Skill。已接入本地 ZIP 的安全预检、人工确认、按摘要保存与显式启用/停用。 | 接 ClawHub、GitHub、更新审查、卸载、Recipe 匹配和实际 Skill 调用验收。真机覆盖 E06。E08 已有目录穿越和软链接负向回执。 |
 | Sprint 3 | 待实施。 | 生成与导出、脱敏和预览、dry-run、用户确认、发布回执与跨设备复用。真机覆盖 E07。 |
 | 公开内测 DoD | 现有记录按候选分散。 | 逐项核对主页面、三种权限模式、任务与安装状态、日志脱敏导出和兼容性矩阵。 |
 
@@ -39,4 +39,12 @@
 - 原生预检拒绝越界路径、重复路径、文件与目录冲突、软链接和其他特殊文件。逐项核对实际解压字节数和 CRC，预览列出文件、脚本或可执行项及工具声明提示。用户确认后以 ZIP 摘要锁定版本，原归档和收件回执原子写入 `no_backup/appforge/skills/inbox/`。保留的版本为停用，收件箱不在 Harness 的搜索目录中。
 - 2026-11-09，OPPO PEUM00（`3bf35552`）安装 `AppForge-Sprint2-SkillZip.apk`，设备 SHA-256 为 `46c00300078e1860f001f5f24fdf6a3c8cae39f990e939e3a276e5c74ae311fa`，与构建产物一致。32 项定向 JVM 测试通过，其中新增 5 项 ZIP 预检测试。
 - 从「设置 → 数据与备份 → 技能 → 导入 Skill ZIP」选择自有夹具。正常包预览显示脚本和工具声明，取消后收件箱未创建。目录穿越与软链接包分别返回 `SKILL_ZIP_PATH` 和 `SKILL_ZIP_ENTRY_TYPE`，没有写入目标文件。批准正常包后，保存字节与输入完全一致，`DISABLED` 回执冷启动后保持一致。稳定和旧版用户技能目录均无该夹具条目。测试结束回到受限模式，Sprint 1 原版 APK 摘要不变。证据在本地 `build/appforge/sprint2-skill-zip-device/`。
-- 以上覆盖 E08 的目录穿越和软链接负向用例，以及停用收件。下一步实现收件箱版本管理和显式启用，在官方 Harness Provider 复核加载和停用结果。
+- 以上覆盖 E08 的目录穿越和软链接负向用例，以及停用收件。
+
+## Sprint 2 版本启用与停用
+
+- 「管理 Skill ZIP」显示已保存版本、来源、启用状态和完整摘要。启用重新校验归档并按同一用户目录解析写入 Harness 搜索路径，停用将完整目录移回私有收件箱。启用前拒绝同名用户技能，停用前核对目录文件和内容，发现用户修改时保留现有目录并报告错误。界面依据实际目录和版本标记显示状态，收件回执记录最初保存时的停用状态。
+- 「验证 Harness 加载」通过候选内置的官方 Harness 文件系统 Provider 查询指定名称，校验它来自全局用户技能目录及所选归档版本。此检查读取技能正文，不执行归档中的脚本。
+- OPPO 首个候选未能打开管理页。规范化 Android 私有目录根路径后，使用同一收件箱复测，原有 ZIP 和回执可读取。候选 `AppForge-Sprint2-SkillActivation-v2.apk` 的设备 SHA-256 为 `354addfcd6bd54935d869c5f560a6dd2949b1b17482d79b984e47dc28b6899ed`。35 项定向 JVM 测试通过，包含投影往返、同名保护和保留用户修改。
+- OPPO `3bf35552` 复用上一候选保存的自有 ZIP。启用前 Provider 返回 `APPFORGE_SKILL_ZIP_ABSENT`。启用后及 App 冷启动后，均返回 `APPFORGE_SKILL_ZIP_LOADED`，用户技能目录内正文、资料和脚本字节与归档一致。停用后 Provider 再次返回 `APPFORGE_SKILL_ZIP_ABSENT`，归档仍保留。测试结束回到受限模式，Sprint 1 原版 APK 摘要不变。回执位于本地 `build/appforge/sprint2-skill-activation-device/`。
+- 下一步接入 ClawHub 公开搜索、详情及指定版本下载，下载结果仍走 ZIP 预检和显式启用。在线获取、卸载、更新审查与实际 Skill 执行仍需分别验收。

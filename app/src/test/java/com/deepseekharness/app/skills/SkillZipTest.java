@@ -72,7 +72,7 @@ public class SkillZipTest {
     return buffer;
   }
 
-  private static byte[] archive(String... entries) throws IOException {
+  static byte[] archive(String... entries) throws IOException {
     var bytes = new ByteArrayOutputStream();
     try (var zip = new ZipOutputStream(bytes)) {
       for (int i = 0; i < entries.length; i += 2) {
