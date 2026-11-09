@@ -61,9 +61,14 @@ public final class SkillZipInbox {
     }
   }
 
-  public record Origin(String source, String owner, String slug, String release) {
+  public record Origin(String source, String owner, String slug, String release, String directory) {
+    public Origin(String source, String owner, String slug, String release) {
+      this(source, owner, slug, release, "");
+    }
+
     public String label() {
-      return owner.isEmpty() ? source : source + " · " + owner + "/" + slug + "@" + release;
+      return owner.isEmpty() ? source : source + " · " + owner + "/" + slug + "@" + release
+          + (directory.isEmpty() ? "" : "\n" + directory);
     }
   }
 
@@ -94,7 +99,8 @@ public final class SkillZipInbox {
     String source = BackupJson.string(data, "source");
     var origin = source.equals(LOCAL.source) ? LOCAL : new Origin(source,
         BackupJson.string(data, "owner"), BackupJson.string(data, "slug"),
-        BackupJson.string(data, "release"));
+        BackupJson.string(data, "release"),
+        data.containsKey("directory") ? BackupJson.string(data, "directory") : "");
     return new Version(name, sha, origin);
   }
 
@@ -127,7 +133,7 @@ public final class SkillZipInbox {
         var receipt = Map.of("name", approved.preview.document().name, "source", origin.source,
             "state", "DISABLED", "archiveSha256", approved.sha,
             "importedAtMs", System.currentTimeMillis(), "versionLocked", true,
-            "owner", origin.owner, "slug", origin.slug, "release", origin.release);
+            "owner", origin.owner, "slug", origin.slug, "release", origin.release, "directory", origin.directory);
         Files.write(staged.resolve("receipt.json"), BackupJson.write(receipt, RECEIPT_LIMIT),
             StandardOpenOption.CREATE_NEW);
         Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE);

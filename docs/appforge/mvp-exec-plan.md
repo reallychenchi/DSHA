@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Sprint 0 | OPPO 上已完成工具链和权限验证。按用户确认的口径，ADB 用于准备、UI 自动化和取证，App 及工具链不依赖 ADB。见 [Sprint 0 证据](sprint-0-evidence.md#sprint-0-退出验证)。 | 在最终候选包回归权限。 |
 | Sprint 1 | 同一候选已从应用列表选包走到系统安装和双包冷启动。单 APK 提取、Split 拦截、签名冲突、安装取消及此前的干净目标首次安装均有记录。见 [Sprint 1 记录](sprint-1.md)。 | 在同一候选补齐 E01 干净目标首次安装、E04 资源不匹配、E05 中断恢复，以及结果页持久化安装回执。 |
-| Sprint 2 | 已接入本地 ZIP 的安全预检、人工确认、按摘要保存与显式启用/停用。Harness Provider 已复核加载。ClawHub 公开查询及指定版本下载已接入同一 ZIP 审核。 | 验证可达网络下的 ClawHub 实际获取。接入 GitHub、更新审查、卸载、Recipe 匹配和实际 Skill 调用。真机覆盖 E06。E08 已有目录穿越和软链接负向回执。 |
+| Sprint 2 | 本地 ZIP 预检、确认、按摘要保存与显式启用/停用已接入，Harness Provider 已复核加载。ClawHub 公开查询、指定版本下载及 GitHub 固定提交导入均进入同一 ZIP 审核。 | 验证可达网络下的 ClawHub 实际获取和 GitHub 自有公开 Skill 导入。补齐更新审查、卸载、Recipe 匹配和实际 Skill 调用。真机覆盖 E06。E08 已有目录穿越和软链接负向回执。 |
 | Sprint 3 | 待实施。 | 生成与导出、脱敏和预览、dry-run、用户确认、发布回执与跨设备复用。真机覆盖 E07。 |
 | 公开内测 DoD | 现有记录按候选分散。 | 逐项核对主页面、三种权限模式、任务与安装状态、日志脱敏导出和兼容性矩阵。 |
 
@@ -56,3 +56,10 @@
 - 2026-11-09，38 项定向 JVM 测试通过。用自有 ZIP 和受控响应验证发布者限定、分页、指定版本、每文件摘要、回执追溯、文件变更/缺失/额外文件拦截及 GitHub 来源交接。此项是客户端测试。
 - OPPO `3bf35552` 安装 `AppForge-Sprint2-ClawHub.apk`，设备 SHA-256 与候选一致，均为 `e6c777e513c3d59ecc55d3c97a66638e1d36ebfc6426b268a3a350e735cec2a6`。宿主和设备对 ClawHub 的 HTTPS 直连均超时。在 Skills 页提交自有夹具名，App 返回 `SKILL_REGISTRY_TIMEOUT`，收件箱保持原样。退出后回到受限模式，Sprint 1 原版 APK 摘要不变。回执在本地 `build/appforge/sprint2-clawhub/`。
 - E06 的在线成功获取与 Harness 加载仍待真实服务可达后验收。继续推进 GitHub 公共仓库、固定提交与 Skill 目录导入。
+
+## Sprint 2 GitHub 固定提交导入
+
+- 「从 GitHub 导入 Skill」接受公开仓库 HTTPS 地址、分支或 `refs/tags/` 标签、完整提交 SHA 和技能目录。匿名 REST API 在宿主和 OPPO 均触发限流。导入复用 DSHA Ubuntu 已有的 Git，按需获取提交和目录树，不检出工作树。按提交 SHA 下载所选目录的文件，逐项核对 Git blob 摘要，拒绝软链接、子模块和超限内容。ZIP 审核及停用收件回执记录仓库、提交、目录及 ZIP SHA-256。[GitHub Git Trees](https://docs.github.com/en/rest/git/trees) · [GitHub Git Blobs](https://docs.github.com/en/rest/git/blobs)
+- 宿主从用户仓库的公开 `HEAD` 解析得到 `0a80669cc8d32b500b53974914ead371134278d3`，对仓库已有技能目录做只读下载。用完整提交 SHA 再取，生成 ZIP 与前一次逐字节一致，SHA-256 为 `24a457fce63c4590c1adf775dd747d09ebddaf354eb9b6683d0cf37f276c360b`。这项验证仅覆盖宿主公网获取与摘要核对。独立 Python 测试覆盖软链接、子模块、路径越界、blob 内容失配和可执行标记。
+- OPPO `3bf35552` 同签名安装 `AppForge-Sprint2-GitHub-v2.apk`，设备与候选 SHA-256 均为 `7970b62e6ccb8faf8efd5117f95ef6a58130084775cfbe516a4e1060b5ac1f1c`。40 项定向 JVM 测试和 3 项 Python 测试通过。表单使用 URL 输入类型，真机以系统粘贴传入精确测试值。Git 只读端点返回 HTTP 200。针对公开提交缺少自有夹具目录的输入，App 返回 `SKILL_GITHUB_DOCUMENT`，收件箱和原版 APK 摘要保持不变，临时 Git 工作目录已清理。设备已回到受限模式。回执位于本地 `build/appforge/sprint2-github/`。
+- GitHub 自有公开 Skill 的真机成功导入和 E06 的 ClawHub 在线获取仍待验收。继续实现 ZIP 版本的更新审查、回退与卸载。
