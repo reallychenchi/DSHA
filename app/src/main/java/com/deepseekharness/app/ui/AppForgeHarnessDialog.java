@@ -4,6 +4,7 @@ import android.content.Intent;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
+import com.deepseekharness.app.appforge.AppForgeAppInventory;
 import com.deepseekharness.app.appforge.AppForgeHarnessJob;
 import com.deepseekharness.app.core.DiagnosticLog;
 import com.deepseekharness.app.util.UiText;
@@ -17,14 +18,23 @@ import java.util.function.Consumer;
 final class AppForgeHarnessDialog {
   private AppForgeHarnessDialog() {}
 
-  static void open(AppCompatActivity activity) {
+  static void open(AppCompatActivity activity, AppForgeAppInventory inventory,
+      AppForgeAppInventory.Entry selected) {
+    if (!AppForgeHarnessJob.SOURCE.equals(selected.packageName())) {
+      message(activity, selected.label(), UiText.choose(
+          "此版本的 apk-ad-removal 仅支持自有广告夹具。",
+          "This version of apk-ad-removal supports the self-owned ad fixture only."));
+      return;
+    }
     var job = new AppForgeHarnessJob(activity);
     new DshaDialogBuilder(activity)
         .setTitle("Harness · apk-ad-removal")
-        .setMessage(UiText.choose("分析已安装的自有广告夹具。", "Analyze the installed, self-owned ad fixture."))
+        .setMessage(selected.label() + "\n" + selected.packageName() + "\n"
+            + UiText.choose("分析并生成待审核计划。", "Analyze and prepare a plan for review."))
         .setNegativeButton(android.R.string.cancel, null)
         .setPositiveButton(UiText.choose("分析广告夹具", "Analyze ad fixture"),
-            (dialog, which) -> work(activity, job::analyze, plan -> review(activity, job, plan)))
+            (dialog, which) -> work(activity, () -> job.analyze(inventory, selected),
+                plan -> review(activity, job, plan)))
         .show();
   }
 

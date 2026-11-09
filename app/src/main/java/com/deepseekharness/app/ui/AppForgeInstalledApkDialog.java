@@ -13,6 +13,7 @@ import com.deepseekharness.app.util.UiText;
 import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.function.BiConsumer;
 
 /** 从系统可见应用中选择单 APK，并由用户发起私有只读提取。 */
 @RequiresApi(30)
@@ -20,6 +21,12 @@ final class AppForgeInstalledApkDialog {
   private AppForgeInstalledApkDialog() {}
 
   static void open(AppCompatActivity activity, Button entryButton) {
+    select(activity, entryButton, (inventory, selected) ->
+        confirm(activity, entryButton, inventory, selected));
+  }
+
+  static void select(AppCompatActivity activity, Button entryButton,
+      BiConsumer<AppForgeAppInventory, AppForgeAppInventory.Entry> onSelected) {
     var inventory = new AppForgeAppInventory(activity.getApplicationContext());
     entryButton.setEnabled(false);
     CompletableFuture.supplyAsync(inventory::list).whenComplete((entries, failure) ->
@@ -40,7 +47,16 @@ final class AppForgeInstalledApkDialog {
               .toArray(String[]::new);
           new DshaDialogBuilder(activity)
               .setTitle(UiText.choose("选择已安装应用", "Select installed app"))
-              .setItems(labels, (dialog, index) -> confirm(activity, entryButton, inventory, entries.get(index)))
+              .setItems(labels, (dialog, index) -> {
+                var selected = entries.get(index);
+                if (selected.splitCount() != 0) {
+                  message(activity, selected.label(), UiText.choose(
+                      "此应用包含拆分 APK，当前单 APK 流程不处理这类应用。",
+                      "This app contains split APKs. The single APK flow does not support it."));
+                  return;
+                }
+                onSelected.accept(inventory, selected);
+              })
               .setNegativeButton(android.R.string.cancel, null)
               .show();
         }));
@@ -62,12 +78,6 @@ final class AppForgeInstalledApkDialog {
 
   private static void confirm(AppCompatActivity activity, Button entryButton,
       AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected) {
-    if (selected.splitCount() != 0) {
-      message(activity, selected.label(), UiText.choose(
-          "此应用包含拆分 APK，当前单 APK 流程不处理这类应用。",
-          "This app contains split APKs. The single APK flow does not support it."));
-      return;
-    }
     new DshaDialogBuilder(activity)
         .setTitle(UiText.choose("提取原始 APK？", "Extract original APK?"))
         .setMessage(selected.label() + "\n" + selected.packageName() + "\n"

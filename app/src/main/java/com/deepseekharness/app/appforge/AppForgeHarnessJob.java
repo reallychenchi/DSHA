@@ -58,14 +58,13 @@ public final class AppForgeHarnessJob {
     running = false;
   }
 
-  public Plan analyze() throws Exception {
+  public Plan analyze(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected) throws Exception {
     begin();
     try (RuntimeTasks ignored = RuntimeTasks.begin("分析 APK")) {
       requireHarness();
-      var inventory = new AppForgeAppInventory(context);
-      var fixture = inventory.list().stream().filter(entry -> SOURCE.equals(entry.packageName()))
-          .findFirst().orElseThrow(() -> new IOException("APPFORGE_HARNESS_FIXTURE_MISSING"));
-      var receipt = new AppForgeApkStore(context).extract(inventory, fixture);
+      if (!SOURCE.equals(selected.packageName()))
+        throw new IOException("APPFORGE_HARNESS_FIXTURE_UNSUPPORTED");
+      var receipt = new AppForgeApkStore(context).extract(inventory, selected);
       UUID run = UUID.randomUUID();
       Path work = work(run);
       Files.createDirectories(work.getParent());

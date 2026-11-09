@@ -44,7 +44,8 @@ final class AppForgeAgentDialog {
       harness.setText(UiText.choose("Harness APK 改造", "Harness APK modification"));
       harness.setOnClickListener(v -> {
         dialog.dismiss();
-        AppForgeHarnessDialog.open(activity);
+        AppForgeInstalledApkDialog.select(activity, harness, (inventory, selected) ->
+            AppForgeHarnessDialog.open(activity, inventory, selected));
       });
       body.addView(harness);
     }
