@@ -239,7 +239,14 @@ public class MainActivity extends AppCompatActivity {
       access.setContentDescription(
           com.deepseekharness.app.util.UiText.choose("退出完全访问", "Exit full access"));
       access.setOnClickListener(v -> {
-        AppForgeAccess.restrict(this);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+          if (!com.deepseekharness.app.appforge.AppForgeHarnessJob.exitIfIdle(this)) {
+            android.widget.Toast.makeText(this,
+                com.deepseekharness.app.util.UiText.choose("请等待 APK 任务结束。", "Wait for the APK task to finish."),
+                android.widget.Toast.LENGTH_SHORT).show();
+            return;
+          }
+        } else AppForgeAccess.restrict(this);
         AppForgeAccessActivity.open(this);
         finish();
       });

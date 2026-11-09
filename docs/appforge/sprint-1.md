@@ -31,3 +31,11 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 先从系统「文件」完成取消及共存安装。候选应用的安装来源授权开启后，仅重置刚生成的无数据共存夹具，从 App 重新测试。系统取消后 App 收到 `INSTALL_RESULT_CANCELLED`，共存包仍未安装，一次性缓存已清空。
 - 从 App 再次打开系统安装器并完成确认，系统显示「安装完成」，返回 App 显示「改造版已安装」，安装缓存已清空。共存版 `cn.appforge.sprint1.modified` 的安装摘要 `390fa557b22befe50352c131b5c34d40d2dc676b94af05a73b59daaf17e51686` 与签名产物一致，冷启动显示 `AppForge fixture patched`。原版 `cn.appforge.sprint0.closeout` 始终保留，摘要仍为 `77de674c025be4a1525f7d1ce560069412cfd7ad88960f35a3877d2a8e9ae198`，复核启动显示 `AppForge fixture rebuilt`。回执位于本地 `build/appforge/sprint1-install-device/`。
 - 固定自有夹具的原生改造到安装链路已通过。后续接入通用工具链、Harness 任务编排及首个 `apk-ad-removal` Skill。
+
+## Harness 与首个 Skill 真机验收
+
+- 从 [自有广告夹具源码](../../tools/appforge/ad-fixture/) 构建原版。启动 DSHA 至「DSH 已就绪」后，从完全访问会话打开「Agent 工具 → Harness APK 改造」。这个入口选择已安装的固定夹具，将只读 APK 复制到独立工作区。AppForge 使用 Harness 文件系统 Skill Provider 加载 `apk-ad-removal`，经 ToolRuntime 调用 JADX、Apktool、aapt2。分析阶段只提供读工具，尝试派发构建工具会被拒绝。Android 展示计划和摘要，批准后才启用构建工具，按同一输入重新解包，由 Android Keystore 完成签名。
+- 本地确定性配方将 `fixture_ad_enabled` 从 `true` 改为 `false`，以 `cn.appforge.sprint1.adpatched` 共存。Debug 测试候选需预先准备 Sprint 0 已验证的 Linux arm64 工具。候选 Ubuntu 的 `/root/.appforge-toolchain` 包含 Temurin JRE 17.0.21+9（`jre/`）、JADX 1.5.6（`lib/jadx.jar`）、Apktool 3.0.3（`lib/apktool.jar`）和 ReVanced aapt2 v1.1.0（`bin/aapt2`）。工具独立于 APK，由运行器校验锁定摘要。DSH 未运行时，App 提示先从「启动」页启动。这条路径使用固定配方，无需模型账号或网络。
+- 2026-11-09，在 OPPO PEUM00（Android 14、USB ADB `3bf35552`）验证 `AppForge-Sprint1-Harness-v2.apk`。实际安装摘要 `1dfc65a041c4688e4a9ab5d7e8538bf997276a9250918832f7f5bdb633c4eb7a` 与构建产物一致。13 项定向 JVM 测试通过，既有 Harness 受限工具回归 14 次派发通过。
+- 真机取消审批后记录 `CANCELLED`，无改造输出。新任务经原生界面批准后记录 `APPROVED`，重建、对齐、本地签名并进入 `READY_TO_INSTALL`。宿主独立检查包名、v2 签名、对齐和资源值，改造前后的 `classes.dex` 字节一致。
+- 从 App 打开系统安装器，确认安装完成。共存版安装 APK 摘要 `efe11b51762a1df5d5fd40229fa80d3d8a2c787d15ba14bf18c351afd249ad77` 与签名产物一致。两版分别冷启动，都显示 `AppForge article`。原版仍显示 `Sponsored fixture banner`，共存版不再显示该横幅。原版 `cn.appforge.sprint1.adfixture` 保留，APK 摘要仍为 `1f99c78a2ba3d627e41b17f484c00f9efd3f3646d9e930ebfac8fea5795d2dae`。回执位于本地 `build/appforge/sprint1-harness-device/`。

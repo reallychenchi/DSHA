@@ -196,6 +196,19 @@ public final class AppForgeSigning {
   }
 
   private static void verifyArtifact(Path work, Path apk, String signer, boolean sibling) throws Exception {
+    verifyEnvelope(apk, signer, sibling ? AppForgeFixturePatch.INSTALL_PACKAGE : AppForgeFixturePatch.PACKAGE);
+    verifyPayload(work, apk, sibling);
+  }
+
+  static String signHarnessVariant(Path work, Path signed, String expectedPackage) throws Exception {
+    var signer = key(true);
+    sign(work, signed, signer);
+    verifyEnvelope(signed, fingerprint(signer), expectedPackage);
+    verifyPayload(work, signed, false);
+    return hash(signed);
+  }
+
+  private static void verifyEnvelope(Path apk, String signer, String expected) throws Exception {
     hash(apk);
     var result = new ApkVerifier.Builder(apk.toFile()).setMaxCheckedPlatformVersion(Build.VERSION.SDK_INT)
         .build().verify();
@@ -206,7 +219,6 @@ public final class AppForgeSigning {
     try (var file = new RandomAccessFile(apk.toFile(), "r")) {
       var source = DataSources.asDataSource(file);
       var manifest = ApkUtils.getAndroidManifest(source);
-      String expected = sibling ? AppForgeFixturePatch.INSTALL_PACKAGE : AppForgeFixturePatch.PACKAGE;
       if (!expected.equals(ApkUtils.getPackageNameFromBinaryAndroidManifest(manifest.duplicate()))
           || ApkUtils.getLongVersionCodeFromBinaryAndroidManifest(manifest.duplicate()) != 1)
         throw new IOException("APPFORGE_APK_IDENTITY_MISMATCH");
@@ -218,6 +230,9 @@ public final class AppForgeSigning {
           throw new IOException("APPFORGE_APK_ALIGNMENT_INVALID");
       }
     }
+  }
+
+  private static void verifyPayload(Path work, Path apk, boolean sibling) throws IOException {
     try (var input = new ZipFile(work.toFile()); var output = new ZipFile(apk.toFile())) {
       if (output.size() != ENTRIES.size()) throw new IOException("APPFORGE_SIGNED_PAYLOAD_MISMATCH");
       for (String name : ENTRIES) {

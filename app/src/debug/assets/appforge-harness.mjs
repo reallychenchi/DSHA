@@ -1,0 +1,179 @@
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { constants, createReadStream } from 'node:fs';
+import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+
+const exec = promisify(execFile);
+const sourcePackage = 'cn.appforge.sprint1.adfixture';
+const targetPackage = 'cn.appforge.sprint1.adpatched';
+const resource = 'fixture_ad_enabled';
+const recipe = 'appforge-fixture-ad-v1';
+const skillName = 'apk-ad-removal';
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const hex = /^[a-f0-9]{64}$/;
+const [phase, directory, expected, approval] = process.argv.slice(2);
+if (!['analyze', 'build'].includes(phase)
+    || !/^\/root\/\.appforge-jobs\/[a-f0-9-]{36}$/.test(directory) || !hex.test(expected)
+    || (phase === 'build' ? !hex.test(approval) : approval !== undefined))
+  throw Error('APPFORGE_HARNESS_ARGUMENTS');
+
+const tools = '/root/.appforge-toolchain';
+const modules = '/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai';
+const load = name => import(pathToFileURL(join(modules, name, 'lib/index.js')));
+const { Context } = await load('cordis');
+const { ToolRuntime } = await load('dsh-tools');
+const { SkillRegistry } = await load('dsh-skill');
+const filesystem = await load('dsh-skill-filesystem');
+const toolSkill = await load('dsh-tool-skill');
+const home = join(directory, 'skill-home');
+const input = join(directory, 'input.apk');
+const planFile = join(directory, 'plan.json');
+const maxInputBytes = 8 * 1024 * 1024;
+const toolDigests = {
+  'jre/bin/java': '7ef33df66f5d7cc1f5c9b2984b3d62eecc67e42fd4347066e106b5b3734c5477',
+  'bin/aapt2': '7e5ae2e1f62fc24cab14072555ffd0a1a7e1ce27e82cc1008967b835b6d8df5b',
+  'lib/apktool.jar': 'dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423',
+  'lib/jadx.jar': '966d314282d95ff7c72f597bb9c744999856666a3b856575e3c035a9c12a0b65',
+};
+for (const [file, expectedDigest] of Object.entries(toolDigests)) {
+  const digest = createHash('sha256');
+  for await (const bytes of createReadStream(join(tools, file), { flags: constants.O_RDONLY | constants.O_NOFOLLOW }))
+    digest.update(bytes);
+  if (digest.digest('hex') !== expectedDigest) throw Error('APPFORGE_HARNESS_TOOLCHAIN_MISMATCH');
+}
+
+async function inputDigest() {
+  const file = await open(input, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size < 4 || stat.size > maxInputBytes)
+      throw Error('APPFORGE_HARNESS_INPUT_SIZE');
+    const digest = sha(await file.readFile());
+    if (digest !== expected) throw Error('APPFORGE_HARNESS_INPUT_CHANGED');
+    return digest;
+  } finally {
+    await file.close();
+  }
+}
+
+async function run(file, args, signal) {
+  return (await exec(file, args, {
+    cwd: directory, timeout: 60_000, maxBuffer: 1024 * 1024, signal,
+    env: { PATH: '/usr/bin:/bin', HOME: home, LANG: 'C.UTF-8', JAVA_HOME: join(tools, 'jre') },
+  })).stdout;
+}
+
+const java = join(tools, 'jre/bin/java');
+const aapt = join(tools, 'bin/aapt2');
+const apktool = (args, signal) => run(java, ['-jar', join(tools, 'lib/apktool.jar'), ...args], signal);
+async function checkIdentity(apk, pkg, signal) {
+  const info = await run(aapt, ['dump', 'badging', apk], signal);
+  if (!info.includes(`package: name='${pkg}' versionCode='1'`)) throw Error('APPFORGE_HARNESS_APK_IDENTITY');
+}
+async function decode(name, signal) {
+  const scratch = join(directory, name);
+  await mkdir(scratch);
+  const framework = join(scratch, 'framework');
+  const tree = join(scratch, 'decoded');
+  await mkdir(framework);
+  await apktool(['d', '-s', '-p', framework, '-o', tree, input], signal);
+  return { tree, framework };
+}
+
+async function findAdFlag(tree) {
+  const file = join(tree, 'res/values/bools.xml');
+  const xml = await readFile(file, 'utf8');
+  const matches = [...xml.matchAll(/<bool name="fixture_ad_enabled">(true|false)<\/bool>/g)];
+  if (matches.length !== 1 || matches[0][1] !== 'true') throw Error('APPFORGE_HARNESS_RECIPE_MISMATCH');
+  return { file, xml, old: matches[0][0] };
+}
+
+const ctx = new Context();
+ctx.provide('systemPrompt', { tools() {}, context() {}, getContextOrder() { return 10; } });
+const runtime = new ToolRuntime(ctx, { mode: 'native' });
+const output = {
+  schema: { type: 'object' },
+  render: (_args, result) => [{ type: 'text', text: JSON.stringify(result) }],
+};
+function register(name, description, execute) {
+  runtime.register({ name, description, parameters: {}, output, execute });
+}
+async function invoke(name, args) {
+  const result = await runtime.execute({ name, arguments: args, callId: name, signal: AbortSignal.timeout(100_000) });
+  if (result.isError) throw Error(result.content[0].text);
+  return JSON.parse(result.content[0].text);
+}
+
+try {
+  await ctx.plugin(SkillRegistry);
+  await ctx.plugin(filesystem, { dshHome: home, agentsHome: join(home, 'agents'), watch: false });
+  toolSkill.apply({ skills: ctx.skills, tools: runtime, on() {} });
+  const skillResult = await runtime.execute({
+    name: 'skill', arguments: { name: skillName }, callId: 'skill', signal: AbortSignal.timeout(5000),
+  });
+  const loaded = await ctx.skills.get(skillName, { signal: AbortSignal.timeout(5000) });
+  if (skillResult.isError) throw Error(skillResult.error?.message ?? 'APPFORGE_HARNESS_SKILL_FAILED');
+  if (loaded?.provider !== 'filesystem'
+      || !skillResult.content.some(item => item.text?.includes(recipe)))
+    throw Error('APPFORGE_HARNESS_SKILL_MISMATCH');
+
+  if (phase === 'analyze') {
+    register('appforge_analyze_apk', 'Analyze the staged APK and return a fixture-bound plan.',
+        async (_args, { signal }) => {
+          const inputSha = await inputDigest();
+          await checkIdentity(input, sourcePackage, signal);
+          const { tree } = await decode('analysis', signal);
+          await findAdFlag(tree);
+          const jadx = join(directory, 'analysis/jadx');
+          await run(java, ['-cp', join(tools, 'lib/jadx.jar'), 'jadx.cli.JadxCLI',
+            '--no-res', '--output-dir', jadx, input], signal);
+          const source = await readFile(join(jadx, 'sources/cn/appforge/sprint1/adfixture/FixtureActivity.java'), 'utf8');
+          if (!source.includes('Sponsored fixture banner') || !source.includes('AppForge article'))
+            throw Error('APPFORGE_HARNESS_FIXTURE_CODE_MISMATCH');
+          await inputDigest();
+          const plan = { recipe, skill: skillName, sourcePackage, targetPackage, inputSha, resource,
+            before: true, after: false };
+          await writeFile(planFile, JSON.stringify(plan), { flag: 'wx' });
+          return plan;
+        });
+    const blocked = await runtime.execute({
+      name: 'appforge_build_apk', arguments: {}, callId: 'before-approval', signal: AbortSignal.timeout(5000),
+    });
+    if (!blocked.isError) throw Error('APPFORGE_HARNESS_APPROVAL_REQUIRED');
+    const plan = await invoke('appforge_analyze_apk', {});
+    console.log('APPFORGE_HARNESS ' + JSON.stringify({ phase, plan, digest: sha(await readFile(planFile)) }));
+  } else {
+    const bytes = await readFile(planFile);
+    const expectedPlan = { recipe, skill: skillName, sourcePackage, targetPackage, inputSha: expected, resource,
+      before: true, after: false };
+    if (sha(bytes) !== approval || bytes.toString() !== JSON.stringify(expectedPlan))
+      throw Error('APPFORGE_HARNESS_APPROVAL_MISMATCH');
+    register('appforge_build_apk', 'Apply the approved fixture recipe and rebuild a side-by-side APK.',
+        async (_args, { signal }) => {
+          await inputDigest();
+          const { tree, framework } = await decode('build', signal);
+          const flag = await findAdFlag(tree);
+          await writeFile(flag.file, flag.xml.replace(flag.old, flag.old.replace('>true<', '>false<')));
+          const manifest = join(tree, 'AndroidManifest.xml');
+          const xml = await readFile(manifest, 'utf8');
+          const old = `package="${sourcePackage}"`;
+          if (xml.split(old).length !== 2) throw Error('APPFORGE_HARNESS_MANIFEST_MISMATCH');
+          await writeFile(manifest, xml.replace(old, `package="${targetPackage}"`));
+          const apk = join(directory, 'rebuilt.apk');
+          await apktool(['b', '-p', framework, '--aapt', aapt, '-o', apk, tree], signal);
+          await checkIdentity(apk, targetPackage, signal);
+          const resources = await run(aapt, ['dump', 'resources', apk], signal);
+          if (!/bool\/fixture_ad_enabled[^\n]*\n[^\n]*false/.test(resources))
+            throw Error('APPFORGE_HARNESS_AD_FLAG_NOT_DISABLED');
+          await inputDigest();
+          return { unsignedSha: sha(await readFile(apk)), approval };
+        });
+    const result = await invoke('appforge_build_apk', {});
+    console.log('APPFORGE_HARNESS ' + JSON.stringify({ phase, ...result }));
+  }
+} finally {
+  await ctx.fiber.dispose();
+}

@@ -39,6 +39,15 @@ final class AppForgeAgentDialog {
     var run = new Button(activity);
     run.setText(UiText.choose("验证受管派发", "Verify managed dispatch"));
     body.addView(run);
+    if (android.os.Build.VERSION.SDK_INT >= 30 && AppForgeAccess.allowsWorkbench()) {
+      var harness = new Button(activity);
+      harness.setText(UiText.choose("Harness APK 改造", "Harness APK modification"));
+      harness.setOnClickListener(v -> {
+        dialog.dismiss();
+        AppForgeHarnessDialog.open(activity);
+      });
+      body.addView(harness);
+    }
     var result = new TextView(activity);
     result.setTextIsSelectable(true);
     body.addView(result);

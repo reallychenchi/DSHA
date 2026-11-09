@@ -1,0 +1,3 @@
+<resources>
+    <bool name="fixture_ad_enabled">true</bool>
+</resources>
