@@ -1,0 +1,48 @@
+package com.deepseekharness.app.appforge;
+
+import static org.junit.Assert.*;
+
+import android.app.Activity;
+import com.deepseekharness.app.appforge.AppForgeHarnessInstall.Outcome;
+import com.deepseekharness.app.appforge.AppForgeHarnessInstall.Receipt;
+import com.deepseekharness.app.backup.JvmBackupFileSystem;
+import java.util.List;
+import java.util.UUID;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+public class AppForgeHarnessInstallTest {
+  private static final String APK = "a".repeat(64);
+  private static final String PRIOR = "b".repeat(64);
+  @Rule public TemporaryFolder temp = new TemporaryFolder();
+
+  @Test
+  public void canceledSameBytesRemainCancelledAndSuccessRequiresMatchingDigest() {
+    UUID task = UUID.randomUUID();
+    var same = new Receipt(task, UUID.randomUUID(), "harness-1.apk", APK, APK, "", Outcome.PENDING, 1, 0, "", 10, 0);
+    assertEquals(Outcome.CANCELLED, AppForgeHarnessInstall.outcome(same, APK, 10, Activity.RESULT_CANCELED));
+    assertEquals(Outcome.INSTALLED, AppForgeHarnessInstall.outcome(same, APK, 11, Activity.RESULT_CANCELED));
+    assertEquals(Outcome.UNCONFIRMED, AppForgeHarnessInstall.outcome(same, PRIOR, 10, Activity.RESULT_OK));
+    assertEquals(Outcome.INSTALLED, AppForgeHarnessInstall.outcome(same, APK, 10, Activity.RESULT_OK));
+    var update = new Receipt(task, UUID.randomUUID(), "harness-2.apk", APK, PRIOR, "", Outcome.PENDING, 2, 0, "", 10, 0);
+    assertEquals(Outcome.INSTALLED, AppForgeHarnessInstall.outcome(update, APK, 11, Activity.RESULT_CANCELED));
+    assertEquals(Outcome.FAILED, AppForgeHarnessInstall.outcome(update, PRIOR, 10, Activity.RESULT_FIRST_USER));
+  }
+
+  @Test
+  public void restartingRetainsSeparatePendingAndCancelledAttempts() throws Exception {
+    UUID task = UUID.randomUUID();
+    var dir = temp.newFolder();
+    var store = new AppForgeHarnessInstall.Store(new JvmBackupFileSystem(), dir);
+    var first = new Receipt(task, UUID.randomUUID(), "harness-1.apk", APK, PRIOR, PRIOR, Outcome.CANCELLED, 1, 2, "0", 10, 10);
+    var next = new Receipt(task, UUID.randomUUID(), "harness-2.apk", APK, PRIOR, "", Outcome.PENDING, 3, 0, "", 10, 0);
+    store.write(first);
+    store.write(next);
+    var reopened = new AppForgeHarnessInstall.Store(new JvmBackupFileSystem(), dir);
+    assertEquals(List.of(first, next), reopened.list(task));
+    var done = new Receipt(task, next.attempt(), next.cache(), APK, PRIOR, APK, Outcome.INSTALLED, 3, 4, "-1", 10, 11);
+    reopened.write(done);
+    assertEquals(List.of(first, done), store.list(task));
+  }
+}

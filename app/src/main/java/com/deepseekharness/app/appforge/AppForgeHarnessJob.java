@@ -273,6 +273,32 @@ public final class AppForgeHarnessJob {
     }
   }
 
+  Artifact signedArtifact(UUID taskId) throws IOException {
+    synchronized (AppForgeHarnessJob.class) {
+      var saved = history().read(taskId);
+      if (saved == null || saved.latest().phase() != Phase.READY_TO_INSTALL)
+        throw new IOException("APPFORGE_HARNESS_NOT_SIGNED");
+      return new Artifact(taskId, saved.inputSha(), saved.latest().sha());
+    }
+  }
+
+  record InstalledArtifact(String sha, long updatedAt) {}
+
+  InstalledArtifact installedArtifact() throws IOException {
+    try {
+      var pm = context.getPackageManager();
+      var before = pm.getPackageInfo(TARGET, 0);
+      String apk = before.applicationInfo.sourceDir;
+      String sha = hash(Paths.get(apk));
+      var after = pm.getPackageInfo(TARGET, 0);
+      if (!apk.equals(after.applicationInfo.sourceDir) || before.lastUpdateTime != after.lastUpdateTime)
+        throw new IOException("APPFORGE_INSTALL_PACKAGE_CHANGED");
+      return new InstalledArtifact(sha, after.lastUpdateTime);
+    } catch (android.content.pm.PackageManager.NameNotFoundException absent) {
+      return new InstalledArtifact("", 0);
+    }
+  }
+
   private void requireOriginal(String expected) throws Exception {
     var info = context.getPackageManager().getApplicationInfo(SOURCE, 0);
     if (!hash(Paths.get(info.sourceDir)).equals(expected))

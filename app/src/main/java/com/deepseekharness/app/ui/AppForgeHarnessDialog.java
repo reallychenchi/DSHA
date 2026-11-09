@@ -1,9 +1,7 @@
 package com.deepseekharness.app.ui;
 
-import android.content.Intent;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.FileProvider;
 import com.deepseekharness.app.appforge.AppForgeAppInventory;
 import com.deepseekharness.app.appforge.AppForgeHarnessJob;
 import com.deepseekharness.app.appforge.AppForgeRecipe;
@@ -50,11 +48,15 @@ final class AppForgeHarnessDialog {
   private static void showHistory(AppCompatActivity activity, AppForgeHarnessJob.TaskStatus task) {
     String restart = "INTERRUPTED".equals(task.phase()) || "REVIEW".equals(task.phase())
         ? "\n\n" + UiText.choose("可从应用清单重新分析并审批。", "Analyze again from the app list and approve a new plan.") : "";
-    message(activity, state(task), task.taskId() + "\n" + task.skill()
+    var dialog = new DshaDialogBuilder(activity).setTitle(state(task)).setMessage(task.taskId() + "\n" + task.skill()
         + "\n\n" + String.join("\n", task.timeline())
         + "\n\n" + UiText.choose("输入 SHA-256 ", "Input SHA-256 ") + task.inputSha()
         + (task.outputSha().isEmpty() ? "" : "\n" + UiText.choose("产物 SHA-256 ", "Output SHA-256 ") + task.outputSha())
         + (task.error().isEmpty() ? "" : "\n" + task.error()) + restart);
+    if ("READY_TO_INSTALL".equals(task.phase()))
+      dialog.setNeutralButton(UiText.choose("查看安装回执", "View installation receipts"),
+          (ignored, which) -> AppForgeHarnessInstallActivity.open(activity, task.taskId()));
+    dialog.setPositiveButton(android.R.string.ok, null).show();
   }
   private AppForgeHarnessDialog() {}
 
@@ -146,11 +148,11 @@ final class AppForgeHarnessDialog {
         .setNegativeButton(android.R.string.cancel, (dialog, which) -> cancel.run())
         .setOnCancelListener(dialog -> cancel.run())
         .setPositiveButton(UiText.choose("批准 Harness 构建", "Approve Harness build"), (dialog, which) ->
-            work(activity, () -> job.approveAndBuild(plan), artifact -> ready(activity, job, artifact)))
+            work(activity, () -> job.approveAndBuild(plan), artifact -> ready(activity, artifact)))
         .show();
   }
 
-  private static void ready(AppCompatActivity activity, AppForgeHarnessJob job, AppForgeHarnessJob.Artifact artifact) {
+  private static void ready(AppCompatActivity activity, AppForgeHarnessJob.Artifact artifact) {
     new DshaDialogBuilder(activity)
         .setTitle(UiText.choose("Harness 改造包已签名", "Harness APK signed"))
         .setMessage("READY_TO_INSTALL\n" + AppForgeHarnessJob.TARGET + "\n"
@@ -160,23 +162,8 @@ final class AppForgeHarnessDialog {
         .setNegativeButton(android.R.string.cancel, null)
         .setNeutralButton(UiText.choose("生成 Skill 草稿", "Compose Skill draft"),
             (dialog, which) -> AppForgeDraftActivity.open(activity, artifact.taskId()))
-        .setPositiveButton(UiText.choose("安装去广告共存版", "Install side-by-side variant"), (dialog, which) -> {
-          if (!activity.getPackageManager().canRequestPackageInstalls()) {
-            message(activity, UiText.choose("需要系统安装来源授权", "Installer source permission required"),
-                UiText.choose("请在系统设置允许本应用请求安装。", "Allow this app to request installation in Android settings."));
-            return;
-          }
-          work(activity, () -> job.stageInstall(artifact), path -> {
-            try {
-              var uri = FileProvider.getUriForFile(activity, activity.getPackageName() + ".updates", path.toFile());
-              activity.startActivity(new Intent(Intent.ACTION_VIEW)
-                  .setDataAndType(uri, "application/vnd.android.package-archive")
-                  .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
-            } catch (RuntimeException error) {
-              failure(activity, error);
-            }
-          });
-        })
+        .setPositiveButton(UiText.choose("安装去广告共存版", "Install side-by-side variant"),
+            (dialog, which) -> AppForgeHarnessInstallActivity.open(activity, artifact.taskId()))
         .show();
   }
 

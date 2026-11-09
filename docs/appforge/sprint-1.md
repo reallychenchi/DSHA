@@ -55,3 +55,10 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - OPPO `3bf35552` 同签名安装 `AppForge-Sprint1-HarnessHistory-v2.apk`，设备与候选 SHA-256 均为 `957c93f8827654dcf2b70cf681c12a5da35a471166602056ed1a355d7fa5ee8e`。53 项定向 JVM 测试通过。
 - 从应用列表选中自有广告夹具并批准改造。观察到 `BUILDING` 后终止候选进程，保留原审批记录。冷启动打开受限模式中的任务记录，显示 `ANALYZING → REVIEW → BUILDING → INTERRUPTED`。未生成签名回执，输入快照与原版 APK 的 SHA-256 均保持原值。回执位于本地 `build/appforge/sprint1-harness-history/`。
 - 从同一入口重新分析，生成新任务 ID。明确批准后完成构建和签名，阶段记录进入 `READY_TO_INSTALL`，产物摘要为 `e365365dccbd82f5f3018896c41d30132332d5803c3d29d292324250682d5103`。测试结束时设备回到受限模式。本轮仅验证构建终止及重新审批，运行中主动取消、断网、安装回执仍待验收。
+
+## Harness 安装回执
+
+- 已签名任务从结果页或任务历史进入安装回执页。完全访问下，由用户显式打开 Android 安装器，原版与签名产物仍在交接前复核。每次尝试分别保存，回执记录交接前和返回后的共存包摘要、系统结果码及时间。确认为安装成功要求实际安装包与该任务的签名产物摘要一致。
+- 用户从受限模式查看历史回执。App 重建后接收已有请求的回调；缺少回调的尝试保留为待确认，禁止自动重放。取消与成功可在同一任务内分别查阅。已完成请求的临时 APK 与 URI 授权会回收。
+- OPPO `3bf35552` 上，`AppForge-Sprint1-HarnessInstallReceipt-v2.apk` 安装摘要为 `4c4f3e865550d9e892ae6356b23285862c90096e67b67ff3084a3388daf7c7dc`。从已有签名任务打开系统安装器，先取消，再确认同版本更新。取消后共存 APK 摘要保持原值；确认后与该任务的签名产物 `e365365dccbd82f5f3018896c41d30132332d5803c3d29d292324250682d5103` 一致。ColorOS 两次均返回结果码 `0`。两个独立回执在冷启动后均可查看，对应临时 APK 已清理。两包分别冷启动，文章均可见，广告横幅仅原版可见。原版 APK 摘要保持不变。
+- 最终候选 `AppForge-Sprint1-HarnessInstallReceipt-v3.apk` 在 OPPO 上的摘要为 `10cc118558c13f24677592c565a2ffa54bafd6d0a93041b9d4dab5729d70a374`。55 项定向 JVM 测试通过。重复安装同一份 APK，取消和确认后摘要均保持一致，系统仍都返回 `0`。取消时系统最后更新时间保持原值，确认后推进，回执据此分别记录为取消与安装成功。四次回执的临时 APK 均已清理，原版摘要仍一致，App 回到受限模式。证据位于本地 `build/appforge/sprint1-harness-install/`。本轮使用已签名任务和已有共存包，干净目标首次安装、安装器回调中断后的主动核对仍待补齐。

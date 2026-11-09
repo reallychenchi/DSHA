@@ -1,0 +1,180 @@
+package com.deepseekharness.app.appforge;
+
+import android.app.Activity;
+import android.content.Context;
+import androidx.annotation.RequiresApi;
+import com.deepseekharness.app.backup.AndroidBackupFileSystem;
+import com.deepseekharness.app.backup.BackupFileSystem;
+import com.deepseekharness.app.backup.BackupJson;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+/** 每次系统安装请求独立保存，回执与实际 APK 摘要绑定。 */
+@RequiresApi(30)
+public final class AppForgeHarnessInstall {
+  private static final int LIMIT = 4096;
+  private static final String PREFIX = "harness-install-";
+  private static final Pattern NAME = Pattern.compile(PREFIX
+      + "([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\\.json(?:\\.previous)?");
+  private static final Object LOCK = new Object();
+  private final AppForgeHarnessJob job;
+  private final Context context;
+
+  public enum Outcome { PENDING, INSTALLED, CANCELLED, FAILED, UNCONFIRMED }
+  public record Receipt(UUID task, UUID attempt, String cache, String expected, String before,
+      String observed, Outcome outcome, long started, long finished, String systemResult,
+      long beforeUpdated, long observedUpdated) {}
+
+  public AppForgeHarnessInstall(Context context) {
+    this.context = context.getApplicationContext();
+    job = new AppForgeHarnessJob(this.context);
+  }
+
+  public Receipt prepare(UUID task) throws Exception {
+    synchronized (LOCK) {
+      var store = store(task);
+      for (Receipt prior : store.list(task)) {
+        if (prior.outcome() == Outcome.PENDING) throw new IOException("APPFORGE_INSTALL_PENDING");
+      }
+      var artifact = job.signedArtifact(task);
+      var before = job.installedArtifact();
+      Path staged = job.stageInstall(artifact);
+      var receipt = new Receipt(task, UUID.randomUUID(), staged.getFileName().toString(),
+          artifact.sha(), before.sha(), "", Outcome.PENDING, System.currentTimeMillis(), 0, "",
+          before.updatedAt(), 0);
+      try {
+        store.write(receipt);
+      } catch (Exception failure) {
+        try {
+          Files.deleteIfExists(staged);
+        } catch (IOException cleanup) {
+          failure.addSuppressed(cleanup);
+        }
+        throw failure;
+      }
+      return receipt;
+    }
+  }
+
+  public Receipt read(UUID task, UUID attempt) throws IOException {
+    synchronized (LOCK) {
+      return store(task).read(task, attempt);
+    }
+  }
+
+  public List<Receipt> list(UUID task) throws IOException {
+    synchronized (LOCK) {
+      return store(task).list(task);
+    }
+  }
+
+  public Receipt finish(UUID task, UUID attempt, Integer result) throws IOException {
+    synchronized (LOCK) {
+      var store = store(task);
+      var pending = store.read(task, attempt);
+      if (pending == null) throw new IOException("APPFORGE_INSTALL_RECEIPT_MISSING");
+      if (pending.outcome() != Outcome.PENDING) return pending;
+      var observed = job.installedArtifact();
+      Outcome outcome = result == null ? Outcome.FAILED : outcome(pending, observed.sha(), observed.updatedAt(), result);
+      var receipt = new Receipt(task, attempt, pending.cache(), pending.expected(), pending.before(),
+          observed.sha(), outcome, pending.started(), System.currentTimeMillis(),
+          result == null ? "" : result.toString(), pending.beforeUpdated(), observed.updatedAt());
+      store.write(receipt);
+      return receipt;
+    }
+  }
+
+  static Outcome outcome(Receipt pending, String observed, long updated, int result) {
+    boolean changed = !observed.equals(pending.before())
+        || (pending.beforeUpdated() > 0 && updated > pending.beforeUpdated());
+    if (pending.expected().equals(observed) && (result == Activity.RESULT_OK || changed))
+      return Outcome.INSTALLED;
+    if (result == Activity.RESULT_CANCELED && !changed) return Outcome.CANCELLED;
+    return result == Activity.RESULT_FIRST_USER ? Outcome.FAILED : Outcome.UNCONFIRMED;
+  }
+
+  public Path staged(Receipt receipt) {
+    return context.getCacheDir().toPath().resolve("appforge-install").resolve(receipt.cache());
+  }
+
+  private Store store(UUID task) throws IOException {
+    var fs = new AndroidBackupFileSystem();
+    File dir = fs.child(context.getNoBackupFilesDir().getCanonicalFile(), "appforge/tasks/" + task);
+    return new Store(fs, dir);
+  }
+
+  static final class Store {
+    private final BackupFileSystem fs;
+    private final File dir;
+
+    Store(BackupFileSystem fs, File dir) {
+      this.fs = fs;
+      this.dir = dir;
+    }
+
+    List<Receipt> list(UUID task) throws IOException {
+      var ids = new TreeSet<UUID>();
+      for (String name : fs.list(dir)) {
+        var match = NAME.matcher(name);
+        if (match.matches()) ids.add(UUID.fromString(match.group(1)));
+      }
+      var records = new java.util.ArrayList<Receipt>();
+      for (UUID id : ids) records.add(read(task, id));
+      records.sort(Comparator.comparingLong(Receipt::started));
+      return List.copyOf(records);
+    }
+
+    Receipt read(UUID task, UUID id) throws IOException {
+      String name = PREFIX + id + ".json";
+      File file = fs.child(dir, name);
+      if (fs.stat(file).type.equals("MISSING")) file = fs.child(dir, name + ".previous");
+      if (fs.stat(file).type.equals("MISSING")) return null;
+      var json = BackupJson.read(fs.small(file, LIMIT), LIMIT);
+      try {
+        var receipt = new Receipt(task, id, BackupJson.string(json, "cache"),
+            BackupJson.string(json, "expected"), BackupJson.string(json, "before"),
+            BackupJson.string(json, "observed"), Outcome.valueOf(BackupJson.string(json, "outcome")),
+            BackupJson.number(json, "started"), BackupJson.number(json, "finished"),
+            json.containsKey("systemResult") ? BackupJson.string(json, "systemResult") : "",
+            json.containsKey("beforeUpdated") ? BackupJson.number(json, "beforeUpdated") : 0,
+            json.containsKey("observedUpdated") ? BackupJson.number(json, "observedUpdated") : 0);
+        if (task.toString().equals(json.get("task")) && id.toString().equals(json.get("attempt"))
+            && valid(receipt)) return receipt;
+      } catch (IllegalArgumentException invalid) {
+        throw new IOException("APPFORGE_INSTALL_RECEIPT", invalid);
+      }
+      throw new IOException("APPFORGE_INSTALL_RECEIPT");
+    }
+
+    void write(Receipt receipt) throws IOException {
+      if (!valid(receipt)) throw new IOException("APPFORGE_INSTALL_RECEIPT");
+      fs.atomic(dir, PREFIX + receipt.attempt() + ".json", BackupJson.write(Map.ofEntries(
+          Map.entry("task", receipt.task().toString()), Map.entry("attempt", receipt.attempt().toString()),
+          Map.entry("cache", receipt.cache()), Map.entry("expected", receipt.expected()),
+          Map.entry("before", receipt.before()), Map.entry("observed", receipt.observed()),
+          Map.entry("outcome", receipt.outcome().name()), Map.entry("started", receipt.started()),
+          Map.entry("finished", receipt.finished()), Map.entry("systemResult", receipt.systemResult()),
+          Map.entry("beforeUpdated", receipt.beforeUpdated()), Map.entry("observedUpdated", receipt.observedUpdated())), LIMIT));
+    }
+
+    private static boolean valid(Receipt receipt) {
+      return receipt.cache().matches("harness-[0-9]+\\.apk") && receipt.expected().matches("[a-f0-9]{64}")
+          && digestOrEmpty(receipt.before()) && digestOrEmpty(receipt.observed())
+          && (receipt.outcome() != Outcome.INSTALLED || receipt.expected().equals(receipt.observed()))
+          && (receipt.systemResult().isEmpty() || receipt.systemResult().matches("-?[0-9]{1,10}"))
+          && ((receipt.outcome() == Outcome.PENDING) == (receipt.finished() == 0));
+    }
+
+    private static boolean digestOrEmpty(String value) {
+      return value.isEmpty() || value.matches("[a-f0-9]{64}");
+    }
+  }
+}

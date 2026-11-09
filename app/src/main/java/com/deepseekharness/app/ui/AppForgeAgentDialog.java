@@ -48,6 +48,13 @@ final class AppForgeAgentDialog {
             AppForgeHarnessDialog.open(activity, inventory, selected));
       });
       body.addView(harness);
+      var history = new Button(activity);
+      history.setText(UiText.choose("Harness 任务记录", "Harness task history"));
+      history.setOnClickListener(v -> {
+        dialog.dismiss();
+        AppForgeHarnessDialog.history(activity);
+      });
+      body.addView(history);
     }
     var result = new TextView(activity);
     result.setTextIsSelectable(true);
