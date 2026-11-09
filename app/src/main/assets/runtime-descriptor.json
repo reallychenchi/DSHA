@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "runtimeId": "a5311a028e9c76d9c79e7cef00ecfb6504b182621effe94f66205bf9960bef45",
+  "runtimeId": "ee36e9c6f30e33d3a771bc4277b4447913907388c9a687fbe62d5c0ea536aeda",
   "baseVersion": "10",
   "dshVersion": "0.2.1-rc.2",
   "launcherContract": "DSHA_ARM64_V2",
@@ -122,7 +122,7 @@
     "capabilities/ScreenTargetEvidence.java": "825b947db5ee225f45973585e3ca772383075e4850b35959b92d0f701a00c7ad",
     "capabilities/TargetEvidence.java": "8bd1e9ac984f6c602e8cab5bfcc6d5c3c1e9f8dcca3c8104cd2d8afb45ad9455",
     "capabilities/WindowTargetEvidence.java": "b2785023fe3c6c41113e139c69d3f18d5013ae070e4bd2d65f0ab7177700265b",
-    "core/AppForgeAccess.java": "fe9eca5e74e50dce6ca92dcad3bb662232b2537c6acfcc6ddfee92955cbabf01",
+    "core/AppForgeAccess.java": "a1fd8366f0b42d2443501a37b0934321157fb603b8459d17e098e8746f72f6f3",
     "core/BackupTask.java": "969ed148b66b86c1fb866562b194a230f1e5ecd2a2436dde0cfb0189afa6df79",
     "core/ColdSetupTiming.java": "97a4cfca074bcc24552ee56343b562a7335099032e2f0eaf1099f2c7cd6026f1",
     "core/ConfigStore.java": "bce36d1c7bd84128c351e6c47ad18d5b2bf24a6646e273125a48a4b88adfe133",

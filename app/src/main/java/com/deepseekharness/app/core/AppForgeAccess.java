@@ -6,18 +6,26 @@ import com.deepseekharness.app.BuildConfig;
 import com.deepseekharness.app.DeviceBridgeService;
 import com.deepseekharness.app.LanProxyService;
 import com.deepseekharness.app.recovery.RecoveryController;
+import com.deepseekharness.app.util.AppForgeApproval;
 import com.deepseekharness.app.util.BoundedProcessRunner;
 import com.deepseekharness.app.util.Compat;
 import java.io.File;
 import java.io.IOException;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 /** Sprint 0 host authority. The durable marker can require cleanup, but never grants access. */
 public final class AppForgeAccess {
-  private static volatile boolean granted;
+  public enum Mode { RESTRICTED, SUPERVISED, FULL }
+
+  private static volatile Mode mode = Mode.RESTRICTED;
+  private static long generation;
+  private static final AppForgeApproval approval = new AppForgeApproval();
   private static CompletableFuture<Void> retirement;
   private static Process agentProbe;
+
+  record Probe(Process process, long generation) {}
 
   private AppForgeAccess() {}
 
@@ -26,70 +34,118 @@ public final class AppForgeAccess {
   }
 
   public static boolean allowsWorkbench() {
-    return !enabled() || granted;
+    return !enabled() || mode == Mode.FULL;
   }
 
-  public static boolean needsRetirement(Context context) {
-    return marker(context).exists();
+  public static Mode mode() {
+    return mode;
+  }
+
+  public static synchronized boolean needsRetirement(Context context) {
+    return marker(context).exists() || retirement != null && !retirement.isDone()
+        || mode == Mode.RESTRICTED && agentProbe != null;
+  }
+
+  public static synchronized void confirmSupervised(Context context) throws IOException {
+    if (!enabled() || mode != Mode.RESTRICTED || needsRetirement(context) || agentProbe != null)
+      throw new IOException("APPFORGE_ACCESS_NOT_READY");
+    changeMode(context, Mode.SUPERVISED);
   }
 
   /** Only call from the explicit native confirmation. */
   public static synchronized void confirmFullAccess(Context context) throws IOException {
     if (!enabled()
-        || granted
-        || retirement != null && !retirement.isDone()
+        || mode != Mode.RESTRICTED
+        || needsRetirement(context)
+        || agentProbe != null
         || !marker(context).createNewFile())
       throw new IOException("APPFORGE_ACCESS_NOT_READY");
-    granted = true;
+    changeMode(context, Mode.FULL);
   }
 
   public static synchronized CompletableFuture<Void> restrict(Context context) {
-    granted = false;
+    changeMode(context, Mode.RESTRICTED);
     Context app = context.getApplicationContext();
-    if (!needsRetirement(app)) return CompletableFuture.completedFuture(null);
     if (retirement != null && !retirement.isDone()) return retirement;
+    boolean workbench = marker(app).exists();
+    if (!workbench && agentProbe == null) return CompletableFuture.completedFuture(null);
     retirement =
         CompletableFuture.runAsync(
             () -> {
-              var recovery = RecoveryController.get(app);
               try {
-                LanProxyService.stop();
-                app.stopService(new Intent(app, DeviceBridgeService.class));
-                MaintenanceCoordinator.stopWeb(HarnessController.get(app));
-                TerminalSessionOwner.shared().closeAllAndConfirm(15_000);
-                try {
-                  recovery.stopAndWaitForReset();
-                } finally {
-                  recovery.releaseResetGate();
+                if (workbench) {
+                  var recovery = RecoveryController.get(app);
+                  LanProxyService.stop();
+                  app.stopService(new Intent(app, DeviceBridgeService.class));
+                  MaintenanceCoordinator.stopWeb(HarnessController.get(app));
+                  TerminalSessionOwner.shared().closeAllAndConfirm(15_000);
+                  try {
+                    recovery.stopAndWaitForReset();
+                  } finally {
+                    recovery.releaseResetGate();
+                  }
+                  if (DeviceBridgeService.isRunning())
+                    throw new IOException("APPFORGE_DEVICE_BRIDGE_STILL_RUNNING");
                 }
-                if (DeviceBridgeService.isRunning())
-                  throw new IOException("APPFORGE_DEVICE_BRIDGE_STILL_RUNNING");
                 retireAgentProbe();
-                if (!marker(app).delete()) throw new IOException("APPFORGE_RETIREMENT_MARKER");
+                if (workbench && !marker(app).delete()) throw new IOException("APPFORGE_RETIREMENT_MARKER");
               } catch (Exception failure) {
-                if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
-                DiagnosticLog.record(app, "APPFORGE_RETIREMENT_FAILED", failure.getClass().getSimpleName());
-                throw new CompletionException(failure);
+                throw retirementFailure(app, failure);
               }
             });
     return retirement;
   }
 
-  static synchronized Process startAgentProbe(String command) throws IOException {
-    if (!enabled() || !granted) throw new IOException("APPFORGE_TOOL_NOT_ALLOWED");
+  private static CompletionException retirementFailure(Context app, Exception failure) {
+    if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+    DiagnosticLog.record(app, "APPFORGE_RETIREMENT_FAILED", failure.getClass().getSimpleName());
+    return new CompletionException(failure);
+  }
+
+  private static void changeMode(Context context, Mode next) {
+    if (mode == next) return;
+    mode = next;
+    generation++;
+    approval.clear();
+    DiagnosticLog.record(context, "APPFORGE_ACCESS_MODE", next.name());
+  }
+
+  static synchronized AppForgeApproval.Request prepareAgentProbe(UUID task) throws IOException {
+    if (!enabled() || mode != Mode.SUPERVISED) throw new IOException("APPFORGE_TOOL_NOT_ALLOWED");
+    return approval.prepare(task, AppForgeAgent.FULL_PROBE);
+  }
+
+  static synchronized void cancelAgentProbe(AppForgeApproval.Request request) {
+    approval.cancel(request);
+  }
+
+  static synchronized Probe startApprovedAgentProbe(AppForgeApproval.Request request) throws IOException {
+    if (!enabled() || mode != Mode.SUPERVISED) throw new IOException("APPFORGE_TOOL_NOT_ALLOWED");
+    approval.consume(request);
+    return startProbe(request.command());
+  }
+
+  static synchronized Probe startAgentProbe(String command) throws IOException {
+    if (!enabled() || mode != Mode.FULL) throw new IOException("APPFORGE_TOOL_NOT_ALLOWED");
+    return startProbe(command);
+  }
+
+  private static Probe startProbe(String command) throws IOException {
     // Sprint 0 只放行固定的应用 UID 探针，不给新入口开放任意 shell。
     if (!AppForgeAgent.FULL_PROBE.equals(command))
       throw new IOException("APPFORGE_PROBE_COMMAND_REJECTED");
     if (agentProbe != null) throw new IOException("APPFORGE_PROBE_BUSY");
     agentProbe = new ProcessBuilder("/system/bin/sh", "-c", command).redirectErrorStream(true).start();
-    return agentProbe;
+    return new Probe(agentProbe, generation);
   }
 
-  static String collectAgentProbe(Process process) throws IOException, InterruptedException {
+  static String collectAgentProbe(Probe probe) throws IOException, InterruptedException {
+    Process process = probe.process();
     try {
       var result = BoundedProcessRunner.collect(process, 3_000, 1_024, Compat::destroy);
       synchronized (AppForgeAccess.class) {
-        if (!granted || agentProbe != process) throw new IOException("APPFORGE_ACCESS_REVOKED");
+        if (generation != probe.generation() || agentProbe != process)
+          throw new IOException("APPFORGE_ACCESS_REVOKED");
         if (result.timedOut || result.truncated || result.exitCode != 0)
           throw new IOException("APPFORGE_PROBE_FAILED");
         return result.output;

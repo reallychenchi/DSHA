@@ -12,6 +12,7 @@ import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.core.AppForgeAgent;
 import com.deepseekharness.app.core.AppForgeDeviceProbe;
 import com.deepseekharness.app.core.DiagnosticLog;
+import com.deepseekharness.app.util.AppForgeApproval;
 import com.deepseekharness.app.util.AppForgeWorkspace;
 import com.deepseekharness.app.util.UiText;
 import java.io.IOException;
@@ -65,8 +66,14 @@ final class AppForgeAgentDialog {
     }
     var result = new TextView(activity);
     result.setTextIsSelectable(true);
-    body.addView(result);
     UUID task = AppForgeAgent.currentTask();
+    if (AppForgeAccess.mode() == AppForgeAccess.Mode.SUPERVISED && task != null) {
+      var supervised = new Button(activity);
+      supervised.setText(UiText.choose("申请执行诊断命令", "Request diagnostic command"));
+      supervised.setOnClickListener(v -> reviewProbe(activity, task, result));
+      body.addView(supervised);
+    }
+    body.addView(result);
     if (task == null) {
       result.setText(UiText.choose("请先在受限页选择 APK。", "Select an APK on the restricted page first."));
       run.setEnabled(false);
@@ -92,9 +99,49 @@ final class AppForgeAgentDialog {
     });
   }
 
+  private static void reviewProbe(AppCompatActivity activity, UUID task, TextView result) {
+    try {
+      var request = AppForgeAgent.prepareSupervisedProbe(task);
+      var dialog = new DshaDialogBuilder(activity)
+          .setTitle(UiText.choose("审核单次命令", "Review one command"))
+          .setMessage(UiText.choose("命令：", "Command: ") + request.command()
+              + "\n\n" + UiText.choose(
+                  "访问范围：当前 Android 应用 UID。此固定命令只向输出写入验证文字。",
+                  "Scope: current Android app UID. This fixed command writes only a verification message to output.")
+              + "\n\n" + UiText.choose("目标任务：", "Target task: ") + request.task())
+          .setNegativeButton(android.R.string.cancel, null)
+          .setPositiveButton(UiText.choose("仅批准本次", "Approve once"), null)
+          .show();
+      dialog.setOnDismissListener(ignored -> AppForgeAgent.cancelSupervisedProbe(request));
+      dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> {
+        dialog.setOnDismissListener(null);
+        dialog.dismiss();
+        CompletableFuture.supplyAsync(() -> runProbe(activity.getApplicationContext(), request))
+            .thenAccept(receipt -> activity.runOnUiThread(() -> {
+              if (!activity.isFinishing() && !activity.isDestroyed()) result.setText(receipt);
+            }));
+      });
+    } catch (IOException failure) {
+      result.setText(errorCode(failure));
+    }
+  }
+
+  private static String runProbe(Context context, AppForgeApproval.Request request) {
+    try {
+      return AppForgeAgent.runSupervisedProbe(context, request);
+    } catch (InterruptedException failure) {
+      Thread.currentThread().interrupt();
+      return "APPFORGE_DISPATCH_INTERRUPTED";
+    } catch (IOException failure) {
+      return errorCode(failure);
+    } finally {
+      AppForgeAgent.cancelSupervisedProbe(request);
+    }
+  }
+
   private static String verify(Context context, UUID task) {
     var receipt = new StringBuilder("mode=")
-        .append(AppForgeAccess.allowsWorkbench() ? "full" : "restricted")
+        .append(AppForgeAccess.mode().name().toLowerCase(java.util.Locale.ROOT))
         .append("\ntask=").append(task).append('\n');
     try {
       call(receipt, "inspect", task, AppForgeAgent.INSPECT, Map.of("file", AppForgeWorkspace.INPUT));
@@ -125,9 +172,13 @@ final class AppForgeAgentDialog {
     try {
       receipt.append(AppForgeAgent.dispatch(task, tool, args));
     } catch (IOException failure) {
-      String code = failure.getMessage();
-      receipt.append(code != null && code.matches("APPFORGE_[A-Z_]+") ? code : "APPFORGE_IO_FAILED");
+      receipt.append(errorCode(failure));
     }
     receipt.append('\n');
+  }
+
+  private static String errorCode(IOException failure) {
+    String code = failure.getMessage();
+    return code != null && code.matches("APPFORGE_[A-Z_]+") ? code : "APPFORGE_IO_FAILED";
   }
 }

@@ -20,11 +20,13 @@ import java.util.concurrent.CompletableFuture;
 /** Native Sprint 0 restricted entry. File access is granted by the user through SAF. */
 public final class AppForgeAccessActivity extends AppCompatActivity {
   private TextView status;
+  private TextView inspection;
   private Button inspect;
   private Button agent;
   private Button installed;
   private Button modifications;
   private Button access;
+  private Button supervision;
   private AppForgeInstallFlow installFlow;
   private final androidx.activity.result.ActivityResultLauncher<String[]> picker =
       registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
@@ -43,7 +45,7 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
           }
         }).thenAccept(result -> runOnUiThread(() -> {
           if (isDestroyed() || isFinishing()) return;
-          status.setText(result);
+          inspection.setText(result);
           inspect.setEnabled(true);
           agent.setEnabled(true);
         }));
@@ -81,6 +83,8 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
     inspect.setText(UiText.choose("检查 APK 的 SHA-256", "Inspect APK SHA-256"));
     inspect.setOnClickListener(v -> picker.launch(new String[] {"application/vnd.android.package-archive"}));
     body.addView(inspect);
+    inspection = new TextView(this);
+    body.addView(inspection);
     agent = new Button(this);
     agent.setText(UiText.choose("Agent 工具", "Agent tools"));
     agent.setOnClickListener(v -> AppForgeAgentDialog.open(this));
@@ -107,8 +111,10 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
     }
     access = new Button(this);
     body.addView(access);
+    supervision = new Button(this);
+    body.addView(supervision);
     if (AppForgeAccess.needsRetirement(this)) retire();
-    else restricted();
+    else renderAccess();
   }
 
   @Override
@@ -117,15 +123,26 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
     if (android.os.Build.VERSION.SDK_INT >= 30 && installFlow != null) installFlow.save(state);
   }
 
-  private void restricted() {
-    status.setText(UiText.choose("受限模式 · APK 校验", "Restricted · APK inspection"));
+  private void renderAccess() {
+    boolean supervised = AppForgeAccess.mode() == AppForgeAccess.Mode.SUPERVISED;
+    status.setText(supervised
+        ? UiText.choose("监督模式 · 逐条审批", "Supervised · Approval per operation")
+        : UiText.choose("受限模式 · APK 校验", "Restricted · APK inspection"));
     inspect.setEnabled(true);
     agent.setEnabled(true);
     installed.setEnabled(true);
     modifications.setEnabled(true);
-    access.setEnabled(true);
+    access.setEnabled(!supervised);
     access.setText(UiText.choose("开启完全访问", "Enable full access"));
     access.setOnClickListener(v -> confirm());
+    supervision.setEnabled(true);
+    supervision.setText(supervised
+        ? UiText.choose("退出监督模式", "Exit supervised mode")
+        : UiText.choose("开启监督模式", "Enable supervised mode"));
+    supervision.setOnClickListener(v -> {
+      if (supervised) retire();
+      else confirmSupervision();
+    });
   }
 
   private void retire() {
@@ -135,10 +152,11 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
     installed.setEnabled(false);
     modifications.setEnabled(false);
     access.setEnabled(false);
+    supervision.setEnabled(false);
     AppForgeAccess.restrict(this).whenComplete((ignored, error) -> runOnUiThread(() -> {
       if (isFinishing() || isDestroyed()) return;
       if (error == null) {
-        restricted();
+        renderAccess();
       } else {
         status.setText(UiText.choose("退出尚未确认，请重试。", "Shutdown unconfirmed. Retry."));
         access.setText(UiText.choose("重新确认退出", "Retry shutdown"));
@@ -146,6 +164,24 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
         access.setEnabled(true);
       }
     }));
+  }
+
+  private void confirmSupervision() {
+    new DshaDialogBuilder(this)
+        .setTitle(UiText.choose("开启监督模式？", "Enable supervised mode?"))
+        .setMessage(UiText.choose(
+            "本次会话可逐条批准受管诊断命令。终端和完整工作台仍关闭，Android 系统权限独立管理。",
+            "This session can approve managed diagnostic commands one at a time. The terminal and full workbench stay closed. Android permissions are managed separately."))
+        .setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton(UiText.choose("开启", "Enable"), (dialog, which) -> {
+          try {
+            AppForgeAccess.confirmSupervised(this);
+            renderAccess();
+          } catch (IOException error) {
+            status.setText(UiText.choose("监督模式开启失败。", "Supervised mode could not be enabled."));
+          }
+        })
+        .show();
   }
 
   private void confirm() {

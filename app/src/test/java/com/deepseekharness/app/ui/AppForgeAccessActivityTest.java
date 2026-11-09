@@ -82,6 +82,33 @@ public class AppForgeAccessActivityTest {
   }
 
   @Test
+  public void supervisedModeDoesNotOpenFullWorkbenchAndCanBeExited() throws Exception {
+    var activity = Robolectric.buildActivity(AppForgeAccessActivity.class).setup().get();
+    ShadowActivity shadow = Shadow.extract(activity);
+    ShadowLooper main = Shadow.extract(Looper.getMainLooper());
+    var entry = button(activity.getWindow().getDecorView(),
+        UiText.choose("开启监督模式", "Enable supervised mode"));
+    assertNotNull(entry);
+    entry.performClick();
+    var dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+    dialog.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+    main.idle();
+    assertEquals(AppForgeAccess.Mode.RESTRICTED, AppForgeAccess.mode());
+    entry.performClick();
+    dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+    dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+    main.idle();
+    assertEquals(AppForgeAccess.Mode.SUPERVISED, AppForgeAccess.mode());
+    assertFalse(AppForgeAccess.allowsWorkbench());
+    assertFalse(marker.exists());
+    assertNull(shadow.getNextStartedActivity());
+    assertThrows(IOException.class, () -> AppForgeAccess.confirmFullAccess(app));
+    entry.performClick();
+    main.idle();
+    assertEquals(AppForgeAccess.Mode.RESTRICTED, AppForgeAccess.mode());
+  }
+
+  @Test
   public void markerFromPreviousProcessCannotGrantOrReenableFullAccess() throws Exception {
     assertTrue(marker.createNewFile());
     assertTrue(AppForgeAccess.needsRetirement(app));
