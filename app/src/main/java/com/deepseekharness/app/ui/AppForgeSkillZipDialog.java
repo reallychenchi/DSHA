@@ -35,7 +35,7 @@ final class AppForgeSkillZipDialog {
 
   private record Row(SkillZipInbox.Version version, boolean enabled) {
     String label() {
-      return version.name() + "\n" + version.source() + " · "
+      return version.name() + "\n" + version.origin().label() + " · "
           + (enabled ? UiText.choose("已启用", "Enabled") : UiText.choose("已停用", "Disabled"))
           + "\nSHA-256 " + version.sha();
     }
@@ -142,13 +142,14 @@ final class AppForgeSkillZipDialog {
     }, prepared -> review(activity, prepared));
   }
 
-  private static void review(AppCompatActivity activity, SkillZipInbox.Prepared prepared) {
+  static void review(AppCompatActivity activity, SkillZipInbox.Prepared prepared) {
     var preview = prepared.preview;
     var text = new TextView(activity);
     int padding = Math.round(24 * activity.getResources().getDisplayMetrics().density);
     text.setPadding(padding, 0, padding, 0);
     text.setTextIsSelectable(true);
     text.setText(preview.document().name + "\n" + preview.document().description
+        + "\n" + prepared.origin.label()
         + "\nSHA-256 " + prepared.sha + "\n\n" + String.join("\n", preview.files())
         + (preview.codeFiles().isEmpty() ? "" : "\n\n"
             + UiText.choose("含脚本或可执行文件", "Contains scripts or executables")
@@ -174,7 +175,7 @@ final class AppForgeSkillZipDialog {
         }).show();
   }
 
-  private static <T> void work(AppCompatActivity activity, Callable<T> action, Consumer<T> done) {
+  static <T> void work(AppCompatActivity activity, Callable<T> action, Consumer<T> done) {
     CompletableFuture.supplyAsync(() -> {
       try {
         return action.call();
@@ -192,12 +193,12 @@ final class AppForgeSkillZipDialog {
             ? detail : "SKILL_ZIP_IO";
         DiagnosticLog.record(activity, code,
             detail != null && detail.matches("[A-Z_0-9]{1,80}") ? detail : "Skill ZIP");
-        message(activity, UiText.choose("Skill ZIP 导入失败", "Skill ZIP import failed"), code);
+        message(activity, UiText.choose("Skill 操作失败", "Skill operation failed"), code);
       }
     }));
   }
 
-  private static void message(AppCompatActivity activity, String title, String text) {
+  static void message(AppCompatActivity activity, String title, String text) {
     new DshaDialogBuilder(activity).setTitle(title).setMessage(text)
         .setPositiveButton(android.R.string.ok, null).show();
   }

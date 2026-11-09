@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Sprint 0 | OPPO 上已完成工具链和权限验证。按用户确认的口径，ADB 用于准备、UI 自动化和取证，App 及工具链不依赖 ADB。见 [Sprint 0 证据](sprint-0-evidence.md#sprint-0-退出验证)。 | 在最终候选包回归权限。 |
 | Sprint 1 | 同一候选已从应用列表选包走到系统安装和双包冷启动。单 APK 提取、Split 拦截、签名冲突、安装取消及此前的干净目标首次安装均有记录。见 [Sprint 1 记录](sprint-1.md)。 | 在同一候选补齐 E01 干净目标首次安装、E04 资源不匹配、E05 中断恢复，以及结果页持久化安装回执。 |
-| Sprint 2 | Harness 已能读取随包、本地的文件系统 Skill。已接入本地 ZIP 的安全预检、人工确认、按摘要保存与显式启用/停用。 | 接 ClawHub、GitHub、更新审查、卸载、Recipe 匹配和实际 Skill 调用验收。真机覆盖 E06。E08 已有目录穿越和软链接负向回执。 |
+| Sprint 2 | 已接入本地 ZIP 的安全预检、人工确认、按摘要保存与显式启用/停用。Harness Provider 已复核加载。ClawHub 公开查询及指定版本下载已接入同一 ZIP 审核。 | 验证可达网络下的 ClawHub 实际获取。接入 GitHub、更新审查、卸载、Recipe 匹配和实际 Skill 调用。真机覆盖 E06。E08 已有目录穿越和软链接负向回执。 |
 | Sprint 3 | 待实施。 | 生成与导出、脱敏和预览、dry-run、用户确认、发布回执与跨设备复用。真机覆盖 E07。 |
 | 公开内测 DoD | 现有记录按候选分散。 | 逐项核对主页面、三种权限模式、任务与安装状态、日志脱敏导出和兼容性矩阵。 |
 
@@ -48,3 +48,11 @@
 - OPPO 首个候选未能打开管理页。规范化 Android 私有目录根路径后，使用同一收件箱复测，原有 ZIP 和回执可读取。候选 `AppForge-Sprint2-SkillActivation-v2.apk` 的设备 SHA-256 为 `354addfcd6bd54935d869c5f560a6dd2949b1b17482d79b984e47dc28b6899ed`。35 项定向 JVM 测试通过，包含投影往返、同名保护和保留用户修改。
 - OPPO `3bf35552` 复用上一候选保存的自有 ZIP。启用前 Provider 返回 `APPFORGE_SKILL_ZIP_ABSENT`。启用后及 App 冷启动后，均返回 `APPFORGE_SKILL_ZIP_LOADED`，用户技能目录内正文、资料和脚本字节与归档一致。停用后 Provider 再次返回 `APPFORGE_SKILL_ZIP_ABSENT`，归档仍保留。测试结束回到受限模式，Sprint 1 原版 APK 摘要不变。回执位于本地 `build/appforge/sprint2-skill-activation-device/`。
 - 下一步接入 ClawHub 公开搜索、详情及指定版本下载，下载结果仍走 ZIP 预检和显式启用。在线获取、卸载、更新审查与实际 Skill 执行仍需分别验收。
+
+## Sprint 2 ClawHub 公开获取
+
+- Skills 页新增「搜索 ClawHub」。搜索、发布者详情、分页版本列表和指定版本下载使用公开只读 API。Android 端直接调用 API，便于在下载前获取该版本的文件摘要，并将下载限制在应用审核流程内。请求以发布者和技能名限定，下载再绑定具体版本。仅访问 HTTPS ClawHub，拒绝重定向。GitHub 来源交接会明确提示，后续由 GitHub 导入入口处理。[ClawHub HTTP API](https://docs.openclaw.ai/clawhub/http-api)
+- 下载归档通过原有路径及内容限制，并逐项与指定版本的文件摘要核对。仅额外接受可识别的 ClawHub 生成元数据。用户可在 ZIP 审核时查看来源和版本，确认后以停用状态保存，回执记录发布者、技能名、版本和 ZIP 摘要。
+- 2026-11-09，38 项定向 JVM 测试通过。用自有 ZIP 和受控响应验证发布者限定、分页、指定版本、每文件摘要、回执追溯、文件变更/缺失/额外文件拦截及 GitHub 来源交接。此项是客户端测试。
+- OPPO `3bf35552` 安装 `AppForge-Sprint2-ClawHub.apk`，设备 SHA-256 与候选一致，均为 `e6c777e513c3d59ecc55d3c97a66638e1d36ebfc6426b268a3a350e735cec2a6`。宿主和设备对 ClawHub 的 HTTPS 直连均超时。在 Skills 页提交自有夹具名，App 返回 `SKILL_REGISTRY_TIMEOUT`，收件箱保持原样。退出后回到受限模式，Sprint 1 原版 APK 摘要不变。回执在本地 `build/appforge/sprint2-clawhub/`。
+- E06 的在线成功获取与 Harness 加载仍待真实服务可达后验收。继续推进 GitHub 公共仓库、固定提交与 Skill 目录导入。

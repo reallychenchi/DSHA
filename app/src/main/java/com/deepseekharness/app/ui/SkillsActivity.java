@@ -131,6 +131,7 @@ public final class SkillsActivity extends AppCompatActivity {
       button(body, t("导入 Skill ZIP", "Import Skill ZIP"),
           () -> zipPicker.launch(new String[] {"application/zip", "application/x-zip-compressed"}));
       button(body, t("管理 Skill ZIP", "Manage Skill ZIP"), () -> AppForgeSkillZipDialog.manage(this));
+      button(body, t("搜索 ClawHub", "Search ClawHub"), () -> ClawHubSkillDialog.open(this));
     }
     cancelButton = button(body, t("取消读取", "Cancel reading"), model::cancel);
     status = text(body, "", 14, R.color.text);

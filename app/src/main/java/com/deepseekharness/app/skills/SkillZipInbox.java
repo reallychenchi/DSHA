@@ -24,6 +24,7 @@ public final class SkillZipInbox {
   private static final int MAX_VERSIONS = 128;
   private static final int RECEIPT_LIMIT = 4096;
   private final Path root;
+  private static final Origin LOCAL = new Origin("local-zip", "", "", "");
 
   public SkillZipInbox(Path noBackup) {
     root = noBackup.resolve("appforge/skills/inbox");
@@ -32,21 +33,27 @@ public final class SkillZipInbox {
   public static final class Prepared {
     public final SkillZip.Preview preview;
     public final String sha;
+    public final Origin origin;
     private final byte[] bytes;
 
-    private Prepared(byte[] archive) throws IOException {
+    private Prepared(byte[] archive, Origin origin) throws IOException {
       if (archive.length > SkillZip.MAX_ARCHIVE_BYTES) throw new IOException("SKILL_ZIP_SIZE");
       bytes = archive.clone();
       preview = SkillZip.inspect(bytes);
       sha = digest(bytes);
+      this.origin = origin;
     }
   }
 
   public static Prepared prepare(byte[] archive) throws IOException {
-    return new Prepared(archive);
+    return new Prepared(archive, LOCAL);
   }
 
-  private static String digest(byte[] bytes) {
+  static Prepared prepare(byte[] archive, Origin origin) throws IOException {
+    return new Prepared(archive, origin);
+  }
+
+  static String digest(byte[] bytes) {
     try {
       return BackupArchive.hex(MessageDigest.getInstance("SHA-256").digest(bytes));
     } catch (NoSuchAlgorithmException impossible) {
@@ -54,7 +61,13 @@ public final class SkillZipInbox {
     }
   }
 
-  public record Version(String name, String sha, String source) {}
+  public record Origin(String source, String owner, String slug, String release) {
+    public String label() {
+      return owner.isEmpty() ? source : source + " · " + owner + "/" + slug + "@" + release;
+    }
+  }
+
+  public record Version(String name, String sha, Origin origin) {}
 
   public List<Version> list(BackupFileSystem fs) throws IOException {
     var directory = root.toFile();
@@ -78,7 +91,11 @@ public final class SkillZipInbox {
     if (!name.matches("[a-z0-9]+(?:-[a-z0-9]+)*") || name.length() > 64
         || !sha.equals(data.get("archiveSha256")) || !Boolean.TRUE.equals(data.get("versionLocked")))
       throw new IOException("SKILL_ZIP_RECEIPT");
-    return new Version(name, sha, BackupJson.string(data, "source"));
+    String source = BackupJson.string(data, "source");
+    var origin = source.equals(LOCAL.source) ? LOCAL : new Origin(source,
+        BackupJson.string(data, "owner"), BackupJson.string(data, "slug"),
+        BackupJson.string(data, "release"));
+    return new Version(name, sha, origin);
   }
 
   File versionDirectory(BackupFileSystem fs, Version version) throws IOException {
@@ -106,9 +123,11 @@ public final class SkillZipInbox {
       Path staged = Files.createTempDirectory(root, ".import-");
       try {
         Files.write(staged.resolve("skill.zip"), approved.bytes, StandardOpenOption.CREATE_NEW);
-        var receipt = Map.of("name", approved.preview.document().name, "source", "local-zip",
+        var origin = approved.origin;
+        var receipt = Map.of("name", approved.preview.document().name, "source", origin.source,
             "state", "DISABLED", "archiveSha256", approved.sha,
-            "importedAtMs", System.currentTimeMillis(), "versionLocked", true);
+            "importedAtMs", System.currentTimeMillis(), "versionLocked", true,
+            "owner", origin.owner, "slug", origin.slug, "release", origin.release);
         Files.write(staged.resolve("receipt.json"), BackupJson.write(receipt, RECEIPT_LIMIT),
             StandardOpenOption.CREATE_NEW);
         Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE);
