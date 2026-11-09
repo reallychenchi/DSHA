@@ -86,6 +86,13 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 - 再次显式开启完全访问，离线从系统选择器导入同一个自有 APK，重新审批。新任务 `67876a5f-4c44-49b2-8212-872b5c94156c` 达到 `READY_TO_INSTALL`，签名产物 SHA-256 为 `0e6cb1bd93fd7422c71cf2a1395dc5c351e60869aeddd7a0df635580fb6d6d12`。
 - 重开旧任务，其记录与重试前一致。选入的文件、原广告夹具、旧共存版和原文字夹具摘要均一致。新目标仍未安装，AppForge 已回到受限模式。ADB 用于启动、操作界面、终止独立候选及取证。
 
+## 仅保存签名 APK
+
+- 从「Harness 任务记录 → 已签名任务 → 查看安装回执」可选择「仅保存 APK」。先核对目标包名和 SHA-256，再用 Android 文件选择器指定保存位置。写入前重核批准的摘要，写完读回逐字节核对。入口在受限模式可用，使用任务里已经签名的共存产物。
+- `AppForge-Standard-SignedApkExport-QA.apk` 通过离线构建、fatal Lint、41 项定向 JVM 测试、签名及 16 KiB 对齐。OPPO `3bf35552` 同签名覆盖后，设备与宿主 APK SHA-256 均为 `88051394c7a2c8369f3ceca1cca0f7a4e21e6b9cdbc5cd742b90f55a84118cfb`，Android 拒绝 `run-as`。
+- 受限模式重开任务 `67876a5f-4c44-49b2-8212-872b5c94156c`。分别在审核弹窗和系统保存页取消，Downloads 中均无输出。再次确认后写入 `AppForge-67876a5f-4c44-49b2-8212-872b5c94156c.apk`。宿主独立核对其 8,396 字节、v2 签名、16 KiB 对齐、目标包名 `cn.appforge.sprint1.adpatched.standard` 和资源 `fixture_ad_enabled=false`。SHA-256 与签名任务及 App 读回回执一致，为 `0e6cb1bd93fd7422c71cf2a1395dc5c351e60869aeddd7a0df635580fb6d6d12`。
+- 导出前后安装页均无安装回执，系统安装来源状态一致，新目标未安装。原版和旧共存包摘要保持一致，AppForge 回到受限模式。证据在本地 `build/appforge/signed-apk-export/`。
+
 ## 后续验收
 
 - 在 OPPO 的 AppForge 页面点「已安装应用 → 应用权限设置 → 权限管理 → 读取应用列表 → 允许」。返回 AppForge，确认应用列表出现自有广告夹具。ColorOS 若直接弹出「AppForge 需要读取应用列表」，可从弹窗授权。

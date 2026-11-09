@@ -11,6 +11,7 @@ import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
 import com.deepseekharness.app.appforge.AppForgeHarnessInstall;
+import com.deepseekharness.app.appforge.AppForgeHarnessJob;
 import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.core.DiagnosticLog;
 import com.deepseekharness.app.util.UiText;
@@ -22,10 +23,13 @@ import java.util.UUID;
 public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
   private static final String TASK = "task";
   private static final String ATTEMPT = "attempt";
+  private static final String EXPORT_SHA = "export-sha";
   private UUID task;
   private UUID attempt;
   private AppForgeHarnessInstall install;
+  private String approvedExport;
   private Button launch;
+  private Button saveApk;
   private Button reconcile;
   private Button openVariant;
   private Button recordRuntime;
@@ -36,6 +40,14 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
   private final androidx.activity.result.ActivityResultLauncher<Intent> installer =
       registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),
           result -> finishAttempt(result.getResultCode()));
+  private final androidx.activity.result.ActivityResultLauncher<String> apkExporter =
+      registerForActivityResult(new ActivityResultContracts.CreateDocument("application/vnd.android.package-archive"),
+          uri -> {
+            String expected = approvedExport;
+            approvedExport = null;
+            if (uri != null && expected != null) exportApk(uri, expected);
+            else if (saveApk != null) refresh();
+          });
 
   static void open(AppCompatActivity activity, UUID task) {
     activity.startActivity(new Intent(activity, AppForgeHarnessInstallActivity.class)
@@ -51,6 +63,7 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
     }
     task = UUID.fromString(getIntent().getStringExtra(TASK));
     if (state != null && state.getString(ATTEMPT) != null) attempt = UUID.fromString(state.getString(ATTEMPT));
+    if (state != null) approvedExport = state.getString(EXPORT_SHA);
     install = new AppForgeHarnessInstall(this);
     var scroll = new ScrollView(this);
     var body = new LinearLayout(this);
@@ -66,6 +79,10 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
     launch.setText(t("打开系统安装器", "Open system installer"));
     launch.setOnClickListener(v -> prepare());
     body.addView(launch);
+    saveApk = new Button(this);
+    saveApk.setText(t("仅保存 APK", "Save APK only"));
+    saveApk.setOnClickListener(v -> reviewApkExport());
+    body.addView(saveApk);
     reconcile = new Button(this);
     reconcile.setText(t("核对待确认安装", "Check pending installation"));
     reconcile.setVisibility(android.view.View.GONE);
@@ -90,6 +107,7 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
   protected void onSaveInstanceState(Bundle state) {
     super.onSaveInstanceState(state);
     if (attempt != null) state.putString(ATTEMPT, attempt.toString());
+    if (approvedExport != null) state.putString(EXPORT_SHA, approvedExport);
   }
 
   private record InstallView(String targetPackage, java.util.List<AppForgeHarnessInstall.Receipt> receipts,
@@ -98,6 +116,7 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
   private void refresh() {
     int generation = ++refreshGeneration;
     launch.setEnabled(false);
+    saveApk.setEnabled(false);
     reconcile.setEnabled(false);
     openVariant.setEnabled(false);
     recordRuntime.setEnabled(false);
@@ -132,13 +151,16 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
       if (!AppForgeAccess.allowsWorkbench())
         text.append("\n\n").append(t("开启完全访问后可请求安装。", "Enable full access to request installation."));
       details.setText(text.toString());
-      launch.setEnabled(!busy && pending == null && attempt == null && AppForgeAccess.allowsWorkbench());
+      launch.setEnabled(!busy && approvedExport == null && pending == null && attempt == null
+          && AppForgeAccess.allowsWorkbench());
+      saveApk.setEnabled(!busy && approvedExport == null && attempt == null);
       UUID pendingId = pending == null ? null : pending.attempt();
       reconcile.setVisibility(pendingId != null && attempt == null ? android.view.View.VISIBLE : android.view.View.GONE);
       reconcile.setEnabled(!busy && pendingId != null && attempt == null);
       reconcile.setOnClickListener(v -> reviewReconcile(pendingId));
       var current = view.current();
-      boolean canCheck = current != null && !busy && attempt == null && AppForgeAccess.allowsWorkbench();
+      boolean canCheck = current != null && !busy && approvedExport == null && attempt == null
+          && AppForgeAccess.allowsWorkbench();
       openVariant.setVisibility(canCheck ? android.view.View.VISIBLE : android.view.View.GONE);
       openVariant.setEnabled(canCheck);
       openVariant.setOnClickListener(canCheck ? v -> openVariant(current.attempt()) : null);
@@ -146,6 +168,42 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
       recordRuntime.setEnabled(canCheck);
       recordRuntime.setOnClickListener(canCheck ? v -> reviewRuntime(current.attempt()) : null);
     });
+  }
+
+  private void reviewApkExport() {
+    if (busy || approvedExport != null || attempt != null) return;
+    var job = new AppForgeHarnessJob(this);
+    AppForgeSkillZipDialog.work(this, () -> job.signedArtifact(task), artifact ->
+        new DshaDialogBuilder(this).setTitle(t("审核保存签名 APK", "Review signed APK export"))
+            .setMessage(t("只保存此任务的共存包。", "Save only this task's side-by-side APK.")
+                + "\n" + artifact.targetPackage() + "\nSHA-256 " + artifact.sha())
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(t("选择保存位置", "Choose save location"), (dialog, which) -> {
+              if (busy || approvedExport != null || attempt != null) return;
+              approvedExport = artifact.sha();
+              saveApk.setEnabled(false);
+              try {
+                apkExporter.launch("AppForge-" + artifact.taskId() + ".apk");
+              } catch (android.content.ActivityNotFoundException error) {
+                approvedExport = null;
+                failure(new java.io.IOException("APPFORGE_APK_EXPORT_UNAVAILABLE", error));
+              }
+            }).show());
+  }
+
+  private void exportApk(android.net.Uri uri, String expected) {
+    busy = true;
+    var job = new AppForgeHarnessJob(this);
+    AppForgeSkillZipDialog.work(this, () -> {
+      try {
+        return job.exportSignedArtifact(task, expected, uri);
+      } finally {
+        runOnUiThread(() -> {
+          busy = false;
+          if (!isFinishing() && !isDestroyed()) refresh();
+        });
+      }
+    }, sha -> AppForgeSkillZipDialog.message(this, t("签名 APK 已保存", "Signed APK saved"), "SHA-256 " + sha));
   }
 
   private String runtimeSummary(AppForgeHarnessInstall.Receipt receipt) {
@@ -168,7 +226,7 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
   }
 
   private void openVariant(UUID id) {
-    if (busy || attempt != null || !AppForgeAccess.allowsWorkbench()) return;
+    if (busy || approvedExport != null || attempt != null || !AppForgeAccess.allowsWorkbench()) return;
     AppForgeSkillZipDialog.work(this, () -> install.runtimeLaunchIntent(task, id), intent -> {
       if (busy || attempt != null || !AppForgeAccess.allowsWorkbench()) return;
       try {
@@ -232,7 +290,7 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
   }
 
   private void prepare() {
-    if (busy || attempt != null || !AppForgeAccess.allowsWorkbench()) return;
+    if (busy || approvedExport != null || attempt != null || !AppForgeAccess.allowsWorkbench()) return;
     boolean canInstall = getPackageManager().canRequestPackageInstalls();
     busy = true;
     launch.setEnabled(false);

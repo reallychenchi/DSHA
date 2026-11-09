@@ -6,7 +6,9 @@ import androidx.annotation.RequiresApi;
 import com.deepseekharness.app.BuildConfig;
 import com.deepseekharness.app.appforge.AppForgeHarnessHistory.Phase;
 import com.deepseekharness.app.backup.AndroidBackupFileSystem;
+import com.deepseekharness.app.backup.BackupControl;
 import com.deepseekharness.app.backup.BackupJson;
+import com.deepseekharness.app.backup.DocumentStreams;
 import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.core.HarnessController;
 import com.deepseekharness.app.core.RuntimeTasks;
@@ -14,6 +16,8 @@ import com.deepseekharness.app.util.AppForgeFixturePatch;
 import com.deepseekharness.app.util.BoundedProcessRunner;
 import com.deepseekharness.app.util.GuestCommandOutcome;
 import com.deepseekharness.app.util.ShellQuote;
+import java.io.DataInputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -21,9 +25,10 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
-import java.util.UUID;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 import org.json.JSONObject;
 
 /** Android 持有审批和签名权，Harness 只处理当前的临时 APK 工作区。 */
@@ -366,7 +371,7 @@ public final class AppForgeHarnessJob {
     return apk;
   }
 
-  Artifact signedArtifact(UUID taskId) throws IOException {
+  public Artifact signedArtifact(UUID taskId) throws IOException {
     synchronized (AppForgeHarnessJob.class) {
       var saved = history().read(taskId);
       if (saved == null || saved.latest().phase() != Phase.READY_TO_INSTALL)
@@ -376,6 +381,32 @@ public final class AppForgeHarnessJob {
       if (!sha.equals(hash(apk))) throw new IOException("APPFORGE_HARNESS_SIGNED_MISMATCH");
       return new Artifact(taskId, saved.inputSha(), sha, AppForgeSigning.harnessTarget(apk));
     }
+  }
+
+  public String exportSignedArtifact(UUID taskId, String expected, Uri destination) throws IOException {
+    if (!"content".equals(destination.getScheme())) throw new IOException("APPFORGE_APK_EXPORT_DESTINATION");
+    var artifact = signedArtifact(taskId);
+    if (!artifact.sha().equals(expected)) throw new IOException("APPFORGE_HARNESS_SIGNED_MISMATCH");
+    byte[] bytes = apkBytes(task(taskId).resolve("harness-output/signed.apk"));
+    if (!expected.equals(AppForgeFixturePatch.digest(bytes)))
+      throw new IOException("APPFORGE_HARNESS_SIGNED_MISMATCH");
+
+    var resolver = context.getContentResolver();
+    var control = new BackupControl(null);
+    try (var output = DocumentStreams.output(resolver, destination, control)) {
+      output.write(bytes);
+    }
+    try (var input = new DataInputStream(DocumentStreams.input(resolver, destination, control))) {
+      byte[] observed = new byte[bytes.length];
+      try {
+        input.readFully(observed);
+      } catch (EOFException truncated) {
+        throw new IOException("APPFORGE_APK_EXPORT_MISMATCH", truncated);
+      }
+      if (input.read() != -1 || !Arrays.equals(bytes, observed))
+        throw new IOException("APPFORGE_APK_EXPORT_MISMATCH");
+    }
+    return expected;
   }
 
   record InstalledArtifact(String sha, long updatedAt) {}
@@ -495,8 +526,12 @@ public final class AppForgeHarnessJob {
   }
 
   private static String hash(Path file) throws IOException {
+    return AppForgeFixturePatch.digest(apkBytes(file));
+  }
+
+  private static byte[] apkBytes(Path file) throws IOException {
     if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > MAX_APK_BYTES)
       throw new IOException("APPFORGE_HARNESS_APK_INVALID");
-    return AppForgeFixturePatch.digest(Files.readAllBytes(file));
+    return Files.readAllBytes(file);
   }
 }
