@@ -62,3 +62,10 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 用户从受限模式查看历史回执。App 重建后接收已有请求的回调；缺少回调的尝试保留为待确认，禁止自动重放。取消与成功可在同一任务内分别查阅。已完成请求的临时 APK 与 URI 授权会回收。
 - OPPO `3bf35552` 上，`AppForge-Sprint1-HarnessInstallReceipt-v2.apk` 安装摘要为 `4c4f3e865550d9e892ae6356b23285862c90096e67b67ff3084a3388daf7c7dc`。从已有签名任务打开系统安装器，先取消，再确认同版本更新。取消后共存 APK 摘要保持原值；确认后与该任务的签名产物 `e365365dccbd82f5f3018896c41d30132332d5803c3d29d292324250682d5103` 一致。ColorOS 两次均返回结果码 `0`。两个独立回执在冷启动后均可查看，对应临时 APK 已清理。两包分别冷启动，文章均可见，广告横幅仅原版可见。原版 APK 摘要保持不变。
 - 最终候选 `AppForge-Sprint1-HarnessInstallReceipt-v3.apk` 在 OPPO 上的摘要为 `10cc118558c13f24677592c565a2ffa54bafd6d0a93041b9d4dab5729d70a374`。55 项定向 JVM 测试通过。重复安装同一份 APK，取消和确认后摘要均保持一致，系统仍都返回 `0`。取消时系统最后更新时间保持原值，确认后推进，回执据此分别记录为取消与安装成功。四次回执的临时 APK 均已清理，原版摘要仍一致，App 回到受限模式。证据位于本地 `build/appforge/sprint1-harness-install/`。本轮使用已签名任务和已有共存包，干净目标首次安装、安装器回调中断后的主动核对仍待补齐。
+
+## E01 同一候选的干净目标首次安装
+
+- 2026-11-09，OPPO PEUM00（`3bf35552`，Android 14、arm64）使用上述 v3 候选。从受限模式进入 App，启动 DSHA，从已安装应用列表选中 `cn.appforge.sprint1.adfixture`。对任务 `d42e08d2-3a7a-4ff9-8700-0ba847711f93` 审批 `fixture_ad_enabled: true → false`。阶段记录依次为 `ANALYZING → REVIEW → BUILDING → READY_TO_INSTALL`，输入摘要与已安装原版一致。
+- 签名产物包名为 `cn.appforge.sprint1.adpatched`，SHA-256 为 `e98e2f6fc9f1b441727a1db7736114dc468de3ed026f89e2ec23603fb8f177cf`。独立工具确认对齐、签名和包名，资源值从 `true` 变为 `false`，DEX 摘要一致。
+- 为取得干净目标，仅备份和重置此前生成的共存夹具，先验证系统包清单及安装路径均无该包。第一次在系统安装器取消，目标仍未安装。第二次通过 ColorOS 首次安装确认，系统记录安装器为 `com.android.packageinstaller`，首次安装和最后更新时间均为本次，两个回执均记录交接前目标未安装。设备安装包的 SHA-256 与该任务签名产物一致。
+- 两包分别冷启动，均显示 `AppForge article`，仅原版显示 `Sponsored fixture banner`。原版一直保留，前后 SHA-256 均为 `1f99c78a2ba3d627e41b17f484c00f9efd3f3646d9e930ebfac8fea5795d2dae`。App 回到受限模式，仍可从任务历史打开两条回执。ADB 用于夹具准备、操作 Android 界面和取证，产品使用普通应用 UID，由系统安装器执行安装。证据位于本地 `build/appforge/sprint1-e01/`。
