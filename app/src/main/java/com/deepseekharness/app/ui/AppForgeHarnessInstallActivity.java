@@ -233,15 +233,14 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
 
   private void prepare() {
     if (busy || attempt != null || !AppForgeAccess.allowsWorkbench()) return;
-    if (!getPackageManager().canRequestPackageInstalls()) {
-      AppForgeInstallFlow.requestSourcePermission(this);
-      return;
-    }
+    boolean canInstall = getPackageManager().canRequestPackageInstalls();
     busy = true;
     launch.setEnabled(false);
     java.util.concurrent.CompletableFuture.supplyAsync(() -> {
       try {
-        return install.prepare(task);
+        if (canInstall) return install.prepare(task);
+        install.checkInstall(task);
+        return null;
       } catch (Exception failure) {
         throw new java.util.concurrent.CompletionException(failure);
       }
@@ -253,6 +252,11 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
       }
       if (error != null) {
         failure(error.getCause() == null ? error : error.getCause());
+        return;
+      }
+      if (receipt == null) {
+        refresh();
+        if (AppForgeAccess.allowsWorkbench()) AppForgeInstallFlow.requestSourcePermission(this);
         return;
       }
       attempt = receipt.attempt();
@@ -304,7 +308,12 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
     String detail = error.getMessage();
     String code = detail != null && detail.matches("APPFORGE_[A-Z_]+") ? detail : "APPFORGE_INSTALL_RECEIPT";
     DiagnosticLog.record(this, code, error.getClass().getSimpleName());
-    AppForgeSkillZipDialog.message(this, t("安装操作失败", "Installation operation failed"), code);
+    String message = code;
+    if ("APPFORGE_HARNESS_TARGET_CONFLICT".equals(code))
+      message = t("目标包名已被签名或版本不同的应用占用，无法覆盖。卸载现有应用可能永久丢失应用数据、登录状态和下载内容。",
+          "An app with a different signer or version already uses this package name and cannot be replaced. "
+              + "Uninstalling it may permanently delete its data, sign-in state, and downloads.") + "\n\n" + code;
+    AppForgeSkillZipDialog.message(this, t("安装操作失败", "Installation operation failed"), message);
     refresh();
   }
 

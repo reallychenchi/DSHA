@@ -77,6 +77,13 @@ public final class AppForgeHarnessInstall {
     }
   }
 
+  public void checkInstall(UUID task) throws Exception {
+    synchronized (LOCK) {
+      if (liveAttempt != null) throw new IOException("APPFORGE_INSTALL_PENDING");
+      job.checkInstall(task);
+    }
+  }
+
   public Receipt read(UUID task, UUID attempt) throws IOException {
     synchronized (LOCK) {
       return store(task).read(task, attempt);

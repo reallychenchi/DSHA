@@ -332,10 +332,7 @@ public final class AppForgeHarnessJob {
   public Path stageInstall(Artifact artifact) throws Exception {
     begin();
     try {
-      verifySource(artifact.taskId(), artifact.inputSha());
-      Path apk = task(artifact.taskId()).resolve("harness-output/signed.apk");
-      if (!hash(apk).equals(artifact.sha())) throw new IOException("APPFORGE_HARNESS_SIGNED_MISMATCH");
-      new AppForgeSigning(context).verifyHarnessInstall(apk, artifact.targetPackage());
+      Path apk = verifiedInstallSource(artifact);
       Path cache = context.getCacheDir().toPath().resolve("appforge-install");
       Files.createDirectories(cache);
       Path copy = Files.createTempFile(cache, "harness-", ".apk");
@@ -350,6 +347,23 @@ public final class AppForgeHarnessJob {
     } finally {
       finish();
     }
+  }
+
+  void checkInstall(UUID taskId) throws Exception {
+    begin();
+    try {
+      verifiedInstallSource(signedArtifact(taskId));
+    } finally {
+      finish();
+    }
+  }
+
+  private Path verifiedInstallSource(Artifact artifact) throws Exception {
+    verifySource(artifact.taskId(), artifact.inputSha());
+    Path apk = task(artifact.taskId()).resolve("harness-output/signed.apk");
+    if (!hash(apk).equals(artifact.sha())) throw new IOException("APPFORGE_HARNESS_SIGNED_MISMATCH");
+    new AppForgeSigning(context).verifyHarnessInstall(apk, artifact.targetPackage());
+    return apk;
   }
 
   Artifact signedArtifact(UUID taskId) throws IOException {
