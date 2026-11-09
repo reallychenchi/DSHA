@@ -39,3 +39,10 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 2026-11-09，在 OPPO PEUM00（Android 14、USB ADB `3bf35552`）验证 `AppForge-Sprint1-Harness-v2.apk`。实际安装摘要 `1dfc65a041c4688e4a9ab5d7e8538bf997276a9250918832f7f5bdb633c4eb7a` 与构建产物一致。13 项定向 JVM 测试通过，既有 Harness 受限工具回归 14 次派发通过。
 - 真机取消审批后记录 `CANCELLED`，无改造输出。新任务经原生界面批准后记录 `APPROVED`，重建、对齐、本地签名并进入 `READY_TO_INSTALL`。宿主独立检查包名、v2 签名、对齐和资源值，改造前后的 `classes.dex` 字节一致。
 - 从 App 打开系统安装器，确认安装完成。共存版安装 APK 摘要 `efe11b51762a1df5d5fd40229fa80d3d8a2c787d15ba14bf18c351afd249ad77` 与签名产物一致。两版分别冷启动，都显示 `AppForge article`。原版仍显示 `Sponsored fixture banner`，共存版不再显示该横幅。原版 `cn.appforge.sprint1.adfixture` 保留，APK 摘要仍为 `1f99c78a2ba3d627e41b17f484c00f9efd3f3646d9e930ebfac8fea5795d2dae`。回执位于本地 `build/appforge/sprint1-harness-device/`。
+
+## 同签名共存更新
+
+- 2026-11-09，OPPO PEUM00（`3bf35552`）安装 `AppForge-Sprint1-CoexistUpdate.apk`，SHA-256 为 `56466b29b5cc4233b524749902231921545c8b196472f183bca1759fa6eebfe2`。13 项定向 JVM 测试通过。App 安装前重新核验签名产物和原版摘要。共存包名已存在时，只允许同签名、同版本交给系统安装器。
+- 从应用列表选中原版，第一次取消审批，无改造输出。第二次批准后进入 `READY_TO_INSTALL`。宿主独立校验了对齐、v2 签名、目标包名、资源布尔值和 DEX 字节一致性。
+- ColorOS 依次显示「已安装相同版本」「重新安装」「安装完成」。更新后的 APK SHA-256 为 `61e747a6117b2bbd6f5ac87cdf842136e2e7079dbcc23f6f316bc57d87290d60`，与该任务的签名产物一致。两版分别冷启动，文章均显示，横幅仅原版显示。原版摘要保持 `1f99c78a2ba3d627e41b17f484c00f9efd3f3646d9e930ebfac8fea5795d2dae`。两包首次安装时间保持一致。回执位于本地 `build/appforge/sprint1-coexist-update-device/`。
+- 这轮是已有共存包的同版本更新。干净目标安装见上一候选的记录，同一候选的干净目标安装、资源失配和中断恢复仍待补齐。

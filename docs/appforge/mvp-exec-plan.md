@@ -7,7 +7,7 @@
 | 阶段 | 当前证据 | 需要补齐 |
 | --- | --- | --- |
 | Sprint 0 | OPPO 上已完成工具链和权限验证。按用户确认的口径，ADB 用于准备、UI 自动化和取证，App 及工具链不依赖 ADB。见 [Sprint 0 证据](sprint-0-evidence.md#sprint-0-退出验证)。 | 在最终候选包回归权限。 |
-| Sprint 1 | 单 APK 提取、Split 拦截、签名冲突、安装取消和固定广告夹具共存安装均有记录。见 [Sprint 1 记录](sprint-1.md)。 | 复跑同一条应用列表选包到冷启动效果的链路。补齐 E01、E04、E05 的记录与中断恢复验证。 |
+| Sprint 1 | 同一候选已从应用列表选包走到系统安装和双包冷启动。单 APK 提取、Split 拦截、签名冲突、安装取消及此前的干净目标首次安装均有记录。见 [Sprint 1 记录](sprint-1.md)。 | 在同一候选补齐 E01 干净目标首次安装、E04 资源不匹配、E05 中断恢复，以及结果页持久化安装回执。 |
 | Sprint 2 | Harness 已能读取随包、本地的文件系统 Skill。 | 接入 ClawHub 查询与获取、GitHub 导入、安装校验、版本锁、管理与 Recipe 匹配。真机覆盖 E06、E08。 |
 | Sprint 3 | 待实施。 | 生成与导出、脱敏和预览、dry-run、用户确认、发布回执与跨设备复用。真机覆盖 E07。 |
 | 公开内测 DoD | 现有记录按候选分散。 | 逐项核对主页面、三种权限模式、任务与安装状态、日志脱敏导出和兼容性矩阵。 |
@@ -18,10 +18,17 @@
 - 新实现复用已安装应用选择器，将所选应用快照交给 Harness 和 APK 提取器。Split 继续在选择器拦截。固定配方遇到其他应用时停止在分析前。
 - OPPO 已安装并复核 `AppForge-Sprint1-AppList.apk`，SHA-256 为 `4e347a5b1722a6f6cf9ac8f3df4fa6dbb647f3226a396d9afdfe465107c2fcf1`。候选签名与上一版一致，APK 对齐和 13 项定向 JVM 测试通过。真机选中自有广告夹具后显示所选包名，DSH 未运行时提示先启动。选中 Sprint 0 文字夹具时在分析前拒绝。
 - 从同一列表入口创建两条任务。取消的任务记录 `CANCELLED`，无改造输出。另一条任务经批准后完成重建和本地签名，进入 `READY_TO_INSTALL`，签名产物 SHA-256 为 `6aa3099ee7d6b22f5723e673dd69baf9e846ef2a7537a44e77421a907b9c3714`。回执保存在本地 `build/appforge/sprint1-app-list-device/`。
-- 下一步补齐当前候选的系统安装及双包冷启动证据。现有去广告共存版仍在设备上，当前安装入口要求目标包名为空。继续时需验证同签名共存版的显式更新，或取得干净共存目标的安装证据，保留原版及其 APK 摘要。
+- `AppForge-Sprint1-CoexistUpdate.apk` 同签名覆盖安装后，从应用列表重跑审批、构建及签名。ColorOS 确认同版本重新安装，安装 APK SHA-256 与同任务签名产物一致。两版冷启动均保留文章，横幅仅原版显示。两个包的首次安装时间分别保持不变，见 [同签名共存更新证据](sprint-1.md#同签名共存更新)。
+- 后续补齐 Sprint 1 剩余异常路径。同时从本地 Skill ZIP 安全预检开始推进 Sprint 2。
 - 当前只使用 `3bf35552` 和自有夹具。跨设备、账号交互和正式发布按实际需要记录待确认项。
 
 ## 已有权限用例证据
 
 - E09 的受限、授权、退出三阶段已有 OPPO 回执。相同的固定 Shell 探针分别被拒绝、执行成功、再次被拒绝。证据覆盖受管入口和同版本候选的冷启动，最终候选的新安装仍需回归。
 - E10 已在同一候选的三个阶段核对 App UID，并观测 Android 对设备所有者专用查询抛出 `SecurityException`。`WRITE_SECURE_SETTINGS` 始终未授予。见 [OPPO 权限回归](sprint-0-evidence.md#oppo-权限回归结果)。
+
+## Sprint 2 接入顺序
+
+1. 先实现本地 Skill ZIP 的有界预检、人工确认、版本记录和启用/停用。复用 `SkillDocument` 的 SKILL.md 校验及 `SkillImports` 的当前用户目录解析。预检阶段不向 Harness 公开文件。先验收目录穿越、软链接和同名冲突。
+2. ClawHub 使用独立的来源适配器，获取版本元数据和归档后进入同一预检。官方 CLI 有搜索、详情和下载命令，普通 `install` 会直接解包，不能作为面向 Harness 目录的安装入口。GitHub 导入解析所选 ref 的 commit，再按目录和摘要交给同一预检。[ClawHub CLI](https://docs.openclaw.ai/clawhub/cli) · [Agent Skills 规范](https://agentskills.io/specification)
+3. 安装、启用和运行分别验收。新增的脚本与权限先展示，更新需显示差异并可回退。以实际 Harness Provider 的加载结果和 Recipe 匹配结果作为执行证据。

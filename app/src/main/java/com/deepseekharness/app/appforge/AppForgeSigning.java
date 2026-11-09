@@ -208,6 +208,14 @@ public final class AppForgeSigning {
     return hash(signed);
   }
 
+  void verifyHarnessInstall(Path apk, String targetPackage) throws Exception {
+    String signer = fingerprint(key(false));
+    verifyEnvelope(apk, signer, targetPackage);
+    PackageInfo current = installed(targetPackage);
+    if (current != null && (current.getLongVersionCode() != 1 || !hasSigner(current, signer)))
+      throw new IOException("APPFORGE_HARNESS_TARGET_CONFLICT");
+  }
+
   private static void verifyEnvelope(Path apk, String signer, String expected) throws Exception {
     hash(apk);
     var result = new ApkVerifier.Builder(apk.toFile()).setMaxCheckedPlatformVersion(Build.VERSION.SDK_INT)

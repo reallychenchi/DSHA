@@ -60,6 +60,8 @@ final class AppForgeHarnessDialog {
     new DshaDialogBuilder(activity)
         .setTitle(UiText.choose("Harness 改造包已签名", "Harness APK signed"))
         .setMessage("READY_TO_INSTALL\n" + AppForgeHarnessJob.TARGET + "\n"
+            + UiText.choose("共存版已安装时，仅允许同签名、同版本更新。\n",
+                "An installed variant can only be updated with the same signer and version.\n")
             + artifact.taskId() + "\nSHA-256 " + artifact.sha())
         .setNegativeButton(android.R.string.cancel, null)
         .setPositiveButton(UiText.choose("安装去广告共存版", "Install side-by-side variant"), (dialog, which) -> {
@@ -104,10 +106,15 @@ final class AppForgeHarnessDialog {
     String code = detail != null && detail.matches("APPFORGE_[A-Z_]+") ? detail : "APPFORGE_HARNESS_FAILED";
     DiagnosticLog.record(activity, code, error.getClass().getSimpleName());
     android.util.Log.e("AppForge", code, error);
-    String description = "APPFORGE_HARNESS_START_REQUIRED".equals(code)
-        ? UiText.choose("请先在「启动」页启动 DSHA，再返回此任务。",
-            "Start DSHA on the Launch tab before returning to this task.")
-        : code;
+    String description = switch (code) {
+      case "APPFORGE_HARNESS_START_REQUIRED" ->
+          UiText.choose("请先在「启动」页启动 DSHA，再返回此任务。",
+              "Start DSHA on the Launch tab before returning to this task.");
+      case "APPFORGE_HARNESS_TARGET_CONFLICT" ->
+          UiText.choose("共存包名已被不同签名或版本占用，已停止安装。",
+              "The variant package has a different signer or version. Installation was blocked.");
+      default -> code;
+    };
     message(activity, UiText.choose("Harness 任务失败", "Harness task failed"), description);
   }
 

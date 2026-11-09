@@ -1,7 +1,6 @@
 package com.deepseekharness.app.appforge;
 
 import android.content.Context;
-import android.content.pm.PackageManager;
 import androidx.annotation.RequiresApi;
 import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.core.HarnessController;
@@ -134,14 +133,9 @@ public final class AppForgeHarnessJob {
     begin();
     try {
       requireOriginal(artifact.inputSha());
-      try {
-        context.getPackageManager().getPackageInfo(TARGET, 0);
-        throw new IOException("APPFORGE_HARNESS_TARGET_ALREADY_INSTALLED");
-      } catch (PackageManager.NameNotFoundException expected) {
-        // 独立包名必须尚未安装。
-      }
       Path apk = task(artifact.taskId()).resolve("harness-output/signed.apk");
       if (!hash(apk).equals(artifact.sha())) throw new IOException("APPFORGE_HARNESS_SIGNED_MISMATCH");
+      new AppForgeSigning(context).verifyHarnessInstall(apk, TARGET);
       Path cache = context.getCacheDir().toPath().resolve("appforge-install");
       Files.createDirectories(cache);
       Path copy = Files.createTempFile(cache, "harness-", ".apk");
