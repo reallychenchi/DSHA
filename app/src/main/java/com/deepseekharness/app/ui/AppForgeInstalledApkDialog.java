@@ -3,7 +3,21 @@ package com.deepseekharness.app.ui;
 import android.content.Intent;
 import android.net.Uri;
 import android.provider.Settings;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.TextView;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
 import com.deepseekharness.app.appforge.AppForgeApkStore;
@@ -11,9 +25,12 @@ import com.deepseekharness.app.appforge.AppForgeAppInventory;
 import com.deepseekharness.app.core.DiagnosticLog;
 import com.deepseekharness.app.util.UiText;
 import java.io.IOException;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /** 从系统可见应用中选择单 APK，并由用户发起私有只读提取。 */
 @RequiresApi(30)
@@ -41,25 +58,105 @@ final class AppForgeInstalledApkDialog {
             noVisibleApps(activity);
             return;
           }
-          String[] labels = entries.stream().map(entry -> entry.label() + "\n"
-              + entry.packageName() + " · " + entry.versionCode() + " · "
-              + (entry.splitCount() == 0 ? "APK" : "Split (" + entry.splitCount() + ")"))
-              .toArray(String[]::new);
-          new DshaDialogBuilder(activity)
-              .setTitle(UiText.choose("选择已安装应用", "Select installed app"))
-              .setItems(labels, (dialog, index) -> {
-                var selected = entries.get(index);
-                if (selected.splitCount() != 0) {
-                  message(activity, selected.label(), UiText.choose(
-                      "此应用包含拆分 APK，当前单 APK 流程不处理这类应用。",
-                      "This app contains split APKs. The single APK flow does not support it."));
-                  return;
-                }
-                onSelected.accept(inventory, selected);
-              })
-              .setNegativeButton(android.R.string.cancel, null)
-              .show();
+          showPicker(activity, entries, selected -> {
+            if (selected.splitCount() != 0) {
+              message(activity, selected.label(), UiText.choose(
+                  "此应用包含拆分 APK，当前单 APK 流程不处理这类应用。",
+                  "This app contains split APKs. The single APK flow does not support it."));
+              return;
+            }
+            onSelected.accept(inventory, selected);
+          });
         }));
+  }
+
+  private record AppRow(AppForgeAppInventory.Entry entry) {
+    @Override public String toString() {
+      return entry.label() + "\n" + entry.packageName() + " · " + entry.versionCode() + " · "
+          + (entry.splitCount() == 0 ? "APK" : "Split (" + entry.splitCount() + ")");
+    }
+
+    boolean matches(String term) {
+      return entry.label().toLowerCase(Locale.ROOT).contains(term)
+          || entry.packageName().toLowerCase(Locale.ROOT).contains(term);
+    }
+  }
+
+  private static void showPicker(AppCompatActivity activity, List<AppForgeAppInventory.Entry> entries,
+      Consumer<AppForgeAppInventory.Entry> onSelected) {
+    var builder = new DshaDialogBuilder(activity);
+    var context = builder.getContext();
+    boolean compact = context.getResources().getConfiguration().screenHeightDp < 600;
+    var body = new LinearLayout(context);
+    body.setOrientation(LinearLayout.VERTICAL);
+    body.setAccessibilityPaneTitle(UiText.choose("选择已安装应用", "Select installed app"));
+    int padding = Math.round(20 * context.getResources().getDisplayMetrics().density);
+    body.setPadding(padding, 0, padding, 0);
+    var controls = new LinearLayout(context);
+    controls.setGravity(Gravity.CENTER_VERTICAL);
+    var search = new EditText(context);
+    search.setSingleLine(true);
+    search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+    search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+    search.setOnEditorActionListener((view, action, event) -> {
+      if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+      context.getSystemService(InputMethodManager.class)
+          .hideSoftInputFromWindow(view.getWindowToken(), 0);
+      return true;
+    });
+    search.setHint(UiText.choose("搜索应用名或包名", "App name or package"));
+    controls.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
+    var cancel = new Button(context, null, android.R.attr.borderlessButtonStyle);
+    cancel.setText(android.R.string.cancel);
+    controls.addView(cancel);
+    body.addView(controls, new LinearLayout.LayoutParams(-1, -2));
+
+    var rows = entries.stream().map(AppRow::new).collect(java.util.stream.Collectors.toList());
+    var adapter = new ArrayAdapter<AppRow>(context, android.R.layout.simple_list_item_1);
+    adapter.addAll(rows);
+    var list = new ListView(context);
+    list.setAdapter(adapter);
+    var empty = new TextView(context);
+    empty.setGravity(Gravity.CENTER);
+    empty.setText(UiText.choose("没有匹配的应用", "No matching apps"));
+    var results = new FrameLayout(context);
+    results.addView(list, new FrameLayout.LayoutParams(-1, -1));
+    results.addView(empty, new FrameLayout.LayoutParams(-1, -1));
+    list.setEmptyView(empty);
+    int listHeight = Math.round(280 * context.getResources().getDisplayMetrics().density);
+    body.addView(results, new LinearLayout.LayoutParams(-1, compact ? 0 : listHeight, 1));
+
+    search.addTextChangedListener(new TextWatcher() {
+      @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+      @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+        String term = s.toString().trim().toLowerCase(Locale.ROOT);
+        adapter.setNotifyOnChange(false);
+        adapter.clear();
+        adapter.addAll(rows.stream().filter(row -> row.matches(term))
+            .collect(java.util.stream.Collectors.toList()));
+        adapter.notifyDataSetChanged();
+        list.setSelection(0);
+      }
+      @Override public void afterTextChanged(Editable value) {}
+    });
+    var dialog = (compact ? builder : builder.setView(body)).create();
+    cancel.setOnClickListener(view -> dialog.cancel());
+    list.setOnItemClickListener((parent, view, position, id) -> {
+      var row = adapter.getItem(position);
+      dialog.dismiss();
+      onSelected.accept(row.entry());
+    });
+    var window = dialog.getWindow();
+    if (window != null)
+      window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+          | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    dialog.show();
+    if (compact && window != null) {
+      // 短屏键盘打开后直接把可用窗口交给列表，避免弹窗面板二次压缩内容。
+      dialog.setContentView(body);
+      window.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+      window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+    }
   }
 
   private static void noVisibleApps(AppCompatActivity activity) {
