@@ -115,8 +115,10 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 ## F04 自有夹具名称替换
 
 - 从「AppForge 工作台 → 应用 → 修改自有夹具名称」选择广告夹具。审核把 `AppForge Ad Fixture` 改为 `AppForge Renamed Fixture` 的固定计划，以及独立共存包名 `cn.appforge.sprint1.labelpatched`。任务沿用 Harness 的输入校验、审批、重建、签名、安装回执与脱敏日志。该计划在安装后核对应用名称、正文和广告横幅。Skill 草稿生成仍覆盖去广告任务。
-- 宿主从自有夹具解包，用实际名称修改模块处理清单后重建。验证应用名和包名、广告开关仍为 `true`、DEX 与原版逐字节一致、原版摘要一致。使用临时 QA 证书的宿主 APK 通过 16 KiB 对齐和 v2 签名检查。证据在本地 `build/appforge/fixture-label/`。Android 端从审批到系统安装与名称、正文和横幅的效果验证仍待完成。
+- 宿主从自有夹具解包，用实际名称修改模块处理清单后重建。验证应用名和包名、广告开关仍为 `true`、DEX 与原版逐字节一致、原版摘要一致。使用临时 QA 证书的宿主 APK 通过 16 KiB 对齐和 v2 签名检查。证据在本地 `build/appforge/fixture-label/`。
 - Standard AppForge 离线候选构建通过。JVM 回归 58 项通过、6 项跳过，覆盖改名与去广告的审批类型、共存包名和日志分离。
+- 独立 Android 15/API 35 arm64 模拟器以非调试候选 `AppForge-Standard-Label-QA.apk` 从受限模式完成无默认网络首启。候选 APK 与安装件 SHA-256 均为 `a6bbe31d4f7819c2cf1a7acdfc4f6dcf9338a65a9defbe237b8d4b0b6fe456da`。从工作台应用列表选择自有原版，批准任务 `40450685-9f7d-444a-92e7-7aa41a2a3249` 的改名计划。签名产物摘要为 `6f1079a2774eeb1fdb44305e6ddc87ff8b9160eb47313e0bd5fe5017918864e3`。第一次从系统安装器取消，目标包未安装。第二次确认后，系统安装件、拉取件和任务签名产物摘要一致。宿主复核安装件的 v2 签名、对齐、标签、广告开关和 DEX。
+- 系统启动器同时显示 `AppForge Ad Fixture` 和 `AppForge Renamed Fixture`。两版打开后都显示正文和广告横幅，原版 APK 摘要保持一致，同一任务的回执记录启动与效果通过。ADB 用于模拟器准备、界面操作及取证。截图、回执和摘要位于本地 `build/appforge/fixture-label/emulator-qa/`。OPPO 真机仍需复验。
 
 ## F03 自有夹具的模型规划
 
