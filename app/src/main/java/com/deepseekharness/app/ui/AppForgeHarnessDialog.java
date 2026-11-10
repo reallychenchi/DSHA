@@ -338,6 +338,18 @@ final class AppForgeHarnessDialog {
       case AppForgeHarnessJob.BUILD_RESOURCE_MISMATCH ->
           UiText.choose("构建已停止。重新检查发现目标广告资源与配方不匹配。",
               "Build stopped. The ad resource failed the recipe check.");
+      case AppForgeHarnessJob.BUILD_AAPT2_UNAVAILABLE ->
+          UiText.choose("此设备未能运行包内 AAPT2。构建已停止，可从任务记录导出日志。",
+              "The bundled AAPT2 could not run on this device. Build stopped. Export the log from task history.");
+      case AppForgeHarnessJob.BUILD_DECODE_FAILED ->
+          UiText.choose("构建前重新解包失败。请从任务记录查看失败信息。",
+              "APK decoding failed before rebuilding. See the failure in task history.");
+      case AppForgeHarnessJob.BUILD_REBUILD_FAILED ->
+          UiText.choose("Apktool 未能重新打包 APK。请从任务记录查看失败信息。",
+              "Apktool could not rebuild the APK. See the failure in task history.");
+      case AppForgeHarnessJob.BUILD_OUTPUT_CHECK_FAILED ->
+          UiText.choose("重建包未通过包身份或资源校验，未进入签名阶段。",
+              "The rebuilt APK failed package identity or resource verification. Signing did not start.");
       case "APPFORGE_SPLIT_UNSUPPORTED" ->
           UiText.choose("此改造入口支持单个 APK。检测到拆分 APK 或 APK 集合。",
               "This workflow supports one APK. A split APK or APK set was detected.");

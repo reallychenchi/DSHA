@@ -49,6 +49,11 @@ public final class AppForgeHarnessJob {
   private static final String RUNNER = "appforge-harness.mjs";
   private static final String MARKER = "APPFORGE_HARNESS ";
   private static final String MODEL_ERROR = "APPFORGE_HARNESS_MODEL_ERROR ";
+  private static final String BUILD_ERROR = "APPFORGE_HARNESS_BUILD_ERROR ";
+  public static final String BUILD_AAPT2_UNAVAILABLE = "APPFORGE_HARNESS_BUILD_AAPT2_UNAVAILABLE";
+  public static final String BUILD_DECODE_FAILED = "APPFORGE_HARNESS_BUILD_DECODE_FAILED";
+  public static final String BUILD_REBUILD_FAILED = "APPFORGE_HARNESS_BUILD_REBUILD_FAILED";
+  public static final String BUILD_OUTPUT_CHECK_FAILED = "APPFORGE_HARNESS_BUILD_OUTPUT_CHECK_FAILED";
   private static final String MODEL_KEY = "APPFORGE_PATCH_MODEL_KEY";
   private static final String MODEL_REQUEST = "APPFORGE_PATCH_MODEL_REQUEST";
   private static final String MODEL_REPLANS = "APPFORGE_PATCH_MODEL_REPLANS";
@@ -566,6 +571,20 @@ public final class AppForgeHarnessJob {
       if ("analyze".equals(phase) && modelErrors.size() == 1) {
         String code = modelErrors.get(0).substring(MODEL_ERROR.length());
         if (code.matches("APPFORGE_MODEL_[A-Z_]{1,60}")) throw new IOException(code);
+      }
+      if ("build".equals(phase)) {
+        var buildErrors = AppForgeText.lines(result.output)
+            .filter(line -> line.startsWith(BUILD_ERROR)).collect(Collectors.toList());
+        if (buildErrors.size() == 1) {
+          String code = switch (buildErrors.get(0).substring(BUILD_ERROR.length())) {
+            case "AAPT2_UNAVAILABLE" -> BUILD_AAPT2_UNAVAILABLE;
+            case "DECODE_FAILED" -> BUILD_DECODE_FAILED;
+            case "REBUILD_FAILED" -> BUILD_REBUILD_FAILED;
+            case "OUTPUT_CHECK_FAILED" -> BUILD_OUTPUT_CHECK_FAILED;
+            default -> null;
+          };
+          if (code != null) throw new IOException(code);
+        }
       }
     }
     return GuestCommandOutcome.requireCompleted(result, "APPFORGE_HARNESS");

@@ -104,6 +104,16 @@ async function decode(name, signal) {
 
 let resourceMismatch = false;
 let modelFailure;
+let buildFailure;
+async function buildStep(code, signal, action) {
+  try {
+    return await action();
+  } catch (error) {
+    if (!signal.aborted) buildFailure = code;
+    throw error;
+  }
+}
+
 function rejectAdFlag() {
   resourceMismatch = true;
   throw Error(mismatchReceipt);
@@ -217,7 +227,8 @@ try {
     register('appforge_build_apk', 'Apply the approved fixture recipe and rebuild a side-by-side APK.',
         async (_args, { signal }) => {
           await inputDigest();
-          const { tree, framework } = await decode('build', signal);
+          await buildStep('AAPT2_UNAVAILABLE', signal, () => run(aapt, ['version'], signal));
+          const { tree, framework } = await buildStep('DECODE_FAILED', signal, () => decode('build', signal));
           const flag = await findAdFlag(tree);
           await writeFile(flag.file, flag.xml.replace(flag.old, flag.old.replace('>true<', '>false<')));
           const manifest = join(tree, 'AndroidManifest.xml');
@@ -226,11 +237,14 @@ try {
           if (xml.split(old).length !== 2) throw Error('APPFORGE_HARNESS_MANIFEST_MISMATCH');
           await writeFile(manifest, xml.replace(old, `package="${targetPackage}"`));
           const apk = join(directory, 'rebuilt.apk');
-          await apktool(['b', '-p', framework, '--aapt', aapt, '-o', apk, tree], signal);
-          await checkIdentity(apk, targetPackage, signal);
-          const resources = await run(aapt, ['dump', 'resources', apk], signal);
-          if (!/bool\/fixture_ad_enabled[^\n]*\n[^\n]*false/.test(resources))
-            throw Error('APPFORGE_HARNESS_AD_FLAG_NOT_DISABLED');
+          await buildStep('REBUILD_FAILED', signal,
+            () => apktool(['b', '-p', framework, '--aapt', aapt, '-o', apk, tree], signal));
+          await buildStep('OUTPUT_CHECK_FAILED', signal, async () => {
+            await checkIdentity(apk, targetPackage, signal);
+            const resources = await run(aapt, ['dump', 'resources', apk], signal);
+            if (!/bool\/fixture_ad_enabled[^\n]*\n[^\n]*false/.test(resources))
+              throw Error('APPFORGE_HARNESS_AD_FLAG_NOT_DISABLED');
+          });
           await inputDigest();
           return { unsignedSha: sha(await readFile(apk)), approval };
         });
@@ -240,6 +254,7 @@ try {
 } catch (error) {
   if (resourceMismatch) console.log(`${mismatchReceipt} ${phase}`);
   else if (modelFailure) console.log('APPFORGE_HARNESS_MODEL_ERROR ' + modelFailure);
+  else if (buildFailure) console.log('APPFORGE_HARNESS_BUILD_ERROR ' + buildFailure);
   else throw error;
   process.exitCode = 1;
 } finally {

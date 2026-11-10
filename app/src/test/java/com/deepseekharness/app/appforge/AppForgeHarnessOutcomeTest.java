@@ -38,8 +38,39 @@ public class AppForgeHarnessOutcomeTest {
         .getMessage().startsWith("APPFORGE_HARNESS_EXIT_1"));
   }
 
+  @Test
+  public void buildFailureRetainsOnlyOneAllowlistedStageFromFailedBuilds() throws Exception {
+    String marker = "APPFORGE_HARNESS_BUILD_ERROR ";
+    var codes = java.util.Map.of(
+        "AAPT2_UNAVAILABLE", AppForgeHarnessJob.BUILD_AAPT2_UNAVAILABLE,
+        "DECODE_FAILED", AppForgeHarnessJob.BUILD_DECODE_FAILED,
+        "REBUILD_FAILED", AppForgeHarnessJob.BUILD_REBUILD_FAILED,
+        "OUTPUT_CHECK_FAILED", AppForgeHarnessJob.BUILD_OUTPUT_CHECK_FAILED);
+    for (var entry : codes.entrySet()) {
+      var result = failure(marker + entry.getKey() + "\n");
+      assertEquals(entry.getValue(), assertThrows(IOException.class,
+          () -> AppForgeHarnessJob.requireGuestOutput(result, "build")).getMessage());
+    }
+    String receipt = marker + "AAPT2_UNAVAILABLE\n";
+    var wrongPhase = failure(receipt);
+    assertTrue(assertThrows(IOException.class, () -> AppForgeHarnessJob.requireGuestOutput(wrongPhase, "analyze"))
+        .getMessage().startsWith("APPFORGE_HARNESS_EXIT_1"));
+    for (String text : java.util.List.of(receipt + receipt, marker + "OTHER_FAILURE\n",
+        marker + "AAPT2_UNAVAILABLE extra\n")) {
+      var result = failure(text);
+      assertTrue(assertThrows(IOException.class, () -> AppForgeHarnessJob.requireGuestOutput(result, "build"))
+          .getMessage().startsWith("APPFORGE_HARNESS_EXIT_1"));
+    }
+    assertEquals(receipt, AppForgeHarnessJob.requireGuestOutput(process(receipt, 0), "build"));
+  }
+
   private static BoundedProcessRunner.Result failure(String receipt) throws Exception {
-    var child = new ProcessBuilder("sh", "-c", "printf '%s' \"$1\"; exit 1", "fixture", receipt)
+    return process(receipt, 1);
+  }
+
+  private static BoundedProcessRunner.Result process(String receipt, int exitCode) throws Exception {
+    var child = new ProcessBuilder("sh", "-c", "printf '%s' \"$1\"; exit \"$2\"",
+        "fixture", receipt, Integer.toString(exitCode))
         .redirectErrorStream(true).start();
     return BoundedProcessRunner.collect(child, 5_000, 4096, Process::destroyForcibly);
   }
