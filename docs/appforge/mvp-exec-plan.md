@@ -132,6 +132,7 @@
 - 提交前回执保存审核文件的摘要。平台报告已公开后，用户可在回执页点「核验公开下载」。App 匿名按作者和版本读取公开清单，再校验下载的实际文件，并单独记录平台 ZIP 的 SHA-256。检查使用提交时的文件范围和摘要，支持提交后编辑草稿或断开账号。旧回执仍可查平台状态，其中缺失的文件摘要保留为空。
 - AppForge 与 Skills 共 56 项定向 JVM 测试及 AppForge Lint Vital 通过。模拟接口覆盖提交后修改草稿、旧回执、未公开时拦截、断开账号、公开下载不可用及文件清单失配。现有 ZIP 字节完整性测试继续覆盖缺失、修改和多余文件。实际作者提交和公开下载留待 E07 真机联测。
 - 本地 QA 候选 `AppForge-Standard-PublicArchive-QA.apk` 通过离线构建、签名、16 KiB 对齐和包身份检查，SHA-256 为 `300ec68ba10c8e4a101725c237ca53db768336aaabab5f516091e5c091e06cb8`，签名证书与既有独立候选一致。证据位于本地 `build/appforge/public-archive-verification/`。已在 OPPO 同签名覆盖并核对摘要，公开发布及下载核验仍待账号和联网联测。[同一候选的 E01 预检](standard-candidate.md#公开下载核验候选的-oppo-预检)
+- 使用该候选的 Standard AppForge 编译类，在宿主 Java 17 直接调用生产匿名 HTTPS 核验入口。以此前 Android E06 留存的文件摘要为基线，[steipete/weather 1.0.0](https://clawhub.ai/steipete/skills/weather) 的实时下载 ZIP SHA-256 为 `b0154d7467bbb145c6b5f145aed9b108ae99a89c160ca686dd5c2010c5a81daf`，两份文件与基线匹配。替换期望的 `skill-card.md` 摘要后返回 `APPFORGE_PUBLISH_CONTENT_MISMATCH`。证据位于本地 `build/appforge/public-archive-verification/live-public-regression/`。E07 仍待自有版本提交、真机下载及复用。
 
 ## Sprint 3 ClawHub 设备码授权
 
