@@ -165,6 +165,11 @@ public final class AppForgeWorkbenchActivity extends AppCompatActivity {
         .setOnClickListener(v -> AppForgeInstalledApkDialog.openPermissionSettings(this));
     button(t("安装来源设置", "Installer source settings"))
         .setOnClickListener(v -> AppForgeInstallFlow.openSourceSettings(this));
+    var signing = button(t("本地签名身份", "Local signing identity"));
+    signing.setEnabled(AppForgeAccess.allowsWorkbench());
+    signing.setOnClickListener(v -> {
+      if (AppForgeAccess.allowsWorkbench()) AppForgeSigningIdentityActivity.open(this);
+    });
     button(t("AppForge 操作日志", "AppForge operation log"))
         .setOnClickListener(v -> AppForgeTaskLogActivity.openOperations(this));
   }

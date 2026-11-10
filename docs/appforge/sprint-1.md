@@ -73,7 +73,9 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 现有签名别名 `appforge.sprint1.local-apk-signing` 由 Android Keystore 直接生成。系统私钥不可导出。可备份身份须在导入 Keystore 之前准备加密备份。既有签名别名继续服务历史包与更新。[Android Keystore](https://developer.android.com/privacy-and-security/keystore)
 - 在独立 Android 15/API 35 arm64 模拟器，隔离探针读取加密 PKCS#12 自有夹具，使用 `KeyProtection` 导入，签出 v2 APK。删除探针导入别名后，将同一加密包中的身份重新导入并签出第二版。宿主复核两包的签名证书 SHA-256 相同，导入后 Keystore 私钥不可导出，探针另外生成的原生 Keystore 证书保持一致。
 - Package Manager 拒绝了同包名、异签名的第二版，已安装版本及摘要保持原值。用重新导入身份签出的第二版覆盖第一版成功，UID 和首次安装时间一致。APK 安装由 ADB 驱动；覆盖实验使用独立测试包 `cn.appforge.signerfixture`。初次无代码夹具因缺少 `android:hasCode="false"` 被系统拒绝，修正声明后复跑。探针与临时密钥已清理，脱敏回执位于本地 `build/appforge/signer-portability/`。
-- 产品下一步是在首次签名前支持显式创建或恢复可备份身份。加密备份和证书摘要校验须先于导入，不在 Skill、日志或发布归档包含私钥。已存在的签名或已安装改造包与恢复证书失配时，保留原签名并明确提示。中断时应允许使用同一备份继续恢复。产品入口、加密归档格式及 Android 11 最低版本联测仍待实现。
+- 产品入口位于「AppForge 工作台 → 我的 → 本地签名身份」。完全访问下，首次签名前可选择创建可备份身份或恢复 `.dshasigner`。创建使用 RSA 2048 和自签名证书，复用 PBKDF2-HMAC-SHA256 与 AES-256-GCM 加密实现。恢复校验归档类型、证书与私钥配对、已安装改造包证书，然后导入 Android Keystore。已存在的设备专用签名保持原证书。用户未选择可备份身份时，首次签名沿用原有设备专用签名流程。
+- 加密备份先写入私有免备份目录。Keystore 导入中断时可从本机加密文件继续恢复，签名入口阻止自动生成新身份。用户通过系统文件选择器显式保存加密副本，保存前绑定摘要并读回核对。Skill、日志和发布归档不包含签名密钥。备份密码需要用户自行保管。
+- Standard 离线构建通过，JVM 回归 60 项通过、6 项跳过。独立 Android 11/API 30 arm64 模拟器对同一非调试候选执行 AppForge 实际实现的仪器测试，覆盖创建、Android 内容提供者保存与读回、本机待恢复拦截签名、继续恢复、错误密码、外部恢复、同证书签名和保护设备专用证书。仪器测试通过，使用临时自有夹具和生成的身份，证据在本地 `build/appforge/portable-signer/`。签名设置页和系统文件选择器的交互、跨真机恢复仍待验收。
 
 ## E01 同一候选的干净目标首次安装
 

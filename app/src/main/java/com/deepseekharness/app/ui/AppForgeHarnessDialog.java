@@ -356,6 +356,9 @@ final class AppForgeHarnessDialog {
       case "APPFORGE_HARNESS_TARGET_CONFLICT" ->
           UiText.choose("共存包名已被不同签名或版本占用，已停止安装。",
               "The variant package has a different signer or version. Installation was blocked.");
+      case "APPFORGE_SIGNER_RESTORE_PENDING" ->
+          UiText.choose("签名恢复尚未完成。请在「我的 → 本地签名身份」继续恢复。",
+              "Finish restoring the signing identity under Profile → Local signing identity.");
       case AppForgeHarnessJob.ANALYZE_RESOURCE_MISMATCH ->
           UiText.choose("分析已停止。目标资源缺失或与配方不匹配。",
               "Analysis stopped. A target resource is missing or does not match the recipe.");

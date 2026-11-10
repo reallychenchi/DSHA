@@ -38,7 +38,7 @@ import javax.security.auth.x500.X500Principal;
 public final class AppForgeSigning {
   public record Receipt(UUID task, String signer, String conflictSha, String installSha, boolean installed) {}
 
-  private static final String ALIAS = "appforge.sprint1.local-apk-signing";
+  static final String ALIAS = "appforge.sprint1.local-apk-signing";
   private static final String KEYSTORE = "AndroidKeyStore";
   private static final String CONFLICT = "same-package.apk";
   private static final String COEXIST = "side-by-side.apk";
@@ -62,7 +62,7 @@ public final class AppForgeSigning {
     var work = approvedWork(task);
     var directory = work.resolveSibling("signed");
     if (Files.exists(directory, LinkOption.NOFOLLOW_LINKS)) return inspect(task);
-    var signer = key(true);
+    var signer = keyForSigning();
     String fingerprint = fingerprint(signer);
     requireOriginal(fingerprint);
     Path stage = Files.createTempDirectory(work.getParent(), ".sign-");
@@ -91,7 +91,7 @@ public final class AppForgeSigning {
     Path work = approvedWork(task);
     Path signed = work.resolveSibling("signed");
     if (!Files.exists(signed, LinkOption.NOFOLLOW_LINKS)) return null;
-    return verify(task, work, signed, fingerprint(key(false)));
+    return verify(task, work, signed, fingerprint(existingKey(keyStore())));
   }
 
   public Path stageInstall(Receipt requested) throws Exception {
@@ -124,25 +124,37 @@ public final class AppForgeSigning {
     }
   }
 
-  private static synchronized KeyStore.PrivateKeyEntry key(boolean create) throws Exception {
+  static KeyStore keyStore() throws Exception {
     var store = KeyStore.getInstance(KEYSTORE);
     store.load(null);
-    if (!store.containsAlias(ALIAS) && create) {
-      var generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, KEYSTORE);
-      generator.initialize(new KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
-          .setKeySize(2048)
-          .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA512)
-          .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1, KeyProperties.SIGNATURE_PADDING_RSA_PSS)
-          .setCertificateSubject(new X500Principal("CN=AppForge Local APK"))
-          .build());
-      generator.generateKeyPair();
+    return store;
+  }
+
+  private KeyStore.PrivateKeyEntry keyForSigning() throws Exception {
+    synchronized (AppForgeSigning.class) {
+      var store = keyStore();
+      if (!store.containsAlias(ALIAS)) {
+        if (AppForgeSigningIdentity.hasBackup(context)) throw new IOException("APPFORGE_SIGNER_RESTORE_PENDING");
+        var generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, KEYSTORE);
+        generator.initialize(new KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
+            .setKeySize(2048)
+            .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA512)
+            .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1, KeyProperties.SIGNATURE_PADDING_RSA_PSS)
+            .setCertificateSubject(new X500Principal("CN=AppForge Local APK"))
+            .build());
+        generator.generateKeyPair();
+      }
+      return existingKey(store);
     }
+  }
+
+  private static KeyStore.PrivateKeyEntry existingKey(KeyStore store) throws Exception {
     var entry = store.getEntry(ALIAS, null);
     if (!(entry instanceof KeyStore.PrivateKeyEntry signer)) throw new IOException("APPFORGE_SIGNER_UNAVAILABLE");
     return signer;
   }
 
-  private static String fingerprint(KeyStore.PrivateKeyEntry signer) throws Exception {
+  static String fingerprint(KeyStore.PrivateKeyEntry signer) throws Exception {
     return AppForgeFixturePatch.digest(signer.getCertificate().getEncoded());
   }
 
@@ -202,8 +214,8 @@ public final class AppForgeSigning {
 
   record HarnessSignature(String apkSha256, String signerSha256) {}
 
-  static HarnessSignature signHarnessVariant(Path work, Path signed, String expectedPackage) throws Exception {
-    var signer = key(true);
+  HarnessSignature signHarnessVariant(Path work, Path signed, String expectedPackage) throws Exception {
+    var signer = keyForSigning();
     String signerSha = fingerprint(signer);
     sign(work, signed, signer);
     verifyEnvelope(signed, signerSha, expectedPackage);
@@ -214,7 +226,7 @@ public final class AppForgeSigning {
   void verifyHarnessInstall(Path apk, String targetPackage) throws Exception {
     if (!AppForgeHarnessJob.supportedTarget(targetPackage))
       throw new IOException("APPFORGE_APK_IDENTITY_MISMATCH");
-    String signer = fingerprint(key(false));
+    String signer = fingerprint(existingKey(keyStore()));
     verifyEnvelope(apk, signer, targetPackage);
     PackageInfo current = installed(targetPackage);
     if (current != null && (current.getLongVersionCode() != 1 || !hasSigner(current, signer)))
@@ -235,7 +247,7 @@ public final class AppForgeSigning {
   static void verifyHarnessDraftSource(Path original, String originalSigner, Path unsigned, Path signed,
       String targetPackage) throws Exception {
     verifyEnvelope(original, originalSigner, AppForgeHarnessJob.SOURCE, false);
-    verifyEnvelope(signed, fingerprint(key(false)), targetPackage);
+    verifyEnvelope(signed, fingerprint(existingKey(keyStore())), targetPackage);
     verifyPayload(unsigned, signed, false);
   }
 

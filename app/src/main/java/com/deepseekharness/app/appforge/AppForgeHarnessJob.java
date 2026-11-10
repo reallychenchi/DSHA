@@ -320,7 +320,7 @@ public final class AppForgeHarnessJob {
         throw new IOException("APPFORGE_HARNESS_ARTIFACT_MISMATCH");
       Path signed = dir.resolve("signed.apk");
       String target = plan.change().target();
-      var signature = AppForgeSigning.signHarnessVariant(staged, signed, target);
+      var signature = new AppForgeSigning(context).signHarnessVariant(staged, signed, target);
       String sha = signature.apkSha256();
       verifySource(plan.taskId(), plan.inputSha());
       Files.write(dir.resolve("signed.sha256"), sha.getBytes(StandardCharsets.UTF_8),

@@ -4,5 +4,6 @@
         <package android:name="cn.appforge.sprint1.adpatched" />
         <package android:name="cn.appforge.sprint1.adpatched.standard" />
         <package android:name="cn.appforge.sprint1.labelpatched" />
+        <package android:name="cn.appforge.sprint1.modified" />
     </queries>
 </manifest>
