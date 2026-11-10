@@ -126,23 +126,26 @@ public final class AppForgeTaskLogActivity extends AppCompatActivity {
   }
 
   private void review(Snapshot report, boolean recovery) {
-    var dialog = new DshaDialogBuilder(this)
-        .setTitle(recovery ? UiText.choose("审核重建资料", "Review rebuild material")
-            : task == null ? UiText.choose("审核脱敏操作日志", "Review redacted operation log")
-            : UiText.choose("审核脱敏任务日志", "Review redacted task log"))
-        .setMessage(report.summary() + "\nSHA-256 " + report.sha())
-        .setNegativeButton(android.R.string.cancel, null)
-        .setPositiveButton(UiText.choose("确认导出", "Confirm export"), (window, which) -> {
-          if (approved != null || !exportButton.isEnabled()) return;
-          approved = report.sha();
-          approvedRecovery = recovery;
-          setActionsEnabled(false);
-          if (recovery) recoveryExporter.launch("AppForge-rebuild-" + task + ".zip");
-          else exporter.launch(task == null ? "AppForge-operations.json" : "AppForge-task-" + task + ".json");
-        });
-    if (!recovery) dialog.setNeutralButton(UiText.choose("查看 JSON 正文", "Review JSON contents"),
-        (window, which) -> preview(report, new String(report.bytes(), StandardCharsets.UTF_8), 0));
-    dialog.show();
+    String title = recovery ? UiText.choose("审核重建资料", "Review rebuild material")
+        : task == null ? UiText.choose("审核脱敏操作日志", "Review redacted operation log")
+        : UiText.choose("审核脱敏任务日志", "Review redacted task log");
+    var page = logPage(title, report.summary() + "\nSHA-256 " + report.sha());
+    var dialog = CardSheet.create(this, page);
+    if (!recovery) page.button(page.footer, UiText.choose("查看 JSON 正文", "Review JSON contents"), false, () -> {
+      dialog.dismiss();
+      preview(report, new String(report.bytes(), StandardCharsets.UTF_8), 0);
+    });
+    page.button(page.footer, UiText.choose("确认导出", "Confirm export"), true, () -> {
+      dialog.dismiss();
+      if (approved != null || !exportButton.isEnabled()) return;
+      approved = report.sha();
+      approvedRecovery = recovery;
+      setActionsEnabled(false);
+      if (recovery) recoveryExporter.launch("AppForge-rebuild-" + task + ".zip");
+      else exporter.launch(task == null ? "AppForge-operations.json" : "AppForge-task-" + task + ".json");
+    });
+    page.button(page.footer, getString(android.R.string.cancel), false, dialog::dismiss);
+    CardSheet.show(dialog, this);
   }
 
   private void preview(Snapshot report, String json, int page) {
@@ -150,23 +153,32 @@ public final class AppForgeTaskLogActivity extends AppCompatActivity {
     int pages = (count + PREVIEW_PAGE_CODE_POINTS - 1) / PREVIEW_PAGE_CODE_POINTS;
     int start = json.offsetByCodePoints(0, page * PREVIEW_PAGE_CODE_POINTS);
     int end = json.offsetByCodePoints(start, Math.min(PREVIEW_PAGE_CODE_POINTS, count - page * PREVIEW_PAGE_CODE_POINTS));
-    var body = new TextView(this);
-    int pad = Math.round(24 * getResources().getDisplayMetrics().density);
-    body.setPadding(pad, 0, pad, 0);
+    var view = logPage(UiText.choose("脱敏 JSON", "Redacted JSON") + " · " + (page + 1) + "/" + pages,
+        json.substring(start, end));
+    var dialog = CardSheet.create(this, view);
+    dialog.setOnCancelListener(window -> review(report, false));
+    if (page + 1 < pages) view.button(view.footer, UiText.choose("下一页", "Next page"), true, () -> {
+      dialog.dismiss();
+      preview(report, json, page + 1);
+    });
+    if (page > 0) view.button(view.footer, UiText.choose("上一页", "Previous page"), false, () -> {
+      dialog.dismiss();
+      preview(report, json, page - 1);
+    });
+    view.button(view.footer, UiText.choose("返回审核", "Back to review"), false, () -> {
+      dialog.dismiss();
+      review(report, false);
+    });
+    CardSheet.show(dialog, this);
+  }
+
+  private CardPage logPage(String title, String text) {
+    var page = new CardPage(this, title, "");
+    var body = page.text(text, 14, com.deepseekharness.app.R.color.text_secondary);
+    body.setPadding(0, page.dp(12), 0, 0);
     body.setTextIsSelectable(true);
-    body.setText(json.substring(start, end));
-    var scroll = new ScrollView(this);
-    scroll.addView(body);
-    var dialog = new DshaDialogBuilder(this)
-        .setTitle(UiText.choose("脱敏 JSON", "Redacted JSON") + " · " + (page + 1) + "/" + pages)
-        .setView(scroll)
-        .setNegativeButton(UiText.choose("返回审核", "Back to review"), (window, which) -> review(report, false))
-        .setOnCancelListener(window -> review(report, false));
-    if (page > 0) dialog.setNeutralButton(UiText.choose("上一页", "Previous page"),
-        (window, which) -> preview(report, json, page - 1));
-    if (page + 1 < pages) dialog.setPositiveButton(UiText.choose("下一页", "Next page"),
-        (window, which) -> preview(report, json, page + 1));
-    dialog.show();
+    page.content.addView(body);
+    return page;
   }
 
   private void export(Uri uri, String expected, boolean recovery) {
