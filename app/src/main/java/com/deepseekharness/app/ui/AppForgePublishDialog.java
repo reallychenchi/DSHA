@@ -180,14 +180,23 @@ final class AppForgePublishDialog {
       case "CHECKS_INCOMPLETE" -> t("平台检查未完成", "Platform checks incomplete");
       default -> t("提交结果待确认", "Submission outcome uncertain");
     };
-    new DshaDialogBuilder(activity).setTitle(t("ClawHub 发布回执", "ClawHub publish receipt"))
+    var dialog = new DshaDialogBuilder(activity).setTitle(t("ClawHub 发布回执", "ClawHub publish receipt"))
         .setMessage(status + "\n" + receipt.owner() + "/" + receipt.slug() + "@" + receipt.version()
-            + "\n" + receipt.url() + "\nZIP SHA-256 " + receipt.zipSha()
+            + "\n" + receipt.url() + "\n" + t("提交预检 ZIP SHA-256 ", "Reviewed ZIP SHA-256 ")
+            + receipt.zipSha()
+            + (receipt.publicZipSha().isEmpty() ? "" : "\n"
+                + t("匿名下载文件已匹配，下载 ZIP SHA-256 ", "Public files matched, downloaded ZIP SHA-256 ")
+                + receipt.publicZipSha())
             + (receipt.code().isEmpty() ? "" : "\n" + receipt.code()))
         .setNegativeButton(android.R.string.cancel, null)
-        .setPositiveButton(t("查询平台状态", "Check registry status"), (dialog, which) ->
+        .setPositiveButton(t("查询平台状态", "Check registry status"), (window, which) ->
             AppForgeSkillZipDialog.work(activity, () -> store().refresh(receipt.owner(), plan),
-                updated -> result(plan, updated))).show();
+                updated -> result(plan, updated)));
+    if ("PUBLISHED".equals(receipt.state()) && !receipt.digests().isEmpty())
+      dialog.setNeutralButton(t("核验公开下载", "Verify public download"), (window, which) ->
+          AppForgeSkillZipDialog.work(activity, () -> store().verifyPublicArchive(receipt.owner(), plan),
+              updated -> result(plan, updated)));
+    dialog.show();
   }
 
   private AppForgePublishStore store() throws java.io.IOException {

@@ -2,6 +2,7 @@ package com.deepseekharness.app.appforge;
 
 import static org.junit.Assert.*;
 
+import com.deepseekharness.app.backup.BackupJson;
 import com.deepseekharness.app.backup.JvmBackupFileSystem;
 import com.deepseekharness.app.util.AppForgeFixturePatch;
 import java.io.File;
@@ -100,6 +101,8 @@ public class AppForgePublishTest {
     assertEquals(OWNER, store.connect(TOKEN));
     assertFalse(Files.readString(home.toPath().resolve("appforge/clawhub/account.enc.json")).contains(TOKEN));
     assertEquals("ACCEPTED", store.submit(OWNER, plan, true).state());
+    assertEquals("APPFORGE_PUBLISH_PUBLIC_VERIFICATION_UNAVAILABLE",
+        assertThrows(IOException.class, () -> store.verifyPublicArchive(OWNER, plan)).getMessage());
     assertEquals("APPFORGE_PUBLISH_ALREADY_ATTEMPTED",
         assertThrows(IOException.class, () -> store(home, publisher).submit(OWNER, plan, true)).getMessage());
     assertEquals("PUBLISHED", store.refresh(OWNER, plan).state());
@@ -108,6 +111,43 @@ public class AppForgePublishTest {
     store.disconnect();
     assertEquals("", store.owner());
     assertEquals("PUBLISHED", store.inspect(OWNER, plan).state());
+  }
+
+  @Test
+  public void publicProofUsesSubmittedFilesAfterEditsAndDisconnect() throws Exception {
+    var home = temp.newFolder();
+    var original = plan();
+    var edited = AppForgePublishPlan.dryRun(
+        draft().withEdits(new AppForgeSkillComposer.Edits("新的说明", "")),
+        AppForgeSkillComposer.Format.SKILL, original.version());
+    var publisher = new AppForgeClawHubPublisher((method, uri, token, type, body) -> {
+      if (uri.getPath().endsWith("/whoami")) return json("{\"user\":{\"handle\":\"fixture-owner\"}}");
+      if (method.equals("POST")) return json("{\"ok\":true}");
+      return json("{\"skill\":{\"slug\":\"appforge-owned-ad-recipe\"},"
+          + "\"publication\":{\"version\":\"1.0.0\",\"stage\":\"published\"}}");
+    });
+    var store = store(home, publisher);
+    store.connect(TOKEN);
+    store.submit(OWNER, original, true);
+    assertEquals("", store.refresh(OWNER, edited).publicZipSha());
+    store.disconnect();
+    var failing = store(home, publisher, (owner, slug, version, digests) -> {
+      throw new IOException("SKILL_REGISTRY_UNAVAILABLE");
+    });
+    assertEquals("SKILL_REGISTRY_UNAVAILABLE", assertThrows(IOException.class,
+        () -> failing.verifyPublicArchive(OWNER, edited)).getMessage());
+    assertEquals("", failing.inspect(OWNER, edited).publicZipSha());
+    var reopened = store(home, publisher, (owner, slug, version, digests) -> {
+      assertEquals(OWNER, owner);
+      assertEquals(original.slug(), slug);
+      assertEquals(original.version(), version);
+      assertEquals(original.digests(), digests);
+      assertNotEquals(edited.digests(), digests);
+      return "c".repeat(64);
+    });
+    assertEquals("c".repeat(64), reopened.verifyPublicArchive(OWNER, edited).publicZipSha());
+    assertEquals(original.zipSha(), store.inspect(OWNER, edited).zipSha());
+    assertEquals("c".repeat(64), store.inspect(OWNER, edited).publicZipSha());
   }
 
   @Test
@@ -124,6 +164,29 @@ public class AppForgePublishTest {
     assertEquals("UNCERTAIN", reopened.inspect(OWNER, plan()).state());
     assertEquals("APPFORGE_PUBLISH_ALREADY_ATTEMPTED",
         assertThrows(IOException.class, () -> reopened.submit(OWNER, plan(), true)).getMessage());
+  }
+
+  @Test
+  public void legacyReceiptKeepsStatusWithoutAssumingSubmittedDigests() throws Exception {
+    var home = temp.newFolder();
+    var plan = plan();
+    var store = store(home, new AppForgeClawHubPublisher((method, uri, token, type, body) -> {
+      if (method.equals("POST")) return json("{\"ok\":true}");
+      return json("{\"user\":{\"handle\":\"fixture-owner\"}}");
+    }));
+    store.connect(TOKEN);
+    store.submit(OWNER, plan, true);
+    var path = home.toPath().resolve("appforge/clawhub/publish-" + AppForgeFixturePatch.digest(
+        (OWNER + "\n" + plan.slug() + "\n" + plan.version()).getBytes(StandardCharsets.UTF_8)) + ".json");
+    var old = BackupJson.read(Files.readAllBytes(path), 4096);
+    old.remove("digests");
+    old.remove("publicZipSha");
+    old.put("state", "PUBLISHED");
+    Files.write(path, BackupJson.write(old, 4096));
+    assertEquals("PUBLISHED", store.inspect(OWNER, plan).state());
+    assertTrue(store.inspect(OWNER, plan).digests().isEmpty());
+    assertEquals("APPFORGE_PUBLISH_PUBLIC_VERIFICATION_UNAVAILABLE", assertThrows(IOException.class,
+        () -> store.verifyPublicArchive(OWNER, plan)).getMessage());
   }
 
   @Test
@@ -219,10 +282,17 @@ public class AppForgePublishTest {
   }
 
   private static AppForgePublishStore store(File home, AppForgeClawHubPublisher publisher) {
+    return store(home, publisher, (owner, slug, version, digests) -> {
+      throw new AssertionError("Unexpected public download");
+    });
+  }
+
+  private static AppForgePublishStore store(File home, AppForgeClawHubPublisher publisher,
+      AppForgePublishStore.PublicArchive publicArchive) {
     return new AppForgePublishStore(home, new JvmBackupFileSystem(), new AppForgePublishStore.TokenCipher() {
       @Override public String encrypt(String token) { assertEquals(TOKEN, token); return "ciphertext"; }
       @Override public String decrypt(String encrypted) { assertEquals("ciphertext", encrypted); return TOKEN; }
-    }, publisher);
+    }, publisher, publicArchive);
   }
 
   private static AppForgeClawHubPublisher.Response json(String body) {

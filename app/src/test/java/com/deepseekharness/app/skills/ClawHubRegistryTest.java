@@ -94,6 +94,31 @@ public class ClawHubRegistryTest {
         () -> registry.download(SELECTED, RELEASE)).getMessage());
   }
 
+  @Test
+  public void publicProofMatchesSubmittedManifestAndVerifiesDownloadedBytes() throws Exception {
+    byte[] archive = SkillZipTest.archive("SKILL.md", DOCUMENT, "references/help.md", "help", "_meta.json", META);
+    var submitted = Map.of("SKILL.md", file("SKILL.md", DOCUMENT).get("sha256"),
+        "references/help.md", file("references/help.md", "help").get("sha256"));
+    var downloads = new ArrayList<String>();
+    var registry = new ClawHubRegistry((uri, accept, limit) -> {
+      assertTrue(uri.getRawQuery().contains("ownerHandle=fixture-owner"));
+      if (uri.getPath().endsWith("/1.2.3")) return manifest();
+      if (uri.getPath().endsWith("/download")) {
+        downloads.add(uri.getRawQuery());
+        return new ClawHubRegistry.Reply("application/zip", archive);
+      }
+      return json(Map.of("skill", Map.of("slug", "owned-fixture", "displayName", "Owned fixture"),
+          "owner", Map.of("handle", "fixture-owner")));
+    });
+    assertEquals("APPFORGE_PUBLISH_CONTENT_MISMATCH", assertThrows(IOException.class,
+        () -> registry.verifyPublicArchive(SELECTED.owner(), SELECTED.slug(), RELEASE.version(),
+            Map.of("SKILL.md", submitted.get("SKILL.md")))).getMessage());
+    assertTrue(downloads.isEmpty());
+    assertEquals(SkillZipInbox.digest(archive),
+        registry.verifyPublicArchive(SELECTED.owner(), SELECTED.slug(), RELEASE.version(), submitted));
+    assertEquals(List.of("slug=owned-fixture&ownerHandle=fixture-owner&version=1.2.3"), downloads);
+  }
+
   private static ClawHubRegistry.Reply manifest() throws IOException {
     return json(Map.of("skill", Map.of("slug", "owned-fixture"), "version", Map.of(
         "version", "1.2.3", "files", List.of(file("SKILL.md", DOCUMENT), file("references/help.md", "help")))));

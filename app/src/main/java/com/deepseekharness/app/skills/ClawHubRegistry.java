@@ -77,6 +77,18 @@ public final class ClawHubRegistry {
   }
 
   public SkillZipInbox.Prepared download(Skill selected, Release release) throws IOException {
+    return download(selected, release, null);
+  }
+
+  /** 独立于作者凭据，从公开端点校验已提交的文件并返回实际下载包摘要。 */
+  public String verifyPublicArchive(String owner, String slug, String version,
+      Map<String, String> submittedFiles) throws IOException {
+    Skill selected = detail(new Skill(owner, slug, "", ""));
+    return download(selected, new Release(version, ""), submittedFiles).sha;
+  }
+
+  private SkillZipInbox.Prepared download(Skill selected, Release release,
+      Map<String, String> submittedFiles) throws IOException {
     String exact = version(release.version);
     var response = json(path(selected) + "/versions/" + encode(exact) + "?" + ownerQuery(selected));
     var record = object(response.get("version"));
@@ -92,6 +104,8 @@ public final class ClawHubRegistry {
         throw new IOException("SKILL_REGISTRY_RESPONSE");
     }
     if (!files.containsKey("SKILL.md")) throw new IOException("SKILL_REGISTRY_RESPONSE");
+    if (submittedFiles != null && !files.equals(submittedFiles))
+      throw new IOException("APPFORGE_PUBLISH_CONTENT_MISMATCH");
     var reply = reader.get(URI.create(BASE + "download?slug=" + encode(selected.slug)
         + "&" + ownerQuery(selected) + "&version=" + encode(exact)), "application/zip", SkillZip.MAX_ARCHIVE_BYTES);
     if (reply.mediaType.equals("application/json"))
