@@ -36,8 +36,8 @@ public final class AppForgeSupervisedScripts {
 
   public List<String> scriptPaths(SkillZipInbox.Version version) throws IOException {
     AppForgeAccess.requireSupervision();
-    return projection.snapshot(version).keySet().stream()
-        .filter(AppForgeSupervisedScripts::shellScript).sorted().toList();
+    return List.copyOf(projection.snapshot(version).keySet().stream()
+        .filter(AppForgeSupervisedScripts::shellScript).sorted().collect(java.util.stream.Collectors.toList()));
   }
 
   private static boolean shellScript(String path) {

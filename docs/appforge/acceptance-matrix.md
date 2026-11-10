@@ -4,7 +4,7 @@
 
 | 用例 | 已观察到的结果 | 尚需验收 |
 | --- | --- | --- |
-| E01 单 APK 改造 | 早期候选在 OPPO 从应用列表选包，审批、改造、签名、经系统首次安装，并分别冷启动两个包验证横幅和正文。断网首启修复候选在 Android 15 模拟器走完同一任务的选包、安装取消、首次安装、效果观察和 Recipe 导出。[OPPO 早期链路](sprint-1.md#e01-同一候选的干净目标首次安装) · [断网模拟器证据](standard-candidate.md#无默认网络的首启回归) | OPPO 已安装的非调试候选从文件入口完成分析、审批和签名。仍需应用列表授权、安装来源授权及无调试环境的真机验收。[候选证据](standard-candidate.md) |
+| E01 单 APK 改造 | 早期候选在 OPPO 从应用列表选包，审批、改造、签名、经系统首次安装，并分别冷启动两个包验证横幅和正文。Android 15 和 Android 11 arm64 模拟器均有同一任务选包、安装取消、首次安装及双包效果证据。[OPPO 早期链路](sprint-1.md#e01-同一候选的干净目标首次安装) · [Android 15](standard-candidate.md#无默认网络的首启回归) · [Android 11](standard-candidate.md#android-11-webview-91-冷启动) | OPPO 已安装的非调试候选从文件入口完成分析、审批和签名。仍需应用列表授权、安装来源授权及无调试环境的真机验收。[候选证据](standard-candidate.md) |
 | E02 Split APK | OPPO 的早期候选识别 base 加两个拆分。最新非调试候选在 Android 15 模拟器从应用列表复验自有 `Split (2)`，点选后提示不支持单 APK 提取。[OPPO 记录](sprint-1.md#续跑记录) · [当前候选回归](standard-candidate.md#skill-日志和已安装-split-回归) | 最新候选待在 OPPO 应用列表复验。 |
 | E03 异签名覆盖 | App 预检拦截，Android Package Manager 的隔离负向返回 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。已安装原版摘要一致。[签名与安装记录](sprint-1.md#续跑记录) | 独立候选已复验同包名、同版本异签名在授权前被拦截，显示数据风险。[真机证据](standard-candidate.md#安装前冲突检查) |
 | E04 资源失配 | OPPO 从系统文件入口导入自有负向夹具，Android 展示分析阶段失配，记录稳定错误码并停止生成签名产物。独立非调试候选已复验。[阶段证据](sprint-1.md#f02-本地-apk-与-e04-android-界面) · [同包回归](standard-candidate.md#同包回归) | 后续出包时复跑。 |
@@ -21,6 +21,7 @@
 | --- | --- | --- |
 | OPPO PEUM00 `3bf35552`，Android 14/API 34，主 ABI arm64-v8a | 2026-11-09 读取设备属性确认身份。Sprint 0 工具链、Sprint 1 单 APK 链路、Sprint 2 本地 ZIP 和 Recipe、Sprint 3 本地生成与发布预检均有阶段证据。 | 正式候选整机回归、无调试环境 E01、ClawHub 实际在线获取和发布。 |
 | Android 15 arm64 模拟器 | APK 选择和提取、默认受限派发、Android 权限探针预检。修复候选在无默认网络时完成包内环境首启、系统安装和双包效果回归。恢复默认网络后完成 ClawHub 在线获取及 GitHub 固定提交导入和加载。[断网首启回归](standard-candidate.md#无默认网络的首启回归) · [在线获取](mvp-exec-plan.md#sprint-2-clawhub-公开获取) | 修复候选的 OPPO 真机复验、其他 ROM 的冷启动、性能及跨设备联网复用。 |
+| Android 11/API 30 arm64 模拟器，WebView 91 | 修复候选从默认受限模式完成断网首启并进入 DSH。保留同一运行时覆盖更新后完成应用列表选包、审批、签名、安装取消、首次系统安装和双包效果。[Android 11 证据](standard-candidate.md#android-11-webview-91-冷启动) | Android 11 真机及其他 ROM 尚待验收。 |
 | Android 11、13、15、16 的其他 arm64 真机 | 待验。 | Android 11 为最低版本，PRD 另列 Android 13/15/16 不同 ROM，以及低内存和低空间专项。 |
 
 ## 公开内测 DoD

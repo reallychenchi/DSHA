@@ -13,9 +13,11 @@ test('PDF 单行前导保持 Base64 换行与空白语义',()=>{
  assert.equal(vm.runInContext("Uint8Array.fromBase64('YQ\\n==')[0]",ctx),97);
 });
 
-function oldBrowser() {
+function oldBrowser({ missingStructuredClone = false } = {}) {
  const ctx=vm.createContext({URL:class extends URL {},Response:class extends Response {},structuredClone});
- vm.runInContext(`URL.parse=undefined;Promise.withResolvers=undefined;Promise.try=undefined;
+ if(missingStructuredClone)vm.runInContext('delete globalThis.structuredClone',ctx);
+ vm.runInContext(`URL.parse=undefined;Promise.withResolvers=undefined;Promise.try=undefined;delete Object.hasOwn;
+  delete Array.prototype.at;delete Array.prototype.findLast;delete Array.prototype.toSorted;
   const proto=Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
   for(const name of Object.getOwnPropertyNames(proto))if(typeof proto[name]==='function')delete proto[name];
   delete globalThis.Iterator;delete Math.sumPrecise;
@@ -25,6 +27,22 @@ function oldBrowser() {
   for(const Type of [Map,WeakMap]){delete Type.prototype.getOrInsert;delete Type.prototype.getOrInsertComputed;}`,ctx);
  vm.runInContext(esSource,ctx);return ctx;
 }
+test('旧 WebView 的 Object.hasOwn 保留原型和 Symbol 语义',()=>{
+ const ctx=oldBrowser();
+ assert.equal(vm.runInContext(`(()=>{const key=Symbol();const value=Object.create({inherited:1});
+  value[key]=undefined;return Object.hasOwn(value,key)&&!Object.hasOwn(value,'inherited')
+    &&Object.hasOwn(Object.assign(Object.create(null),{own:false}),'own');})()`,ctx),true);
+ assert.throws(()=>vm.runInContext('Object.hasOwn(null,"key")',ctx),/null|undefined/i);
+});
+test('旧 WebView 能初始化会话列表并复制模型配置',()=>{
+ const ctx=oldBrowser({missingStructuredClone:true});
+ assert.equal(vm.runInContext(`(()=>{const views=[2,1,3];const sorted=views.toSorted((a,b)=>a-b);
+  return views.at(-1)===3&&views.at(3)===undefined&&views.findLast(x=>x<3)===1
+   &&sorted.join()=== "1,2,3"&&views.join()=== "2,1,3";})()`,ctx),true);
+ assert.equal(vm.runInContext(`(()=>{const model={settings:{enabled:false}};model.self=model;
+  const clone=structuredClone(model);clone.settings.enabled=true;
+  return clone.self===clone&&!model.settings.enabled;})()`,ctx),true);
+});
 test('旧 WebView 和独立 Worker 都能使用 PDF 的迭代器链，提前结束会关闭生成器',()=>{
  for(let realm=0;realm<2;realm++) {
   const ctx=oldBrowser();

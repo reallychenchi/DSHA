@@ -160,6 +160,21 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 - 第二次在 AppForge 进程已退出时，于仍在前台的 Android 安装器确认同签名更新。系统 APK 摘要匹配新产物且最后更新时间推进。冷启动 AppForge 后，原任务仍待确认；主动核对后显示「已从系统核对，安装包摘要一致」。两次核对均未重开安装器。自有广告原版摘要保持不变。
 - 同一任务经系统选择器导出的脱敏 JSON，SHA-256 为 `7cad1fa8c2135462edebac13dcba9d424d0ed15598f19b52d0c5b98ca35d2faa`。回执依次为 `UNCONFIRMED` 和 `INSTALLED`，均无系统回调码。系统更新未改变共存包的首次安装时间。候选为非调试包，本次通过用户界面和导出核对回执。证据在本地 `build/appforge/installer-reconcile/`。
 
+## Android 11 WebView 91 冷启动
+
+- 使用 Android 11/API 30 arm64 Google APIs 模拟器，系统 WebView 为 `91.0.4472.114`，可见内存约 5.8 GiB，启动前可用空间约 11 GiB。安装非调试候选 `AppForge-Standard-TaskLogSignature-QA.apk`，设备 APK SHA-256 与宿主均为 `80a846324388f11ce4d426bf2e07b278f48c1dcab39388aa62ff5d740c18d622`。关闭模拟器 Wi-Fi 和移动数据后，全程采样均无默认网络。
+- 从默认受限模式显式启用完全访问并安装内置环境。Ubuntu 和 Node 解包后，WebView 在前端入口 `index-CN7NIWNw.js` 报 `Uncaught SyntaxError: Unexpected token '{'`，界面最终返回 `TRIAL_TIMEOUT:RENDERING`。这次未到达应用选择或签名阶段。原始冷启动记录、脱敏的浏览器错误和超时截图位于本地 `build/appforge/android11-e01/`。
+- 将锁定入口的两个类静态初始化块改写为等价的静态私有字段初始化。首次修复候选（SHA-256 `c7977bdd7b744c7b5dfe918c88ee24997e8ecbf47652e0e9d066a1480db5d906`）通过脚本解析，WebView 进入 Harness 插件加载后因缺少 `Object.hasOwn` 报 `TRIAL_RENDERER_FAILED`。随后在原有离线兼容脚本中通过已锁定的 core-js 补齐该接口。保留两轮失败证据。
+- 加入 `Object.hasOwn` 的候选（SHA-256 `7dae4b25790963edbdb03fc30fa02bbaed3950c1e032a227fa7e60c972137529`）继续进入会话视图初始化，复现 `next.at is not a function`。采集浏览器错误和渲染等待现场后结束该轮模拟器。兼容入口随后补齐会话和设置代码实际使用的数组 `at`、`findLast`、`toSorted` 及 `structuredClone`，未替换系统 WebView。
+- 第三个候选（SHA-256 `ab352d7b9649f4a59eab2d4dce222a68bb6b74e6ef3a245e1c3c53650bfa3027`）在引导页遭遇模拟器系统 watchdog 重启，确认已安装 APK 摘要后继续。WebView 发出「网页已就绪」，但回环连接持续重试，浏览器日志同时记录 `signal?.throwIfAborted is not a function`。在现有取消兼容逻辑中补齐该方法及首次取消原因，保留已有原生实现。
+- 第四个候选（SHA-256 `5ce83f62c74d12baf1a4cb130f313815a384cf3fd27d83fff1fc283262f01d38`）在新建的同配置模拟器断网完成内置环境首次安装。WebView 91 通过渲染和回环握手，主界面显示「DSH is ready to open」及 `READY`。随后从已安装应用列表选择自有原版，分析入口在 `AppForgeHarnessHistory.write` 调用 Android API 34 才提供的 `Stream.toList()`，Android 11 返回 `NoSuchMethodError`。原版仍保留。统一更换 AppForge 的五处调用，公开列表维持只读语义。
+- 第五个候选已保存任务阶段并运行 Harness，读取结果时又触发 API 33 才提供的 `String.lines()`。在 AppForge 任务、Skill 和监督入口换用 API 30 已提供的方法，保留原来的换行、Unicode 空白、只读返回值和流复制语义。
+- `AppForge-Standard-Android11CompatV6-QA.apk` 通过构建、Lint Vital、60 项定向 JVM 测试、签名及 16 KiB 对齐。兼容脚本的 13 项测试和实际新版 Chromium Tooltip 回归通过。非调试 APK 与模拟器安装摘要均为 `8ef52c65e0ae838ff742d3fb532c26fb85acd70ee1fd71ecc8e61e99fc878f90`。此包为 556,362,256 字节，基线为 429,058,408 字节。正式运行时变化后，APK 单独携带锁定的旧应急归档。
+- 第六个候选以同签名覆盖复用第四个候选已通过试运行的运行时，两者的运行时身份一致。Android 11 上从默认受限模式重新授权并启动 DSH，从应用列表选择原版，批准任务 `32203162-74d5-4ac4-81e6-f1a2c5db615f` 后完成改造和签名。系统来源授权后回到受限模式，重新显式进入完全访问并重开同一任务。首次取消后目标未安装，第二次通过 `com.google.android.packageinstaller` 首次安装，系统 APK 和签名产物的 SHA-256 均为 `8132aca8c4031c4e02a17ae8f1a0f8a96d54b1c5a7f671ca0d8e695c7d10bab7`。
+- 原版冷启动显示正文和广告横幅，共存版冷启动保留正文并隐藏横幅，结果页记录两项人工确认通过。独立复核安装 APK 的签名、对齐和广告资源值，确认广告资源为 `false`，DEX 与原版一致。原版 APK 摘要保持原值。首启、选包和安装各阶段的采样均无默认网络，ADB 用于模拟器操作与取证。证据位于本地 `build/appforge/android11-e01/compat-v6/`。
+- 退出到受限模式，通过 Android 文件选择器导出同一任务的 JSON 并读回校验。报告包含 `CANCELLED`、`INSTALLED` 和 `EFFECT_PASSED`，报告中的签名证书及 APK 摘要与系统安装 APK 独立校验一致。报告 SHA-256 为 `3cb59c58fca57ac59343e254f2872626744c647f40dc67c2c8e7176556084bab`。
+- 两份正式运行时归档均为 15,645 个条目，逐条比较文件摘要、类型、权限位和链接目标，仅前端入口字节有变化。独立应急归档的锁和原始字节保持一致。macOS 用 npm 锁文件重建 Linux arm64 输入时，离线缓存漏装 12 个可选依赖，联网补齐后移除临时安装树中的 `@emnapi/runtime` 与 `@img/sharp-wasm32`，再生成同成员归档。
+
 ## 后续验收
 
 - 在 OPPO 的 AppForge 页面点「已安装应用 → 应用权限设置 → 权限管理 → 读取应用列表 → 允许」。返回 AppForge，确认应用列表出现自有广告夹具。ColorOS 若直接弹出「AppForge 需要读取应用列表」，可从弹窗授权。

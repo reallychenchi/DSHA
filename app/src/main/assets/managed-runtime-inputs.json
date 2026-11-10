@@ -408,6 +408,7 @@
     "subagent-navigation-patch.json",
     "tooltip-entry-patch.json",
     "tooltip-interaction-patch.json",
+    "frontend-static-init-compat-patch.json",
     "ubuntu-tools.bin",
     "ubuntu-tools.layout",
     "ubuntu-tools.manifest.json",

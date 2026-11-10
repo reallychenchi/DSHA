@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "dshVersion": "0.2.1-rc.2",
+  "module": "@deepseek-ai/dsh-web-frontend/dist/assets/index-CN7NIWNw.js",
+  "sourceSha256": "4bc914bfbb6adbdd63953a29f63835eb7127defd2a973149d64cdab489f1a9a5",
+  "patches": [
+    {
+      "before": "static{for(const t of[\"error\",\"info\",\"warn\",\"debug\"])v7.prototype[t]=function(...r){return this()[t](...r)}}",
+      "after": "/* DSHA_FRONTEND_STATIC_INIT_COMPAT_V1 */static #dshaInitLogger=(()=>{for(const t of[\"error\",\"info\",\"warn\",\"debug\"])v7.prototype[t]=function(...r){return this()[t](...r)}})();"
+    },
+    {
+      "before": "static{Ss.is[Symbol.toPrimitive]=()=>Symbol.for(\"cordis.is\"),Ss.prototype[Ss.is]=!0}",
+      "after": "static #dshaInitContext=(()=>{Ss.is[Symbol.toPrimitive]=()=>Symbol.for(\"cordis.is\"),Ss.prototype[Ss.is]=!0})();"
+    }
+  ]
+}

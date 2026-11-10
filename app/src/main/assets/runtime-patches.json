@@ -84,6 +84,13 @@
       ]
     },
     {
+      "asset": "frontend-static-init-compat-patch.json",
+      "markers": [
+        "DSHA_FRONTEND_STATIC_INIT_COMPAT_V1",
+        "#dshaInitContext"
+      ]
+    },
+    {
       "asset": "tooltip-entry-patch.json"
     },
     {

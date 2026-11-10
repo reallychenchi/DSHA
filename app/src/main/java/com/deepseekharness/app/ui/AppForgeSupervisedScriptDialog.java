@@ -52,7 +52,7 @@ final class AppForgeSupervisedScriptDialog {
       return;
     }
     new DshaDialogBuilder(activity).setTitle(title)
-        .setItems(paths.toArray(String[]::new), (dialog, which) ->
+        .setItems(paths.toArray(new String[0]), (dialog, which) ->
             AppForgeSkillZipDialog.work(activity, () -> scripts.prepare(version, paths.get(which)),
                 preview -> review(activity, scripts, preview)))
         .setNegativeButton(android.R.string.cancel, null).show();

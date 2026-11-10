@@ -12,6 +12,27 @@
     var Type = g.AbortSignal;
     var readAborted = Object.getOwnPropertyDescriptor(Type.prototype, 'aborted').get;
     var add = g.EventTarget.prototype.addEventListener, remove = g.EventTarget.prototype.removeEventListener;
+    if (!('reason' in Type.prototype)) {
+      var reasons = new WeakMap(), controllerProto = g.AbortController.prototype;
+      var readSignal = Object.getOwnPropertyDescriptor(controllerProto, 'signal').get;
+      var nativeAbort = controllerProto.abort;
+      function abortReason() { return failure('This operation was aborted', 'AbortError'); }
+      Object.defineProperty(Type.prototype, 'reason', { configurable: true, enumerable: true, get: function () {
+        if (!readAborted.call(this)) return undefined;
+        if (!reasons.has(this)) reasons.set(this, abortReason());
+        return reasons.get(this);
+      }});
+      define(controllerProto, 'abort', function abort(reason) {
+        var signal = readSignal.call(this);
+        if (!readAborted.call(signal)) reasons.set(signal, reason === undefined ? abortReason() : reason);
+        nativeAbort.call(this);
+      });
+    }
+    if (typeof Type.prototype.throwIfAborted !== 'function') {
+      define(Type.prototype, 'throwIfAborted', function throwIfAborted() {
+        if (readAborted.call(this)) throw this.reason;
+      });
+    }
     if (typeof Type.any !== 'function') define(Type, 'any', function any(signals) {
       if (signals == null || typeof signals[Symbol.iterator] !== 'function') throw new TypeError('Expected an iterable of AbortSignals');
       var sources = Array.from(signals), controller = new g.AbortController(), bindings = [], done = false;

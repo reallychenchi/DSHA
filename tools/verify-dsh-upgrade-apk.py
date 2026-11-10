@@ -20,7 +20,7 @@ CONVERSATION = '@deepseek-ai/dsh-client-ui-conversation/lib/client.js'
 CONVERSATION_SPECIAL_INPUTS = ('lexical-claim-patch.json', 'conversation-materialized-patch.json')
 REVIEWED_OFFICIAL_CHAINS = {
     SIDEBAR_RIGHT: (SIDEBAR_RECIPE,),
-    FRONTEND_ENTRY: ('tooltip-interaction-patch.json',),
+    FRONTEND_ENTRY: ('tooltip-interaction-patch.json', 'frontend-static-init-compat-patch.json'),
     CONVERSATION: ('composer-enter-patch.json', 'queue-dock-patch.json'),
 }
 

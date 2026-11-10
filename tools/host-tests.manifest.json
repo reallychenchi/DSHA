@@ -1729,6 +1729,18 @@
       "cli": "Explicit current software fixture inputs"
     },
     {
+      "path": "tools/test-frontend-static-init-compat.mjs",
+      "stage": "runtime",
+      "reason": "Exact locked frontend anchors and equivalent logger and context initialization",
+      "args": [],
+      "timeoutSeconds": 300,
+      "requires": [
+        "node24",
+        "raw"
+      ],
+      "environment": {}
+    },
+    {
       "path": "tools/test-sidebar-layout-recovery.mjs",
       "stage": "runtime",
       "reason": "Current isolated software regression; no device actions",

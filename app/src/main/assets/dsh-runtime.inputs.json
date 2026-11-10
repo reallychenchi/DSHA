@@ -37,6 +37,7 @@
     "app/src/main/assets/dsha-layout-recovery.js": "9cda73a589ff19872e07af8e47c4707cf9a1e35391e1551620189441eb70bf13",
     "app/src/main/assets/file-upload-resolver-lifecycle-patch.json": "7874670fcfaec6c10034718aed43b5cbbdb8182d2f15c8f18fcade15d0212f5d",
     "app/src/main/assets/frontend-static-cache-patch.json": "5cb15587e5968b2c547138a1b69d4049fc1b8c11e6790b2f4429022adf17650b",
+    "app/src/main/assets/frontend-static-init-compat-patch.json": "1f6e0409daff7368c9432dbada2239162c3b1eefacfe6378395b7a0d0af7280a",
     "app/src/main/assets/guard-bash-patch.json": "54dac67cfec6d44986f3b3c485123f6d3b15d78b450b2772d473ffbe15a3b45a",
     "app/src/main/assets/guard-editor-patch.json": "0da785e7e314e799699c46d87aa2380c2b10c9a508617069b94f3d50645bb3f2",
     "app/src/main/assets/guard-fs-patch.json": "6125ccd9111694684692a7df0a326c7106c6a630e6030f94fe88cc7c93f7d054",
@@ -61,7 +62,7 @@
     "app/src/main/assets/retire-guarded-preset-patch.json": "ea9680a00fcefc393673d18c60b80c714847e1e4c40e4162ac8fb618d8da45e6",
     "app/src/main/assets/retired-market-catalog-patch.json": "5716988a4e4c0a0ef2ae9d4f92525fdc9a5e9b54850dcc2cf6f21f4cca15c9de",
     "app/src/main/assets/retired-market-optional-patch.json": "d3c9da4f1dc2dc05c9bbcb3ba82f03ee4734527f07a38abf1ff6b48e492da97b",
-    "app/src/main/assets/runtime-patches.json": "a031f507adbec96029355868de56a255c27f73e13f0dabf8db69c6bea8a986b5",
+    "app/src/main/assets/runtime-patches.json": "28481c1472fb0aed6b8471de34419f3b127825b901e2cf589a7817140b6b6be7",
     "app/src/main/assets/session-interaction-patch.json": "aec5dc64da6e63fdea0ab8d7501b2aa048f9e61438ae715e8d81a050130d3e53",
     "app/src/main/assets/sidebar-layout-recovery-patch.json": "ffdb95673eeeac37d4d7297b504d2624220397c18dfbae2d5a789b6c5ae57dad",
     "app/src/main/assets/startup-mcp-timing-patch.json": "f0223fd4cca4445e0fd342e6b0626bb8c840cb6b27dd333b26431fd80949c9fd",
@@ -80,5 +81,5 @@
     "tools/runtime_stable_patches.py": "cf215453637824ce0ba014c12805d1acfbf9aaf936371dc02d41b03bc0c0c0ca",
     "tools/runtime_input_contract.py": "5c0ae822c8b8049a5421cc6bfdad5cf834aa306941e573f357c725a8bc47a10c"
   },
-  "archive_sha256": "0bf8830eef95e317ffd25d9bce4547871694063d94facbf78104ebe2c197097a"
+  "archive_sha256": "5aeaf54502c69140b3cbd27c9aeb291004e725b1c7d83783ebaf99217ccac1f4"
 }

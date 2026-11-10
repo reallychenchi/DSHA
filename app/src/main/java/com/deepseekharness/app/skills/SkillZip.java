@@ -7,6 +7,7 @@ import com.android.apksig.util.DataSinks;
 import com.android.apksig.util.DataSources;
 import com.android.apksig.zip.ZipFormatException;
 import com.deepseekharness.app.util.SkillDocument;
+import com.deepseekharness.app.util.AppForgeText;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -132,7 +133,7 @@ public final class SkillZip {
     if (parts.length > com.deepseekharness.app.backup.BackupLimits.DEPTH)
       throw new IOException("SKILL_ZIP_PATH");
     for (String part : parts) {
-      if (part.isBlank() || part.equals(".") || part.equals("..")
+      if (AppForgeText.isBlank(part) || part.equals(".") || part.equals("..")
           || part.getBytes(StandardCharsets.UTF_8).length > 255)
         throw new IOException("SKILL_ZIP_PATH");
     }

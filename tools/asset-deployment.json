@@ -36,6 +36,7 @@
     "dsha-runtime-env.sh",
     "file-upload-resolver-lifecycle-patch.json",
     "frontend-static-cache-patch.json",
+    "frontend-static-init-compat-patch.json",
     "guard-bash-patch.json",
     "guard-editor-patch.json",
     "guard-fs-patch.json",

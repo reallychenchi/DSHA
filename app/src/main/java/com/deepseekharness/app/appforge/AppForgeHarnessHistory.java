@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** 私有任务记录只保存固定字段，不记录命令输出或绝对路径。 */
 @RequiresApi(30)
@@ -137,7 +138,8 @@ final class AppForgeHarnessHistory {
 
   private void write(Task task) throws IOException {
     var events = task.events().stream().map(e -> Map.of(
-        "phase", e.phase().name(), "time", e.time(), "code", e.code(), "sha", e.sha())).toList();
+        "phase", e.phase().name(), "time", e.time(), "code", e.code(), "sha", e.sha()))
+        .collect(Collectors.toList());
     var fields = new java.util.TreeMap<String, Object>(Map.of(
         "task", task.id().toString(), "inputSha", task.inputSha(), "skill", task.skill(), "events", events));
     if (!task.skillVersion().isEmpty()) fields.put(SKILL_VERSION, task.skillVersion());

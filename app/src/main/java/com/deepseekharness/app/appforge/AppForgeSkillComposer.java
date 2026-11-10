@@ -7,6 +7,7 @@ import com.deepseekharness.app.backup.AndroidBackupFileSystem;
 import com.deepseekharness.app.backup.BackupJson;
 import com.deepseekharness.app.util.AppForgeFixturePatch;
 import com.deepseekharness.app.util.SensitiveData;
+import com.deepseekharness.app.util.AppForgeText;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -55,7 +56,7 @@ public final class AppForgeSkillComposer {
 
     Draft withEdits(Edits value) throws IOException {
       String text = value.notes().replace("\r\n", "\n").replace('\r', '\n');
-      String title = value.recipeTitle().strip();
+      String title = AppForgeText.strip(value.recipeTitle());
       if (text.getBytes(StandardCharsets.UTF_8).length > MAX_NOTES_BYTES
           || text.codePoints().anyMatch(c -> Character.isISOControl(c) && c != '\n' && c != '\t')
           || title.length() > MAX_RECIPE_TITLE || title.codePoints().anyMatch(Character::isISOControl))
@@ -68,7 +69,7 @@ public final class AppForgeSkillComposer {
         fields.put("title", title);
         content = recipeJson(fields);
       }
-      var draft = new Draft(skill, content, manualObservation, new Edits(text.isBlank() ? "" : text, title));
+      var draft = new Draft(skill, content, manualObservation, new Edits(AppForgeText.isBlank(text) ? "" : text, title));
       scan(draft.files(Format.COMBINED));
       return draft;
     }

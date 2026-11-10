@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "archiveSha256": "0bf8830eef95e317ffd25d9bce4547871694063d94facbf78104ebe2c197097a",
+  "archiveSha256": "5aeaf54502c69140b3cbd27c9aeb291004e725b1c7d83783ebaf99217ccac1f4",
   "packages": {
     ".bin": "e538d5a987f49edfa9611b33e32cb9b64d290741fcff95837e09b3842dc9ef7c",
     "@agentclientprotocol/sdk": "2ad364c17a32f29dd05f7d28a052359a893f009ff5ad283e0acb5dd621deb765",
@@ -338,7 +338,7 @@
     "@deepseek-ai/dsh-web-app": "3e1b36d1aa949dbb9505b0ad3d811d9ae2eb6e88dabfe7834ef91827775b5bdc",
     "@deepseek-ai/dsh-web-deepseek-api": "994e8096a79f012ae2aa3fec0ce5186a97c0e1735ec8974d6c1c678a758ee16c",
     "@deepseek-ai/dsh-web-fetch-http": "b3ecf5d21ba88ad486e6fac6bef910b949ddf64859d0e2c4d7c4b3857513d285",
-    "@deepseek-ai/dsh-web-frontend": "a043a6a5ad56e51361f3ffeeceef185209685cf8df383df702109d2c1313d530",
+    "@deepseek-ai/dsh-web-frontend": "a9f9abd500875ce77ca35bbe14d346622bdefa314e59de44e6101e2f069d86fb",
     "@deepseek-ai/dsh-web-search-deepseek": "70b4d29128cb7d86e71ef3abbd4f1e26a5588cfb6495fcf45a6cfa932133e429",
     "@deepseek-ai/dsh-webhook": "5d0e4fde8465bf70ed5e6b5d31fb5d27120b244f08d4f579d2a8cc4c816f549f",
     "@deepseek-ai/dsh-win32-process": "d376abd8e4bccd6c568a35e82afe4617527343249d215714e1eed561defb2a24",

@@ -16,6 +16,7 @@ import com.deepseekharness.app.util.AppForgeFixturePatch;
 import com.deepseekharness.app.util.BoundedProcessRunner;
 import com.deepseekharness.app.util.GuestCommandOutcome;
 import com.deepseekharness.app.util.ShellQuote;
+import com.deepseekharness.app.util.AppForgeText;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.EOFException;
@@ -30,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.json.JSONObject;
 
 /** Android 持有审批和签名权，Harness 只处理当前的临时 APK 工作区。 */
@@ -306,8 +308,8 @@ public final class AppForgeHarnessJob {
             task = history.read(id);
             last = task.latest();
           }
-          var timeline = task.events().stream().map(e -> e.phase().name()
-              + " · " + java.time.Instant.ofEpochMilli(e.time())).toList();
+          var timeline = List.copyOf(task.events().stream().map(e -> e.phase().name()
+              + " · " + java.time.Instant.ofEpochMilli(e.time())).collect(Collectors.toList()));
           result.add(new TaskStatus(id, task.skill(), task.skillVersion(), task.inputSha(), last.phase().name(), last.code(),
               last.phase() == Phase.READY_TO_INSTALL ? last.sha() : "", last.time(), timeline));
         }
@@ -498,7 +500,7 @@ public final class AppForgeHarnessJob {
     }
     cancellation.check();
     String output = requireGuestOutput(process, phase);
-    var lines = output.lines().filter(line -> line.startsWith(MARKER)).toArray(String[]::new);
+    var lines = AppForgeText.lines(output).filter(line -> line.startsWith(MARKER)).toArray(String[]::new);
     if (lines.length != 1) throw new IOException("APPFORGE_HARNESS_RECEIPT_MISSING");
     var json = new JSONObject(lines[0].substring(MARKER.length()));
     if (!phase.equals(json.optString("phase"))) throw new IOException("APPFORGE_HARNESS_RECEIPT_MISMATCH");
@@ -507,7 +509,8 @@ public final class AppForgeHarnessJob {
 
   static String requireGuestOutput(BoundedProcessRunner.Result result, String phase) throws IOException {
     if (result != null && result.exitCode == 1 && !result.timedOut && !result.truncated) {
-      var receipts = result.output.lines().filter(line -> line.startsWith(RESOURCE_MISMATCH)).toList();
+      var receipts = AppForgeText.lines(result.output).filter(line -> line.startsWith(RESOURCE_MISMATCH))
+          .collect(Collectors.toList());
       if (receipts.equals(List.of(RESOURCE_MISMATCH + phase))) {
         if ("analyze".equals(phase)) throw new IOException(ANALYZE_RESOURCE_MISMATCH);
         if ("build".equals(phase)) throw new IOException(BUILD_RESOURCE_MISMATCH);

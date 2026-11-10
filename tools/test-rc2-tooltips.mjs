@@ -8,13 +8,14 @@ import { testRuntime } from './test-runtime-fixture.mjs';
 
 const runtime = testRuntime('raw');
 const recipe = JSON.parse(readFileSync('app/src/main/assets/tooltip-interaction-patch.json','utf8'));
+const legacyInit = JSON.parse(readFileSync('app/src/main/assets/frontend-static-init-compat-patch.json','utf8'));
 const entry = JSON.parse(readFileSync('app/src/main/assets/tooltip-entry-patch.json','utf8'));
 const entrySource = readFileSync(join(runtime,'node_modules',entry.module),'utf8');
 assert.equal(entrySource.split(entry.patches[0].before).length,2);
 assert.equal(entrySource.replace(entry.patches[0].before,entry.patches[0].after).split(entry.patches[0].after).length,2);
 const sha = module => createHash('sha256').update(readFileSync(join(runtime,'node_modules',module))).digest('hex');
 console.log('TOOLTIP_INPUTS '+JSON.stringify({module:recipe.module,moduleSha256:sha(recipe.module),entry:entry.module,entrySha256:sha(entry.module)}));
-const fixture = await browserFixture(runtime,[recipe]);
+const fixture = await browserFixture(runtime,[recipe,legacyInit]);
 const { page } = fixture;
 try {
   await page.evaluate(() => {

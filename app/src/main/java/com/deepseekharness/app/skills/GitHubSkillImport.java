@@ -7,6 +7,7 @@ import com.deepseekharness.app.core.HarnessController;
 import com.deepseekharness.app.core.RuntimeTasks;
 import com.deepseekharness.app.util.GuestCommandOutcome;
 import com.deepseekharness.app.util.ShellQuote;
+import com.deepseekharness.app.util.AppForgeText;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -56,7 +57,7 @@ public final class GitHubSkillImport {
         || folder.codePoints().anyMatch(Character::isISOControl))
       throw new IOException("SKILL_GITHUB_INPUT");
     for (String segment : folder.isEmpty() ? new String[0] : folder.split("/", -1))
-      if (segment.isBlank() || segment.equals(".") || segment.equals(".."))
+      if (AppForgeText.isBlank(segment) || segment.equals(".") || segment.equals(".."))
         throw new IOException("SKILL_GITHUB_INPUT");
     return new Request(parts[1], repository, reference, folder);
   }

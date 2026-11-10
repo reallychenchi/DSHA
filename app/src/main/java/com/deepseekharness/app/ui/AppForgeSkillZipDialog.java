@@ -20,6 +20,7 @@ import com.deepseekharness.app.util.EnvironmentTaskGate;
 import com.deepseekharness.app.util.GuestCommandOutcome;
 import com.deepseekharness.app.util.ShellQuote;
 import com.deepseekharness.app.util.UiText;
+import com.deepseekharness.app.util.AppForgeText;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -188,7 +189,7 @@ final class AppForgeSkillZipDialog {
             + (row.enabled ? "enabled" : "disabled");
         var result = HarnessController.get(context).proot().execAndReadWithProotResult(command, 15_000);
         String output = GuestCommandOutcome.requireCompleted(result, "APPFORGE_SKILL_ZIP");
-        if (output.lines().noneMatch(marker::equals)) throw new IOException("APPFORGE_SKILL_ZIP_RECEIPT");
+        if (AppForgeText.lines(output).noneMatch(marker::equals)) throw new IOException("APPFORGE_SKILL_ZIP_RECEIPT");
         return marker;
       }
     }, marker -> message(activity, UiText.choose("Harness 验证结果", "Harness verification"), marker));

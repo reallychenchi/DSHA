@@ -10,6 +10,7 @@ import com.deepseekharness.app.util.AppForgeScriptText;
 import com.deepseekharness.app.util.GuestCommandOutcome;
 import com.deepseekharness.app.util.SensitiveData;
 import com.deepseekharness.app.util.ShellQuote;
+import com.deepseekharness.app.util.AppForgeText;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -173,7 +174,7 @@ public final class AppForgeHarnessCommand {
       }
       if (process.exitCode != 0 || process.timedOut || process.truncated) {
         var codes = java.util.regex.Pattern.compile("^Error: (APPFORGE_[A-Z_]+|DSHA_NATIVE_CONSENT_[A-Z_]+)$");
-        var safe = process.output.lines().map(codes::matcher)
+        var safe = AppForgeText.lines(process.output).map(codes::matcher)
             .filter(java.util.regex.Matcher::matches).map(match -> match.group(1)).findFirst().orElse("");
         DiagnosticLog.record(context, "APPFORGE_COMMAND_GUEST_RESULT",
             "exit=" + process.exitCode + " timedOut=" + process.timedOut + " " + safe);
@@ -181,13 +182,14 @@ public final class AppForgeHarnessCommand {
       }
       String output = GuestCommandOutcome.requireCompleted(process, "APPFORGE_COMMAND_GUEST");
       stage = "verify";
-      var lines = output.lines().filter(line -> line.startsWith(MARKER)).toList();
+      var lines = AppForgeText.lines(output).filter(line -> line.startsWith(MARKER))
+          .collect(java.util.stream.Collectors.toList());
       if (lines.size() != 1) throw new IOException("APPFORGE_COMMAND_RESULT_MISMATCH");
       Map<String, Object> proof = BackupJson.read(
           lines.get(0).substring(MARKER.length()).getBytes(StandardCharsets.UTF_8), RECORD_LIMIT);
       String answer = "";
       if (modelTurn) {
-        if (!(proof.remove("answer") instanceof String text) || text.isBlank()
+        if (!(proof.remove("answer") instanceof String text) || AppForgeText.isBlank(text)
             || text.getBytes(StandardCharsets.UTF_8).length > 8 * 1024)
           throw new IOException("APPFORGE_MODEL_ANSWER");
         answer = SensitiveData.redact(text);
@@ -257,7 +259,7 @@ public final class AppForgeHarnessCommand {
   private File copyAsset(File slot, String name) throws IOException {
     File file = fs.child(slot, name);
     try (var asset = context.getAssets().open(name); var output = fs.create(file)) {
-      asset.transferTo(output);
+      android.os.FileUtils.copy(asset, output);
     }
     return file;
   }

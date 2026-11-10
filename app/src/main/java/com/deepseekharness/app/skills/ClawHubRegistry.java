@@ -2,6 +2,7 @@ package com.deepseekharness.app.skills;
 
 import androidx.annotation.RequiresApi;
 import com.deepseekharness.app.backup.BackupJson;
+import com.deepseekharness.app.util.AppForgeText;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -179,7 +180,7 @@ public final class ClawHubRegistry {
 
   private static String required(Map<String, Object> data, String key, int limit) throws IOException {
     String value = optional(data, key, limit);
-    if (value.isBlank()) throw new IOException("SKILL_REGISTRY_RESPONSE");
+    if (AppForgeText.isBlank(value)) throw new IOException("SKILL_REGISTRY_RESPONSE");
     return value;
   }
 

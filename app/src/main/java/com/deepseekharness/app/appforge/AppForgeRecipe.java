@@ -1,6 +1,7 @@
 package com.deepseekharness.app.appforge;
 
 import com.deepseekharness.app.backup.BackupJson;
+import com.deepseekharness.app.util.AppForgeText;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,7 +24,7 @@ public record AppForgeRecipe(String id, String title, String packageName, List<L
     String pkg = BackupJson.string(target, "packageName");
     String signer = BackupJson.string(target, "originalSignerSha256");
     String apkSha = BackupJson.string(target, "apkSha256");
-    if (!id.matches("[a-z0-9]+(?:-[a-z0-9]+)*") || id.length() > 64 || title.isBlank()
+    if (!id.matches("[a-z0-9]+(?:-[a-z0-9]+)*") || id.length() > 64 || AppForgeText.isBlank(title)
         || title.length() > 128 || !pkg.matches("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")
         || !signer.matches("[a-f0-9]{64}") || !apkSha.matches("[a-f0-9]{64}")
         || !"single-apk".equals(target.get("apkStructure"))) throw invalid();
