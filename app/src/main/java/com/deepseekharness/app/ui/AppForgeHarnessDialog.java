@@ -354,8 +354,8 @@ final class AppForgeHarnessDialog {
       message(activity, UiText.choose("检测到 APK 集合", "APK collection detected"),
           UiText.choose("APK 条目数 ", "APK entries ") + archive.apkEntries().size() + "\n"
               + contents + "\n\n" + identity + "\n\n" + UiText.choose(
-                  "当前改造入口需要独立 APK。设备选片和集合安装暂不可用。",
-                  "This workflow requires a standalone APK. Device selection and APK set installation are unavailable."));
+                  "当前改造入口需要独立 APK。若集合已为本机选好拆分包，请返回并选择「安装已配好的 APK 集合」。App 不会自动选片。",
+                  "This modification workflow requires a standalone APK. If the set already contains the splits for this device, go back and choose “Install a prepared APK set”. AppForge does not select splits automatically."));
       return;
     }
     android.util.Log.e("AppForge", code, error);

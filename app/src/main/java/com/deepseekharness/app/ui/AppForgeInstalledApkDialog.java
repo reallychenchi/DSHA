@@ -193,8 +193,8 @@ final class AppForgeInstalledApkDialog {
       new DshaDialogBuilder(activity)
           .setTitle(selected.label())
           .setMessage(selected.packageName() + "\nSplit (" + selected.splitCount() + ")\n"
-              + UiText.choose("只读提取基础 APK 和拆分文件到本应用的私有目录。当前改造和安装仅支持单 APK。",
-                  "Save a read-only copy of the base and split APKs to the private task directory. Modification and installation support single APKs only."))
+              + UiText.choose("此处可将基础 APK 和拆分文件只读保存到应用私有目录。Harness 改造需要独立 APK。若要安装已配好的集合，请使用「导入本地 APK」中的集合安装入口。",
+                  "Save a read-only copy of the base and split APKs to the private task directory. Harness modification requires a standalone APK. To install a prepared set, use the set installer under “Import local APK”."))
           .setNegativeButton(android.R.string.cancel, null)
           .setPositiveButton(UiText.choose("只读提取", "Extract read-only"),
               (dialog, which) -> extract(activity, entryButton, inventory, selected))
