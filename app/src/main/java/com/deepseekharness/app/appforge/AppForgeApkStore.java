@@ -21,6 +21,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.security.DigestInputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.zip.ZipFile;
@@ -34,7 +36,9 @@ public final class AppForgeApkStore {
   static final String IMPORTED = "document";
   static final String INSTALLED = "installed";
   private static final int METADATA_LIMIT = 16 * 1024;
-  public record Receipt(UUID taskId, String packageName, String sha256, long bytes) {}
+  public record SplitReceipt(String name, String file, String sha256, long bytes) {}
+  public record Receipt(UUID taskId, String packageName, String sha256, long bytes,
+      List<SplitReceipt> splits) {}
 
   @FunctionalInterface
   interface SourceReader {
@@ -82,48 +86,75 @@ public final class AppForgeApkStore {
   }
 
   Receipt extract(SourceReader sources) throws IOException {
+    return extract(sources, false);
+  }
+
+  public Receipt snapshotSplit(AppForgeAppInventory inventory, AppForgeAppInventory.Entry entry)
+      throws IOException {
+    return extract(() -> inventory.source(entry, true), true);
+  }
+
+  Receipt extract(SourceReader sources, boolean splitSnapshot) throws IOException {
     var source = sources.read();
-    if (source.entry().splitCount() != 0) throw new IOException("APPFORGE_SPLIT_UNSUPPORTED");
-    Path original = source.apk().toPath();
-    var initialAttributes = Files.readAttributes(original, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-    if (!initialAttributes.isRegularFile() || initialAttributes.size() == 0)
-      throw new IOException("APPFORGE_SOURCE_UNAVAILABLE");
+    int splitCount = source.entry().splitCount();
+    if (!splitSnapshot && splitCount != 0) throw new IOException("APPFORGE_SPLIT_UNSUPPORTED");
+    if (splitSnapshot && (splitCount == 0 || splitCount != source.splits().size()))
+      throw new IOException("APPFORGE_SPLIT_METADATA");
     UUID id = UUID.randomUUID();
     Files.createDirectories(tasks);
     Path stage = Files.createDirectory(tasks.resolve(".staging-" + id));
     Path input = stage.resolve("input");
     Path apk = input.resolve("base.apk");
     Path manifest = stage.resolve("task.json");
+    var createdSplits = new ArrayList<Path>();
     try {
       Files.createDirectory(input);
-      var digest = AppForgeAppInventory.sha256();
-      long bytes = 0;
-      try (var stream = new DigestInputStream(Files.newInputStream(original), digest);
-          var output = new FileOutputStream(apk.toFile())) {
-        byte[] buffer = new byte[64 * 1024];
-        for (int count; (count = stream.read(buffer)) != -1; ) {
-          output.write(buffer, 0, count);
-          bytes += count;
-        }
-        output.getFD().sync();
+      var base = copyVerified(source.apk().toPath(), apk);
+      var splits = new ArrayList<SplitReceipt>();
+      for (int i = 0; i < splitCount; i++) {
+        var split = source.splits().get(i);
+        String file = "split-" + (i + 1) + ".apk";
+        Path destination = input.resolve(file);
+        createdSplits.add(destination);
+        var copy = copyVerified(split.apk().toPath(), destination);
+        if (!destination.toFile().setReadOnly()) throw new IOException("APPFORGE_INPUT_READ_ONLY_FAILED");
+        splits.add(new SplitReceipt(split.name(), "input/" + file, copy.sha(), copy.bytes()));
       }
-      String sha = BackupArchive.hex(digest.digest());
-      if (bytes != initialAttributes.size() || Files.size(apk) != bytes || !sha.equals(hash(apk)))
-        throw new IOException("APPFORGE_COPY_MISMATCH");
-      var finalAttributes = Files.readAttributes(original, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-      if (!finalAttributes.isRegularFile()
-          || initialAttributes.size() != finalAttributes.size()
-          || !initialAttributes.lastModifiedTime().equals(finalAttributes.lastModifiedTime())
-          || !java.util.Objects.equals(initialAttributes.fileKey(), finalAttributes.fileKey())
-          || !sha.equals(hash(original)))
-        throw new IOException("APPFORGE_SOURCE_CHANGED");
-      var receipt = new Receipt(id, source.entry().packageName(), sha, bytes);
+      var receipt = new Receipt(id, source.entry().packageName(), base.sha(), base.bytes(), List.copyOf(splits));
       publish(stage, apk, manifest, receipt, source, INSTALLED, sources);
       return receipt;
     } catch (IOException | RuntimeException failure) {
+      for (Path split : createdSplits) cleanup(failure, split);
       cleanup(failure, manifest, apk, input, stage);
       throw failure;
     }
+  }
+
+  private record Copy(String sha, long bytes) {}
+
+  private static Copy copyVerified(Path original, Path destination) throws IOException {
+    var before = Files.readAttributes(original, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+    if (!before.isRegularFile() || before.size() == 0) throw new IOException("APPFORGE_SOURCE_UNAVAILABLE");
+    var digest = AppForgeAppInventory.sha256();
+    long bytes = 0;
+    try (var stream = new DigestInputStream(Files.newInputStream(original, LinkOption.NOFOLLOW_LINKS), digest);
+        var output = new FileOutputStream(destination.toFile())) {
+      byte[] buffer = new byte[64 * 1024];
+      for (int count; (count = stream.read(buffer)) != -1; ) {
+        output.write(buffer, 0, count);
+        bytes += count;
+      }
+      output.getFD().sync();
+    }
+    String sha = BackupArchive.hex(digest.digest());
+    if (bytes != before.size() || Files.size(destination) != bytes || !sha.equals(hash(destination)))
+      throw new IOException("APPFORGE_COPY_MISMATCH");
+    var after = Files.readAttributes(original, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+    if (!after.isRegularFile() || before.size() != after.size()
+        || !before.lastModifiedTime().equals(after.lastModifiedTime())
+        || !java.util.Objects.equals(before.fileKey(), after.fileKey()) || !sha.equals(hash(original)))
+      throw new IOException("APPFORGE_SOURCE_CHANGED");
+    return new Copy(sha, bytes);
   }
 
   Receipt importDocument(Context context, Uri uri, long maxBytes) throws Exception {
@@ -154,7 +185,7 @@ public final class AppForgeApkStore {
       if (bytes == 0 || Files.size(apk) != bytes || !sha.equals(hash(apk)))
         throw new IOException("APPFORGE_COPY_MISMATCH");
       var source = documentSource(context, apk);
-      var receipt = new Receipt(id, source.entry().packageName(), sha, bytes);
+      var receipt = new Receipt(id, source.entry().packageName(), sha, bytes, List.of());
       publish(stage, apk, manifest, receipt, source, IMPORTED, null);
       return receipt;
     } catch (Exception failure) {
@@ -166,8 +197,10 @@ public final class AppForgeApkStore {
   private void publish(Path stage, Path apk, Path manifest, Receipt receipt,
       AppForgeAppInventory.Source source, String origin, SourceReader installed) throws IOException {
     if (!apk.toFile().setReadOnly()) throw new IOException("APPFORGE_INPUT_READ_ONLY_FAILED");
+    byte[] record = metadata(receipt, source, origin).getBytes(StandardCharsets.UTF_8);
+    if (record.length > METADATA_LIMIT) throw new IOException("APPFORGE_TASK_METADATA");
     try (var output = new FileOutputStream(manifest.toFile())) {
-      output.write(metadata(receipt, source, origin).getBytes(StandardCharsets.UTF_8));
+      output.write(record);
       output.getFD().sync();
     }
     if (installed != null && !source.equals(installed.read())) throw new IOException("APPFORGE_SOURCE_CHANGED");
@@ -262,7 +295,7 @@ public final class AppForgeApkStore {
       throws IOException {
     var entry = source.entry();
     try {
-      return new JSONObject()
+      var metadata = new JSONObject()
           .put("schemaVersion", 1)
           .put("taskId", receipt.taskId().toString())
           .put("state", "EXTRACTED")
@@ -275,8 +308,16 @@ public final class AppForgeApkStore {
           .put("signerSha256", new JSONArray(source.signers()))
           .put("sha256", receipt.sha256())
           .put("size", receipt.bytes())
-          .put("apk", "input/base.apk")
-          .toString();
+          .put("apk", "input/base.apk");
+      if (!receipt.splits().isEmpty()) {
+        var splits = new JSONArray();
+        for (var split : receipt.splits()) {
+          splits.put(new JSONObject().put("name", split.name()).put("apk", split.file())
+              .put("sha256", split.sha256()).put("size", split.bytes()));
+        }
+        metadata.put("splits", splits);
+      }
+      return metadata.toString();
     } catch (JSONException failure) {
       throw new IOException("APPFORGE_TASK_METADATA", failure);
     }

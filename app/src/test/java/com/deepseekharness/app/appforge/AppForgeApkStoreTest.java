@@ -66,6 +66,63 @@ public class AppForgeApkStoreTest {
     assertArrayEquals(new String[0], tasks.toFile().list());
   }
 
+  @Test
+  public void splitSnapshotStoresBaseAndEachVerifiedPart() throws Exception {
+    var original = Files.writeString(temporary.newFile("installed.apk").toPath(), "base");
+    var alpha = Files.writeString(temporary.newFile("alpha.apk").toPath(), "split alpha");
+    var beta = Files.writeString(temporary.newFile("beta.apk").toPath(), "split beta");
+    Path tasks = temporary.newFolder().toPath();
+    var source = splitSource(original, alpha, beta, 1);
+    var receipt = new AppForgeApkStore(tasks).extract(() -> source, true);
+    Path task = tasks.resolve(receipt.taskId().toString());
+    var metadata = new JSONObject(Files.readString(task.resolve("task.json")));
+    assertEquals("EXTRACTED", metadata.getString("state"));
+    assertEquals("base", Files.readString(task.resolve("input/base.apk")));
+    var expected = List.of(alpha, beta);
+    for (int i = 0; i < expected.size(); i++) {
+      var split = receipt.splits().get(i);
+      assertEquals(source.splits().get(i).name(), split.name());
+      assertEquals("input/split-" + (i + 1) + ".apk", split.file());
+      byte[] bytes = Files.readAllBytes(expected.get(i));
+      var copy = task.resolve(split.file());
+      assertArrayEquals(bytes, Files.readAllBytes(copy));
+      assertEquals(BackupArchive.hex(AppForgeAppInventory.sha256().digest(bytes)), split.sha256());
+      assertFalse(Files.getPosixFilePermissions(copy).contains(PosixFilePermission.OWNER_WRITE));
+      var row = metadata.getJSONArray("splits").getJSONObject(i);
+      assertEquals(split.name(), row.getString("name"));
+      assertEquals(split.file(), row.getString("apk"));
+      assertEquals(split.sha256(), row.getString("sha256"));
+      assertEquals(bytes.length, row.getLong("size"));
+    }
+    assertFalse(metadata.toString().contains(alpha.toString()));
+  }
+
+  @Test
+  public void missingOrChangedSplitDoesNotPublishPartialSnapshot() throws Exception {
+    var original = Files.writeString(temporary.newFile("installed.apk").toPath(), "base");
+    var alpha = Files.writeString(temporary.newFile("alpha.apk").toPath(), "split alpha");
+    var beta = temporary.getRoot().toPath().resolve("beta.apk");
+    Path tasks = temporary.newFolder().toPath();
+    var store = new AppForgeApkStore(tasks);
+    assertThrows(IOException.class, () -> store.extract(() -> splitSource(original, alpha, beta, 1), true));
+    assertArrayEquals(new String[0], tasks.toFile().list());
+    Files.writeString(beta, "split beta");
+    var calls = new AtomicInteger();
+    assertEquals("APPFORGE_SOURCE_CHANGED", assertThrows(IOException.class,
+        () -> store.extract(() -> splitSource(original, alpha, beta, calls.incrementAndGet()), true)).getMessage());
+    assertArrayEquals(new String[0], tasks.toFile().list());
+    assertEquals("base", Files.readString(original));
+    assertEquals("split alpha", Files.readString(alpha));
+    assertEquals("split beta", Files.readString(beta));
+  }
+
+  private static AppForgeAppInventory.Source splitSource(Path base, Path alpha, Path beta, int update) {
+    var app = new AppForgeAppInventory.Entry("cn.appforge.fixture", "Fixture", 1, "1.0", update, 2);
+    return new AppForgeAppInventory.Source(app, base.toFile(), 30, 34, List.of("fixture-signer"), List.of(
+        new AppForgeAppInventory.Split("alpha", alpha.toFile()),
+        new AppForgeAppInventory.Split("beta", beta.toFile())));
+  }
+
   private static AppForgeAppInventory.Source source(Path apk, int splits, int update) {
     var app = new AppForgeAppInventory.Entry("cn.appforge.fixture", "Fixture", 1, "1.0", update, splits);
     return new AppForgeAppInventory.Source(app, apk.toFile(), 30, 34, List.of("fixture-signer"));

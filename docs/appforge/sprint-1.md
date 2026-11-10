@@ -105,6 +105,14 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 启动回环端点后，在同一会话主动重发同一测试消息。模拟端点记录该次流式 `POST /v1/messages`，页面显示「已完成」和模拟回复，首轮失败仍在会话内。此用例覆盖真机 DSH 运行时及其 Web 前端的连接失败和重新发送。最终候选的内嵌 WebView 和真实远程模型服务仍需回归。
 - 测试后停止两项回环服务、移除临时转发和自有 UI 探针。候选、已安装原版和共存包的 SHA-256 均与测试前一致。设备回到受限模式。脱敏回执位于本地 `build/appforge/sprint1-model-error/`。
 
+## F02 已安装 Split APK 只读快照
+
+- 从「已安装应用」选择 Split 应用后，可以确认将基础 APK 与拆分文件保存到本机私有任务目录。拆分名与源 APK 按 Android 提供的顺序对应。每个文件都独立核对大小和 SHA-256，复查安装身份后才一次性发布只读快照。任务记录保留基础 APK 的既有字段，并新增拆分名、私有相对路径、大小与摘要。[Android 拆分路径契约](https://developer.android.com/reference/android/content/pm/ApplicationInfo#splitSourceDirs)
+- Harness 改造及系统安装仍只处理单 APK。通过系统文件选择器导入的拆分文件和 APK 集合继续拦截。
+- 非调试候选 `AppForge-Standard-SplitSnapshot-QA.apk` 的设备与宿主 SHA-256 均为 `b7161698248c2eab98e11ad1f59372291ee3fc397b3de2a55fbf5f4b1931e6bb`。35 项 AppForge 定向 JVM 测试、Lint Vital、离线构建、签名和 16 KiB 对齐通过。测试覆盖缺少拆分文件与安装身份变化时不发布半份快照。
+- 在断网 Android 15 arm64 模拟器，从受限模式取消过一次只读提取，再确认生成任务 `f186635d-78a9-401e-ba70-25fca40bae62`。基础 APK、`alpha` 和 `beta` 三份副本均为 `0400`，文件大小和 SHA-256 与回执、已安装 APK 及宿主夹具一致。单 APK 提取回归得到原版摘要。私有文件核对只在模拟器副本使用临时 root ADB，操作界面和生成快照时使用普通应用身份。
+- 模拟器完成包内运行时更新后，从「AppForge 工作台 → 应用 → Harness APK 改造」选择同一 Split，界面明确拒绝进入单 APK 流程。证据位于本地 `build/appforge/split-snapshot/`。OPPO 仍待应用列表和安装来源授权。
+
 ## F01 已安装应用搜索
 
 - 已安装应用提取和 Harness 改造共用筛选入口，支持按应用名或包名做不区分大小写的子串搜索。清空查询恢复原有顺序，无匹配时显示独立提示。选中项来自当前筛选结果，Split 仍在进入提取或改造前拦截。

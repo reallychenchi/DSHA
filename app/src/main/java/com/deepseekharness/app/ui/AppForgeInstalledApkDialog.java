@@ -38,11 +38,16 @@ final class AppForgeInstalledApkDialog {
   private AppForgeInstalledApkDialog() {}
 
   static void open(AppCompatActivity activity, Button entryButton) {
-    select(activity, entryButton, (inventory, selected) ->
+    select(activity, entryButton, true, (inventory, selected) ->
         confirm(activity, entryButton, inventory, selected));
   }
 
   static void select(AppCompatActivity activity, Button entryButton,
+      BiConsumer<AppForgeAppInventory, AppForgeAppInventory.Entry> onSelected) {
+    select(activity, entryButton, false, onSelected);
+  }
+
+  private static void select(AppCompatActivity activity, Button entryButton, boolean allowSplitSnapshot,
       BiConsumer<AppForgeAppInventory, AppForgeAppInventory.Entry> onSelected) {
     var inventory = new AppForgeAppInventory(activity.getApplicationContext());
     entryButton.setEnabled(false);
@@ -59,7 +64,7 @@ final class AppForgeInstalledApkDialog {
             return;
           }
           showPicker(activity, entries, selected -> {
-            if (selected.splitCount() != 0) {
+            if (selected.splitCount() != 0 && !allowSplitSnapshot) {
               message(activity, selected.label(), UiText.choose(
                   "此应用包含拆分 APK，当前单 APK 流程不处理这类应用。",
                   "This app contains split APKs. The single APK flow does not support it."));
@@ -184,6 +189,18 @@ final class AppForgeInstalledApkDialog {
 
   private static void confirm(AppCompatActivity activity, Button entryButton,
       AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected) {
+    if (selected.splitCount() != 0) {
+      new DshaDialogBuilder(activity)
+          .setTitle(selected.label())
+          .setMessage(selected.packageName() + "\nSplit (" + selected.splitCount() + ")\n"
+              + UiText.choose("只读提取基础 APK 和拆分文件到本应用的私有目录。当前改造和安装仅支持单 APK。",
+                  "Save a read-only copy of the base and split APKs to the private task directory. Modification and installation support single APKs only."))
+          .setNegativeButton(android.R.string.cancel, null)
+          .setPositiveButton(UiText.choose("只读提取", "Extract read-only"),
+              (dialog, which) -> extract(activity, entryButton, inventory, selected))
+          .show();
+      return;
+    }
     new DshaDialogBuilder(activity)
         .setTitle(UiText.choose("提取原始 APK？", "Extract original APK?"))
         .setMessage(selected.label() + "\n" + selected.packageName() + "\n"
@@ -202,7 +219,9 @@ final class AppForgeInstalledApkDialog {
     var context = activity.getApplicationContext();
     CompletableFuture.supplyAsync(() -> {
       try {
-        return new AppForgeApkStore(context).extract(inventory, selected);
+        var store = new AppForgeApkStore(context);
+        return selected.splitCount() == 0 ? store.extract(inventory, selected)
+            : store.snapshotSplit(inventory, selected);
       } catch (IOException failure) {
         throw new CompletionException(failure);
       }
@@ -213,9 +232,14 @@ final class AppForgeInstalledApkDialog {
         showFailure(activity, failure);
         return;
       }
+      var splitNames = receipt.splits().stream().map(AppForgeApkStore.SplitReceipt::name)
+          .collect(java.util.stream.Collectors.joining(", "));
+      String hashLabel = splitNames.isEmpty() ? "SHA-256 "
+          : UiText.choose("基础 APK SHA-256 ", "Base APK SHA-256 ");
       message(activity, UiText.choose("原始 APK 已提取", "Original APK extracted"),
           receipt.packageName() + "\nEXTRACTED\n" + receipt.taskId()
-              + "\nSHA-256 " + receipt.sha256() + "\n" + receipt.bytes() + " B");
+              + "\n" + hashLabel + receipt.sha256() + "\n" + receipt.bytes() + " B"
+              + (splitNames.isEmpty() ? "" : "\nSplit (" + receipt.splits().size() + ") · " + splitNames));
     }));
   }
 
