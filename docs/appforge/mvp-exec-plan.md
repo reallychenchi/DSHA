@@ -9,7 +9,7 @@
 | Sprint 0 | OPPO 上已完成工具链和权限验证。按用户确认的口径，ADB 用于准备、UI 自动化和取证，App 及工具链不依赖 ADB。见 [Sprint 0 证据](sprint-0-evidence.md#sprint-0-退出验证)。 | 在最终候选包回归权限。 |
 | Sprint 1 | 早期候选在 OPPO 完成应用列表选包、审批、Harness 改造、签名、首次系统安装和双包冷启动。独立非调试候选已在 Android 15 模拟器走完该链路。修复断网首启后，在无默认网络下复跑首启及 E01 效果。Split 拦截、签名冲突、安装取消及回执均有记录。F02 本地单 APK 已从系统文件选择器走到签名，E04 失配已从同入口验证 Android 提示与失败回执。E05 已验证构建中主动取消、进程终止后的冷启动、安装回调中断后的核对，以及分析中断网后完成本地审批和签名。F11 已在 OPPO 运行时使用回环模型端点验证错误展示和同会话手动重发。见 [Sprint 1 记录](sprint-1.md)及[断网回归](standard-candidate.md#无默认网络的首启回归)。 | OPPO 已安装的非调试候选通过文件入口完成分析、审批和签名。ColorOS 的应用列表和安装来源授权待用户授予，随后复跑真机 E01 和真实模型服务。断网首启修复候选尚待真机复验。见 [独立候选证据](standard-candidate.md)。 |
 | Sprint 2 | 本地 ZIP 预检、启用/停用、版本审查、回退和卸载已接入。ClawHub 与 GitHub 下载进入同一 ZIP 审核。Android 15 模拟器已从 ClawHub 在线获取固定版本，审核并启用后由 Harness 读取，停用后再次不可见。应用详情可发现已启用的 Recipe，精确匹配时可进入 Harness 审批流程。独立候选已复验本地 Skill 实际读取及 ZIP 脚本审批后执行。 | 用自有公开样本复验 OPPO 的在线获取和加载。继续扩展受管 Recipe 类型和候选版本重新分析。E08 已在独立非调试候选复验。 |
-| Sprint 3 | 已接入已签名任务的 Skill/Recipe 草稿、逐文件预览、敏感扫描、本地 ZIP 导出、ClawHub 发布预检、设备码登录和发布回执。 | 在可达网络上验证账号授权、公开发布、第二台设备获取与复用。真机 E07 仍未闭环。 |
+| Sprint 3 | 已接入已签名任务的 Skill/Recipe 草稿、逐文件预览、敏感扫描、本地 ZIP 导出、ClawHub 发布预检、设备码登录和发布回执。同一份带效果回执的 ZIP 已在独立模拟器导入、启用并执行，完成系统安装和双包对照。 | 作者账号授权、公开发布、第二台授权真机匿名获取并复用，见 [设备码与发布验收](#sprint-3-clawhub-设备码授权)。 |
 | 公开内测 DoD | F10 已接入监督模式、固定诊断命令、已启用 ZIP Skill 的脚本，以及受管 ToolRuntime 的手输和模型命令逐次审批。F11 已在 OPPO 验证脱敏任务阶段、安装回执和操作日志导出，以及当前 AppForge 操作诊断的确认清理。E01–E10、现有设备证据及第 11 节的逐项状态已汇入矩阵。 | 回归最终候选三态切换及真实 DeepSeek 会话。补齐其他日志来源和兼容性缺项。工作台四项导航已接入，已安装应用正向选择随 E01 验收。 |
 
 ## 当前检查点
@@ -97,6 +97,13 @@
 - 组合导出先取消，再确认并通过 Android 系统选择器保存。App 的读回检查通过，宿主拉取的 ZIP SHA-256 为 `b75b900ee175217349fe5b98fdf12b676858a761f73ac63947c833aab67252a0`，与审核页一致。宿主独立确认 ZIP 只有两个允许文件，证书和 APK 摘要与原包一致，运行效果仍标为未验证。
 - 将同一导出 ZIP 经系统选择器重新导入、确认并启用。应用详情将生成的 `appforge-owned-ad-recipe` 识别为精确匹配。随后停用测试 Skill，App 回到受限模式，原 APK 摘要保持不变。产物与回执在本地 `build/appforge/sprint3-composer/`。
 
+### 带效果回执的草稿与本地转移
+
+- 在 `AppForge-Standard-OfflineTrial-QA.apk` 的源工作区，从已记录安装和效果的任务 `b2550129-e6bf-4900-967a-839476de11c0` 打开草稿。在无默认网络时运行 `appforge-owned-ad-recipe@1.0.0` 的 ClawHub 组合预检，显示 MIT-0、两份文件及各自摘要。预检 ZIP SHA-256 为 `34241c7091a7a63fc457f59e6871fd38480ebdaec9995861963de0ad7a1dc71d`，与已导出的 ZIP 一致。查看作者状态后停在连接账号入口。
+- 从源工作区取回系统文件选择器保存的 ZIP，经 ADB 转到独立 Android 15 arm64 模拟器的下载目录。源 APK、任务记录、配置、签名密钥和作者凭据均未参与转移。接收文件的 SHA-256 与源 ZIP 相同。证据保存在本地 `build/appforge/recipe-roundtrip/`。
+- 接收端在无默认网络时，经系统文件选择器从空收件箱导入该 ZIP。审核页摘要与源文件一致，保存停用后显式启用，Harness 返回 `APPFORGE_SKILL_ZIP_LOADED`。从应用列表选择自有原版，详情显示精确匹配及同一 ZIP 摘要。审批后生成独立任务 `59a11021-3174-4724-b25b-98ddc477c14e`，系统首次安装的 APK 摘要与其签名产物一致，为 `a9e17f1a975bb52086747cc7189aea0c9039a2271509e3d13cec5ec9813cfce8`。改造包证书与源工作区不同，原版摘要保持不变，两包均显示正文且横幅只在原版显示。
+- 接收端导出的脱敏任务 JSON SHA-256 为 `0da64d26a7534fd82c3428bacec06a3b0ec33c80647bf6c77b54fb5233b802af`。核对技能名、原版摘要、四个构建阶段、安装产物和 `EFFECT_PASSED` 均属于接收端新任务。导入至验收期间记录的 60 次默认网络检查均为 `none`。正式 E07 仍需 ClawHub 作者授权、公开发布及第二台真机在线获取与执行。
+
 ## Sprint 3 ClawHub 发布预检
 
 - 「ClawHub 发布预检」支持仅 Skill 或 Skill 和 Recipe，当前接受 `X.Y.Z` 形式的稳定版本。预检在本机执行敏感数据扫描，显示版本、文件清单、逐文件 SHA-256、ZIP 摘要和 MIT-0 许可。Recipe 可以单独本地导出，ClawHub 发布要求根目录包含 `SKILL.md`。[Skill 格式和许可](https://docs.openclaw.ai/clawhub/skill-format)
@@ -111,4 +118,5 @@
 - 「查看作者与发布状态」新增设备码授权，保留手工 Token 入口。App 请求一次性代码，展示校验过的 ClawHub 授权页与用户码。用户可在本机浏览器或另一浏览器完成授权，再回 App 主动检查。检查间隔遵守服务端响应，离开流程后需要重新申请。一次性凭据只在当前流程内存中保留，换到的 API Token 经过 `whoami` 校验后才进入原有加密存储。[ClawHub 授权](https://docs.openclaw.ai/clawhub/auth) · [官方设备码实现](https://github.com/openclaw/clawhub/blob/main/packages/clawhub/src/deviceAuth.ts)
 - 52 项定向 JVM 测试通过。模拟接口覆盖未授权等待、检查频率、服务端降频、过期、拒绝、非官方授权页、成功校验作者及加密写入。
 - OPPO `3bf35552` 同签名安装 `AppForge-Sprint3-DeviceLogin-v2.apk`，设备与候选 SHA-256 均为 `b5181585c00b14774bd7ceb41afc5406d589c86e93aa8e8a1cf677578c1f4529`。预检后显示设备码和手工 Token 两个入口。空 Token 被拒绝，未写入本机账号或发布记录。设备回到受限模式，原版 APK 摘要保持不变。官方授权页的 HTTPS 探测仍超时。证据位于本地 `build/appforge/sprint3-device-login/`。
-- 联网验收步骤。将 OPPO 接到可访问 `clawhub.ai` 的网络，打开「已签名任务草稿 → ClawHub 发布预检 → 查看作者与发布状态 → 使用设备码授权」。在官方授权页核对代码和账号，批准后返回 App 点「检查授权」。预期显示实际作者，尚未提交 Skill。账号授权由用户完成。之后按公开发布授权单独确认，再用已授权的第二台真机匿名获取该版本、审核并运行 Recipe。
+- 联网验收步骤。将 OPPO 接到可访问 `clawhub.ai` 的网络，从已验收任务进入「已签名任务草稿 → ClawHub 发布预检 → Skill 和 Recipe」，核对版本、文件清单和 MIT-0。进入「查看作者与发布状态 → 使用设备码授权」，由用户在官方授权页核对代码与账号后批准，再返回 App 点「检查授权」。确认实际作者显示后，再单独确认公开提交。
+- 等待平台状态为「已公开」，记录作者、版本和公开链接。在另行授权的第二台真机匿名获取同一发布者和版本，核对 `SKILL.md` 与 Recipe 各自的摘要，并单独记录平台返回的 ZIP 摘要。审核、启用后用自有夹具复跑匹配、审批、签名、系统安装和效果观察。平台可能在下载归档中加入 `_meta.json`，逐文件摘要用于核对发布内容。[ClawHub 下载接口](https://docs.openclaw.ai/clawhub/http-api#get-apiv1download)
