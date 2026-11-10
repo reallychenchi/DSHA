@@ -68,6 +68,13 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 系统安装器明确返回失败时，结果页分别显示 Activity 返回码、安装器提供的具体状态码及中英文原因。存储不足、签名不兼容等已识别状态有对应说明。安装器省略具体状态时，界面只显示可确认的信息。脱敏任务日志仅附加数值状态码。旧回执照常读取，取消、回调丢失及实际安装包摘要的判定规则保持原有语义。[Android 14 安装器实现](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android14-release/packages/PackageInstaller/src/com/android/packageinstaller/InstallFailed.java)
 - 2026-11-10 离线构建 Standard AppForge 候选成功。定向 JVM 回归 53 项通过、6 项跳过，安装回执及任务日志的 11 项均通过，覆盖失败码保存与读回、缺少具体状态、取消及实际安装结果的区分，以及日志导出。构建与测试证据位于本地 `build/appforge/installer-status/`。ColorOS 实际返回的失败状态与界面展示仍待设备验证。OPPO 已签名的 E01 任务仍使用当前安装的候选。
 
+### F05 签名身份备份与恢复验证
+
+- 现有签名别名 `appforge.sprint1.local-apk-signing` 由 Android Keystore 直接生成。系统私钥不可导出。可备份身份须在导入 Keystore 之前准备加密备份。既有签名别名继续服务历史包与更新。[Android Keystore](https://developer.android.com/privacy-and-security/keystore)
+- 在独立 Android 15/API 35 arm64 模拟器，隔离探针读取加密 PKCS#12 自有夹具，使用 `KeyProtection` 导入，签出 v2 APK。删除探针导入别名后，将同一加密包中的身份重新导入并签出第二版。宿主复核两包的签名证书 SHA-256 相同，导入后 Keystore 私钥不可导出，探针另外生成的原生 Keystore 证书保持一致。
+- Package Manager 拒绝了同包名、异签名的第二版，已安装版本及摘要保持原值。用重新导入身份签出的第二版覆盖第一版成功，UID 和首次安装时间一致。APK 安装由 ADB 驱动；覆盖实验使用独立测试包 `cn.appforge.signerfixture`。初次无代码夹具因缺少 `android:hasCode="false"` 被系统拒绝，修正声明后复跑。探针与临时密钥已清理，脱敏回执位于本地 `build/appforge/signer-portability/`。
+- 产品下一步是在首次签名前支持显式创建或恢复可备份身份。加密备份和证书摘要校验须先于导入，不在 Skill、日志或发布归档包含私钥。已存在的签名或已安装改造包与恢复证书失配时，保留原签名并明确提示。中断时应允许使用同一备份继续恢复。产品入口、加密归档格式及 Android 11 最低版本联测仍待实现。
+
 ## E01 同一候选的干净目标首次安装
 
 - 2026-11-09，OPPO PEUM00（`3bf35552`，Android 14、arm64）使用上述 v3 候选。从受限模式进入 App，启动 DSHA，从已安装应用列表选中 `cn.appforge.sprint1.adfixture`。对任务 `d42e08d2-3a7a-4ff9-8700-0ba847711f93` 审批 `fixture_ad_enabled: true → false`。阶段记录依次为 `ANALYZING → REVIEW → BUILDING → READY_TO_INSTALL`，输入摘要与已安装原版一致。
