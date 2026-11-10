@@ -197,23 +197,23 @@ public final class SkillZipProjection {
     return fs.child(imports.home(), "skills/" + version.name());
   }
 
-  /** 调用方持有环境任务及维护锁。已有的普通技能和修改过的投影保留。 */
-  public void setEnabled(SkillZipInbox.Version version, boolean requested) throws IOException {
+  /** 调用方持有环境任务及维护锁。返回是否实际切换。已有普通技能和修改过的投影保留。 */
+  public boolean setEnabled(SkillZipInbox.Version version, boolean requested) throws IOException {
     File directory = inbox.versionDirectory(fs, version);
     Map<String, byte[]> expected = expected(version);
     File skills = fs.child(imports.home(), "skills");
     boolean active = enabled(version);
-    if (!requested && !active) return;
+    if (!requested && !active) return false;
     if (requested && active) {
       requireExact(fs.child(skills, version.name()), expected);
-      return;
+      return false;
     }
     File inactive = fs.child(directory, INACTIVE);
     if (!requested) {
       File destination = fs.child(skills, version.name());
       requireExact(destination, expected);
       fs.move(destination, inactive);
-      return;
+      return true;
     }
 
     imports.rejectName(version.name(), new BackupControl(null));
@@ -221,6 +221,7 @@ public final class SkillZipProjection {
     if (fs.stat(inactive).type.equals("MISSING")) createInactive(directory, inactive, expected);
     else requireExact(inactive, expected);
     fs.move(inactive, fs.child(skills, version.name()));
+    return true;
   }
 
   private Map<String, byte[]> expected(SkillZipInbox.Version version) throws IOException {

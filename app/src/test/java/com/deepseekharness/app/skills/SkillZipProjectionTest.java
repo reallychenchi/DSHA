@@ -41,13 +41,14 @@ public class SkillZipProjectionTest {
   @Test
   public void movesExactVersionInAndOutOfTheProviderDirectory() throws Exception {
     assertFalse(projection.enabled(version));
-    projection.setEnabled(version, true);
-    projection.setEnabled(version, true);
+    assertTrue(projection.setEnabled(version, true));
+    assertFalse(projection.setEnabled(version, true));
     assertTrue(projection.enabled(version));
     assertEquals(DOCUMENT, Files.readString(target.resolve("SKILL.md")));
     assertEquals("resource", Files.readString(target.resolve("references/sample.md")));
     assertTrue(Files.isDirectory(target.resolve("assets/empty")));
-    projection.setEnabled(version, false);
+    assertTrue(projection.setEnabled(version, false));
+    assertFalse(projection.setEnabled(version, false));
     assertFalse(Files.exists(target));
     assertFalse(projection.enabled(version));
     assertEquals(version, inbox.list(fs).get(0));

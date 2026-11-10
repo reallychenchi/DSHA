@@ -109,8 +109,10 @@ final class AppForgeSkillZipDialog {
 
   private static void toggle(AppCompatActivity activity, Row row) {
     versions(activity, (inbox, fs, projection) -> {
-      projection.setEnabled(row.version, !row.enabled);
-      return new Row(row.version, projection.enabled(row.version));
+      boolean changed = projection.setEnabled(row.version, !row.enabled);
+      boolean enabled = projection.enabled(row.version);
+      if (changed) audit(activity, enabled ? "SKILL_ZIP_ENABLED" : "SKILL_ZIP_DISABLED");
+      return new Row(row.version, enabled);
     }, updated -> actions(activity, updated, null));
   }
 
@@ -149,7 +151,9 @@ final class AppForgeSkillZipDialog {
           .setPositiveButton(UiText.choose("确认切换", "Confirm switch"), (dialog, which) ->
               versions(activity, (inbox, fs, projection) -> {
                 projection.switchVersion(current, candidate);
-                return new Row(candidate, projection.enabled(candidate));
+                boolean enabled = projection.enabled(candidate);
+                if (enabled) audit(activity, "SKILL_ZIP_VERSION_SWITCHED");
+                return new Row(candidate, enabled);
               }, row -> actions(activity, row, null))).show();
     });
   }
@@ -165,6 +169,7 @@ final class AppForgeSkillZipDialog {
         .setPositiveButton(UiText.choose("确认卸载", "Confirm uninstall"), (dialog, which) ->
             versions(activity, (inbox, fs, projection) -> {
               projection.uninstall(version);
+              audit(activity, "SKILL_ZIP_UNINSTALLED");
               return version.name();
             }, name -> message(activity, UiText.choose("版本已卸载", "Version uninstalled"), name)))
         .show();
@@ -212,6 +217,7 @@ final class AppForgeSkillZipDialog {
         var result = HarnessController.get(context).proot().execAndReadWithProotResult(command, 15_000);
         String output = GuestCommandOutcome.requireCompleted(result, "APPFORGE_SKILL_ZIP");
         if (AppForgeText.lines(output).noneMatch(marker::equals)) throw new IOException("APPFORGE_SKILL_ZIP_RECEIPT");
+        audit(activity, marker);
         return marker;
       }
     }, marker -> message(activity, UiText.choose("Harness 验证结果", "Harness verification"), marker));
@@ -264,9 +270,14 @@ final class AppForgeSkillZipDialog {
           work(activity, () -> {
             if (!AppForgeAccess.allowsWorkbench()) throw new IOException("APPFORGE_RESTRICTED");
             new SkillZipInbox(context.getNoBackupFilesDir().toPath()).retain(prepared);
+            audit(activity, "SKILL_ZIP_RETAINED");
             return prepared.preview.document().name;
           }, name -> message(activity, UiText.choose("Skill 已保存为停用", "Skill saved as disabled"), name));
         }).show();
+  }
+
+  private static void audit(AppCompatActivity activity, String code) {
+    DiagnosticLog.record(activity.getApplicationContext(), code, "");
   }
 
   static <T> void work(AppCompatActivity activity, Callable<T> action, Consumer<T> done) {

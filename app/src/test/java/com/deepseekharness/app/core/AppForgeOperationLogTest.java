@@ -41,17 +41,19 @@ public class AppForgeOperationLogTest {
     String unrelated = "11-09 12:00:06 [SKILL_OTHER] keep this\n";
     String rejected = "11-09 12:00:07 [SKILL_FRONTMATTER] private sample body\n";
     String busy = "11-09 12:00:08 [SKILL_BUSY] operation details\n";
-    String history = unrelated + rejected + busy;
+    String switched = "11-09 12:00:09 [SKILL_ZIP_VERSION_SWITCHED] private skill name\n";
+    String history = unrelated + rejected + busy + switched;
 
     var report = AppForgeOperationLog.report(history);
-    assertEquals(2, report.entries());
+    assertEquals(3, report.entries());
     assertEquals(List.of(
         Map.of("localTime", "11-09 12:00:07", "code", "SKILL_FRONTMATTER"),
-        Map.of("localTime", "11-09 12:00:08", "code", "SKILL_BUSY")),
+        Map.of("localTime", "11-09 12:00:08", "code", "SKILL_BUSY"),
+        Map.of("localTime", "11-09 12:00:09", "code", "SKILL_ZIP_VERSION_SWITCHED")),
         BackupJson.read(report.bytes(), 128 * 1024).get("operations"));
 
     var cleared = AppForgeOperationLog.clear(history);
-    assertEquals(2, cleared.entries());
+    assertEquals(3, cleared.entries());
     assertEquals(unrelated, cleared.remaining());
   }
 
