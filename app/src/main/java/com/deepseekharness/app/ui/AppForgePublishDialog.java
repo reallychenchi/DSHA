@@ -63,11 +63,23 @@ final class AppForgePublishDialog {
     new DshaDialogBuilder(activity).setTitle(t("ClawHub 本地预检通过", "ClawHub local dry run passed"))
         .setMessage(details.toString())
         .setNegativeButton(android.R.string.cancel, null)
+        .setNeutralButton(t("逐文件审核", "Review files"), (dialog, which) ->
+            reviewFiles(plan, () -> preview(plan)))
         .setPositiveButton(t("查看作者与发布状态", "View author and publication state"),
             (dialog, which) -> AppForgeSkillZipDialog.work(activity, () -> store().owner(), owner -> {
               if (owner.isEmpty()) connectOptions(plan);
               else author(plan, owner);
             })).show();
+  }
+
+  private void reviewFiles(AppForgePublishPlan plan, Runnable goBack) {
+    String[] names = plan.digests().keySet().toArray(new String[0]);
+    new DshaDialogBuilder(activity).setTitle(t("待发布文件", "Files to publish"))
+        .setItems(names, (dialog, index) -> {
+          String name = names[index];
+          AppForgeDraftActivity.preview(activity, name, plan.fileText(name), () -> reviewFiles(plan, goBack));
+        })
+        .setNegativeButton(t("返回", "Back"), (dialog, which) -> goBack.run()).show();
   }
 
   private void connectOptions(AppForgePublishPlan plan) {
@@ -152,6 +164,8 @@ final class AppForgePublishDialog {
             + String.join("\n", plan.digests().keySet()) + "\n\nZIP SHA-256 " + plan.zipSha() + "\n\n"
             + t("MIT-0 允许他人使用、修改和再分发。提交后需等平台审核。", "MIT-0 permits use, modification and redistribution. Submission is subject to platform review."))
         .setNegativeButton(android.R.string.cancel, null)
+        .setNeutralButton(t("逐文件审核", "Review files"), (dialog, which) ->
+            reviewFiles(plan, () -> confirm(plan, owner)))
         .setPositiveButton(t("接受 MIT-0 并公开提交", "Accept MIT-0 and submit"), (dialog, which) ->
             AppForgeSkillZipDialog.work(activity, () -> store().submit(owner, plan, true),
                 receipt -> result(plan, receipt))).show();

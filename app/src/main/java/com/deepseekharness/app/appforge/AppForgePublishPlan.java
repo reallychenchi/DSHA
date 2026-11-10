@@ -41,5 +41,6 @@ public final class AppForgePublishPlan {
   public String version() { return version; }
   public String zipSha() { return zipSha; }
   public Map<String, String> digests() { return digests; }
+  public String fileText(String name) { return files.get(name); }
   Map<String, String> files() { return files; }
 }

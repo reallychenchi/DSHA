@@ -3,6 +3,7 @@ package com.deepseekharness.app.appforge;
 import static org.junit.Assert.*;
 
 import com.deepseekharness.app.backup.JvmBackupFileSystem;
+import com.deepseekharness.app.util.AppForgeFixturePatch;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -11,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Pattern;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -32,6 +34,40 @@ public class AppForgePublishTest {
     assertThrows(IOException.class, () -> AppForgePublishPlan.dryRun(
         new AppForgeSkillComposer.Draft(draft.skill() + "\nCookie: session=fixture", draft.recipe()),
         AppForgeSkillComposer.Format.COMBINED, "1.0.1"));
+  }
+
+  @Test
+  public void multipartContainsExactlyThePreviewedFilesAndUtf8Bytes() throws Exception {
+    var edited = draft().withEdits(new AppForgeSkillComposer.Edits("操作说明 🧪", "自有夹具"));
+    for (var format : List.of(AppForgeSkillComposer.Format.SKILL, AppForgeSkillComposer.Format.COMBINED)) {
+      var plan = AppForgePublishPlan.dryRun(edited, format, "1.2.3");
+      var publisher = new AppForgeClawHubPublisher((method, uri, token, type, body) -> {
+        assertEquals("POST", method);
+        assertEquals("/api/v1/skills", uri.getPath());
+        assertTrue(type.startsWith("multipart/form-data; boundary="));
+        String boundary = "--" + type.substring(type.indexOf("boundary=") + "boundary=".length());
+        String[] parts = new String(body, StandardCharsets.UTF_8).split(Pattern.quote(boundary), -1);
+        assertEquals(plan.digests().size() + 3, parts.length);
+        assertEquals("", parts[0]);
+        assertTrue(parts[1].startsWith("\r\nContent-Disposition: form-data; name=\"payload\"\r\n\r\n"));
+        assertEquals("--\r\n", parts[parts.length - 1]);
+        int index = 2;
+        for (var file : plan.digests().entrySet()) {
+          String name = file.getKey();
+          String part = parts[index++];
+          assertTrue(part.startsWith("\r\nContent-Disposition: form-data; name=\"files\"; filename=\"" + name + "\"\r\n"));
+          int start = part.indexOf("\r\n\r\n");
+          assertTrue(start > 0 && part.endsWith("\r\n"));
+          byte[] uploaded = part.substring(start + 4, part.length() - 2).getBytes(StandardCharsets.UTF_8);
+          assertArrayEquals(plan.fileText(name).getBytes(StandardCharsets.UTF_8), uploaded);
+          assertEquals(file.getValue(), AppForgeFixturePatch.digest(uploaded));
+        }
+        return json("{\"ok\":true}");
+      });
+      assertEquals(edited.files(format).keySet(), plan.digests().keySet());
+      assertNull(plan.fileText("source.apk"));
+      publisher.publish(plan, OWNER, TOKEN);
+    }
   }
 
   @Test

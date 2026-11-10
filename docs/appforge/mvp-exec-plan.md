@@ -123,6 +123,8 @@
 - 50 项定向 JVM 测试通过。模拟接口覆盖未同意许可时不提交、multipart 文件范围、受理与公开状态分离，以及连接断开后恢复回执且不重复提交。
 - 首次 OPPO 测试中，Android 密码管理器遮挡了 Token 输入。禁用该字段的自动填充和输入法个性化学习后，同签名安装 `AppForge-Sprint3-Publish-v2.apk`。设备和候选 SHA-256 均为 `929a5d7f654dce496af5de1619fabad19d9ff3a26023b903a1dd990f1b960cfe`。组合预检与上轮导出 ZIP 摘要一致，空 Token 返回 `APPFORGE_PUBLISH_TOKEN`，未产生本机账号或发布文件。设备回到受限模式，原 APK 摘要保持不变。证据位于本地 `build/appforge/sprint3-publish/`。
 - OPPO `3bf35552` 对 `clawhub.ai:443` 的直连探测超时。真实账号授权、公开提交、匿名下载和第二台设备复用仍待验收。
+- 本地预检与最终确认均可逐文件打开实际发布计划中的文字，预览和 multipart 写入共享同一份文件映射。30 项定向 JVM 测试通过。模拟传输分别解析「仅 Skill」和「Skill 和 Recipe」请求，核对文件范围、UTF-8 字节及预检摘要一致，并覆盖含中文和 emoji 的草稿编辑。
+- 非调试候选 `AppForge-Standard-PublishReview-QA.apk`（SHA-256 `9012ae9788f1c9b903602fa7667c5c785805f31f02cb92e3fbe0aabb086d2df2`）通过构建、Lint Vital、签名和 16 KiB 对齐。Android 11 arm64 模拟器离线覆盖安装后，从已验收任务 `6b5e8459-cbfc-4a6f-a1ba-91740c683bfa` 重开草稿。组合范围的两份预览与既有组合 ZIP 中的文件逐字节一致。仅 Skill 范围只列出 `SKILL.md`，两种范围的文件预览均匹配当前预检摘要。组合范围返回同一预检并进入作者选择，随后取消。原版 APK 摘要保持不变。最终确认页及真实提交仍待作者授权后验收。证据位于本地 `build/appforge/publish-file-review/`。
 
 ## Sprint 3 ClawHub 设备码授权
 

@@ -100,7 +100,7 @@ public final class AppForgeDraftActivity extends AppCompatActivity {
     header(t("Skill / Recipe 草稿", "Skill / Recipe draft"));
     text(validationSummary(draft));
     for (var file : draft.files(AppForgeSkillComposer.Format.COMBINED).entrySet())
-      button(file.getKey(), () -> preview(file.getKey(), file.getValue()));
+      button(file.getKey(), () -> preview(this, file.getKey(), file.getValue(), null));
     button(t("编辑草稿", "Edit draft"), () -> editDraft(task, draft));
     button(t("选择 ZIP 导出范围", "Choose ZIP export contents"), () -> selectFormat(task, draft));
     button(t("ClawHub 发布预检", "ClawHub publish dry run"), () -> AppForgePublishDialog.open(this, draft));
@@ -165,16 +165,18 @@ public final class AppForgeDraftActivity extends AppCompatActivity {
     };
   }
 
-  private void preview(String name, String content) {
-    var text = new TextView(this);
-    int padding = Math.round(24 * getResources().getDisplayMetrics().density);
+  static void preview(AppCompatActivity activity, String name, String content, Runnable onDone) {
+    var text = new TextView(activity);
+    int padding = Math.round(24 * activity.getResources().getDisplayMetrics().density);
     text.setPadding(padding, 0, padding, 0);
     text.setTextIsSelectable(true);
     text.setText(content);
-    var scroll = new ScrollView(this);
+    var scroll = new ScrollView(activity);
     scroll.addView(text);
-    new DshaDialogBuilder(this).setTitle(name).setView(scroll)
-        .setPositiveButton(android.R.string.ok, null).show();
+    new DshaDialogBuilder(activity).setTitle(name).setView(scroll)
+        .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+          if (onDone != null) onDone.run();
+        }).show();
   }
 
   private void selectFormat(UUID task, AppForgeSkillComposer.Draft draft) {
