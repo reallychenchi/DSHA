@@ -2,6 +2,7 @@ package com.deepseekharness.app.ui;
 
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
+import com.deepseekharness.app.appforge.AppForgeApkStore;
 import com.deepseekharness.app.appforge.AppForgeAppInventory;
 import com.deepseekharness.app.appforge.AppForgeHarnessJob;
 import com.deepseekharness.app.appforge.AppForgeRecipe;
@@ -298,6 +299,18 @@ final class AppForgeHarnessDialog {
     String detail = error.getMessage();
     String code = detail != null && detail.matches("APPFORGE_[A-Z_]+") ? detail : "APPFORGE_HARNESS_FAILED";
     DiagnosticLog.record(activity, code, error.getClass().getSimpleName());
+    if (error instanceof AppForgeApkStore.UnsupportedApkSet unsupported) {
+      var archive = unsupported.archive();
+      String contents = archive.hasTableOfContents()
+          ? UiText.choose("发现 APK 集合索引（toc.pb）。", "APK set index (toc.pb) found.")
+          : UiText.choose("集合没有 toc.pb 索引。", "This collection has no toc.pb index.");
+      message(activity, UiText.choose("检测到 APK 集合", "APK collection detected"),
+          UiText.choose("APK 条目数 ", "APK entries ") + archive.apkEntries().size() + "\n"
+              + contents + "\n\n" + UiText.choose(
+                  "这里只检查了集合目录。改造入口需要独立 APK，未创建改造任务。",
+                  "Only the archive directory was checked. This workflow requires a standalone APK. No modification task was created."));
+      return;
+    }
     android.util.Log.e("AppForge", code, error);
     String description = switch (code) {
       case "APPFORGE_HARNESS_START_REQUIRED" ->
@@ -330,7 +343,10 @@ final class AppForgeHarnessDialog {
               "This workflow supports one APK. A split APK or APK set was detected.");
       case "APPFORGE_IMPORT_LIMIT" -> UiText.choose("所选 APK 超过 8 MiB。", "The selected APK exceeds 8 MiB.");
       case "APPFORGE_IMPORT_ARCHIVE_LIMIT" ->
-          UiText.choose("所选 APK 的解包规模超出限制。", "The APK exceeds the unpacking limits.");
+          UiText.choose("所选文件的归档规模超出限制。", "The selected file exceeds the archive limits.");
+      case "APPFORGE_IMPORT_APK_INVALID" ->
+          UiText.choose("所选文件无法识别为有效 APK 或 APK 集合。",
+              "The selected file could not be recognized as a valid APK or APK collection.");
       case "APPFORGE_IMPORT_SIGNATURE" ->
           UiText.choose("所选 APK 未通过签名校验。", "The selected APK failed signature verification.");
       default -> code;

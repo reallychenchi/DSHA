@@ -2,6 +2,7 @@ package com.deepseekharness.app.appforge;
 
 import static org.junit.Assert.*;
 
+import android.net.Uri;
 import com.deepseekharness.app.backup.BackupArchive;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -17,7 +18,10 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadow.api.Shadow;
+import org.robolectric.shadows.ShadowContentResolver;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, manifest = Config.NONE, application = android.app.Application.class)
@@ -68,6 +72,42 @@ public class AppForgeApkStoreTest {
         () -> new AppForgeApkStore(tasks).extract(() -> source(tasks.resolve("missing.apk"), 1, 1)))
         .getMessage());
     assertArrayEquals(new String[0], tasks.toFile().list());
+  }
+
+  @Test
+  public void documentApkSetReportsDirectoryWithoutPublishingATask() throws Exception {
+    var archive = writeApk(temporary.newFile("selected.zip").toPath(),
+        "splits/base-master.apk", "splits/base-arm64_v8a.apk", "standalones/standalone.APK", "toc.pb");
+    byte[] original = Files.readAllBytes(archive);
+    var uri = Uri.parse("content://fixture/selection");
+    var context = RuntimeEnvironment.getApplication();
+    ShadowContentResolver resolver = Shadow.extract(context.getContentResolver());
+    resolver.registerInputStream(uri, Files.newInputStream(archive));
+    var tasks = temporary.newFolder().toPath();
+
+    var unsupported = assertThrows(AppForgeApkStore.UnsupportedApkSet.class,
+        () -> new AppForgeApkStore(tasks).importDocument(context, uri, 4096));
+    assertEquals("APPFORGE_SPLIT_UNSUPPORTED", unsupported.getMessage());
+    assertEquals(List.of("splits/base-master.apk", "splits/base-arm64_v8a.apk",
+        "standalones/standalone.APK"), unsupported.archive().apkEntries());
+    assertTrue(unsupported.archive().hasTableOfContents());
+    assertArrayEquals(new String[0], tasks.toFile().list());
+    assertArrayEquals(original, Files.readAllBytes(archive));
+  }
+
+  @Test
+  public void archiveDirectorySeparatesStandaloneCollectionsAndInvalidInputs() throws Exception {
+    var standalone = writeApk(temporary.newFile("single.apk").toPath(), "AndroidManifest.xml", "assets/example.apk");
+    assertNull(AppForgeApkStore.inspectDocumentArchive(standalone));
+    var collection = writeApk(temporary.newFile("collection.zip").toPath(), "base.apk");
+    assertFalse(AppForgeApkStore.inspectDocumentArchive(collection).hasTableOfContents());
+    var invalid = writeApk(temporary.newFile("invalid.apks").toPath(), "base.apk", "../escaped.apk");
+    assertEquals("APPFORGE_IMPORT_APK_INVALID", assertThrows(IOException.class,
+        () -> AppForgeApkStore.inspectDocumentArchive(invalid)).getMessage());
+    var oversize = writeApk(temporary.newFile("oversize.apks").toPath(),
+        java.util.stream.IntStream.rangeClosed(0, 4096).mapToObj(i -> "split-" + i + ".apk").toArray(String[]::new));
+    assertEquals("APPFORGE_IMPORT_ARCHIVE_LIMIT", assertThrows(IOException.class,
+        () -> AppForgeApkStore.inspectDocumentArchive(oversize)).getMessage());
   }
 
   @Test

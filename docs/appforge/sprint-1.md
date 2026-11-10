@@ -139,6 +139,12 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 37 项定向 JVM 测试通过，覆盖单 APK、拆分集合的 ABI 合并与归属、非标准路径忽略、无库的空记录和脱敏日志。日志只接受合法 ABI 标识，拒绝路径字符串。
 - 非调试候选 `AppForge-Standard-AbiMetadata-QA.apk` 通过离线构建、Lint Vital、签名与 16 KiB 对齐。宿主和 Android 15 arm64 模拟器安装摘要均为 `ecca3f67cb6190a062ef121a8a2aaa5f781f3610e46f49359ad02a49d5aea5f3`。在断网受限模式从已安装列表提取自有双 ABI 夹具和原广告夹具。分别读回 `["arm64-v8a","x86_64"]` 与 `[]`，前者与 `aapt2` 独立结果一致，两个快照摘要均与安装件一致，广告原版摘要不变。临时 root ADB 仅用于从模拟器副本读取私有回执。证据位于本地 `build/appforge/abi-metadata/`。
 
+### 本地 APK 集合目录
+
+- 从系统文件选择器导入时，依据归档目录区分独立 APK 和 APK 集合。集合显示 APK 条目数和是否发现 `toc.pb`。目录条目重复、存在越界路径或超出归档上限时直接拒绝。归档暂存后清理，集合内 APK 不解包，也不创建改造任务。该入口的集合信息仅描述归档目录，拆分签名一致性、设备选片和集合安装仍未接入。[Android APK set 说明](https://developer.android.com/tools/bundletool#generate_apks)
+- 独立 APK 继续进入现有签名及清单校验，即使其中包含作为资源保存的 APK。已安装 Split 的只读快照入口继续按实际安装件提取。
+- 2026-11-10，Standard AppForge 离线构建通过。JVM 回归 55 项通过、6 项跳过，APK 存储相关 8 项全部通过。用模拟系统文档读取验证了 APK 集合目录、原件保全和暂存清理，另覆盖独立 APK 的嵌套资源、越界路径和目录条目超限。构建日志及 XML 位于本地 `build/appforge/document-apk-set/`，新提示尚待真机文件选择器复验。
+
 ## F01 已安装应用搜索
 
 - 已安装应用提取和 Harness 改造共用筛选入口，支持按应用名或包名做不区分大小写的子串搜索。清空查询恢复原有顺序，无匹配时显示独立提示。选中项来自当前筛选结果，Split 仍在进入提取或改造前拦截。

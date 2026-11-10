@@ -38,12 +38,35 @@ public final class AppForgeApkStore {
   static final String IMPORTED = "document";
   static final String INSTALLED = "installed";
   private static final int METADATA_LIMIT = 16 * 1024;
+  private static final int MAX_ARCHIVE_ENTRIES = 4096;
+  private static final int MAX_MANIFEST_BYTES = 1024 * 1024;
+  private static final long MAX_ARCHIVE_CONTENT_BYTES = 128L * 1024 * 1024;
   static final String NATIVE_LIBRARY_ABIS = "nativeLibraryAbis";
   private static final String ABI_NAME = "[a-z0-9][a-z0-9_-]{0,31}";
   private static final Pattern JNI_LIBRARY = Pattern.compile("lib/(" + ABI_NAME + ")/lib[^/\\\\]+\\.so");
   public record SplitReceipt(String name, String file, String sha256, long bytes) {}
   public record Receipt(UUID taskId, String packageName, String sha256, long bytes,
       List<SplitReceipt> splits) {}
+
+  /** APK 集合只读取目录，条目尚未解包、验签或匹配设备。 */
+  public record ApkSet(List<String> apkEntries, boolean hasTableOfContents) {
+    public ApkSet {
+      apkEntries = List.copyOf(apkEntries);
+    }
+  }
+
+  public static final class UnsupportedApkSet extends IOException {
+    private final ApkSet archive;
+
+    UnsupportedApkSet(ApkSet archive) {
+      super("APPFORGE_SPLIT_UNSUPPORTED");
+      this.archive = archive;
+    }
+
+    public ApkSet archive() {
+      return archive;
+    }
+  }
 
   @FunctionalInterface
   interface SourceReader {
@@ -223,31 +246,8 @@ public final class AppForgeApkStore {
   }
 
   private static AppForgeAppInventory.Source documentSource(Context context, Path apk) throws Exception {
-    try (var zip = new ZipFile(apk.toFile())) {
-      var manifest = zip.getEntry("AndroidManifest.xml");
-      if (manifest == null) {
-        if (zip.stream().anyMatch(entry -> entry.getName().endsWith(".apk")))
-          throw new IOException("APPFORGE_SPLIT_UNSUPPORTED");
-        throw new IOException("APPFORGE_IMPORT_APK_INVALID");
-      }
-      if (manifest.getSize() <= 0 || manifest.getSize() > 1024 * 1024 || zip.size() > 4096)
-        throw new IOException("APPFORGE_IMPORT_ARCHIVE_LIMIT");
-      long remaining = 128L * 1024 * 1024;
-      var names = new java.util.HashSet<String>();
-      var entries = zip.entries();
-      while (entries.hasMoreElements()) {
-        var entry = entries.nextElement();
-        String name = entry.getName();
-        if (!names.add(name) || name.isEmpty() || name.startsWith("/") || name.indexOf('\\') >= 0
-            || java.util.Arrays.asList(name.split("/")).contains(".."))
-          throw new IOException("APPFORGE_IMPORT_APK_INVALID");
-        if (entry.getSize() < 0 || entry.getSize() > remaining)
-          throw new IOException("APPFORGE_IMPORT_ARCHIVE_LIMIT");
-        remaining -= entry.getSize();
-      }
-    } catch (java.util.zip.ZipException malformed) {
-      throw new IOException("APPFORGE_IMPORT_APK_INVALID", malformed);
-    }
+    ApkSet archive = inspectDocumentArchive(apk);
+    if (archive != null) throw new UnsupportedApkSet(archive);
     requireStandalone(apk);
     var verified = new ApkVerifier.Builder(apk.toFile())
         .setMaxCheckedPlatformVersion(android.os.Build.VERSION.SDK_INT).build().verify();
@@ -264,6 +264,39 @@ public final class AppForgeApkStore {
     signers.sort(String::compareTo);
     return new AppForgeAppInventory.Source(entry, apk.toFile(), info.applicationInfo.minSdkVersion,
         info.applicationInfo.targetSdkVersion, java.util.List.copyOf(signers));
+  }
+
+  static ApkSet inspectDocumentArchive(Path apk) throws IOException {
+    try (var zip = new ZipFile(apk.toFile())) {
+      var manifest = zip.getEntry("AndroidManifest.xml");
+      if (zip.size() > MAX_ARCHIVE_ENTRIES
+          || (manifest != null && (manifest.getSize() <= 0 || manifest.getSize() > MAX_MANIFEST_BYTES)))
+        throw new IOException("APPFORGE_IMPORT_ARCHIVE_LIMIT");
+      long remaining = MAX_ARCHIVE_CONTENT_BYTES;
+      var names = new java.util.HashSet<String>();
+      var apkEntries = new ArrayList<String>();
+      boolean hasTableOfContents = false;
+      var entries = zip.entries();
+      while (entries.hasMoreElements()) {
+        var entry = entries.nextElement();
+        String name = entry.getName();
+        if (!names.add(name) || name.isEmpty() || name.startsWith("/") || name.indexOf('\\') >= 0
+            || java.util.Arrays.asList(name.split("/")).contains(".."))
+          throw new IOException("APPFORGE_IMPORT_APK_INVALID");
+        if (entry.getSize() < 0 || entry.getSize() > remaining)
+          throw new IOException("APPFORGE_IMPORT_ARCHIVE_LIMIT");
+        remaining -= entry.getSize();
+        if (manifest == null && !entry.isDirectory() && entry.getSize() > 0) {
+          if (name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) apkEntries.add(name);
+          if ("toc.pb".equals(name)) hasTableOfContents = true;
+        }
+      }
+      if (manifest != null) return null;
+      if (apkEntries.isEmpty()) throw new IOException("APPFORGE_IMPORT_APK_INVALID");
+      return new ApkSet(apkEntries, hasTableOfContents);
+    } catch (java.util.zip.ZipException malformed) {
+      throw new IOException("APPFORGE_IMPORT_APK_INVALID", malformed);
+    }
   }
 
   private static void requireStandalone(Path apk) throws Exception {

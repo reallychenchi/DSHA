@@ -29,7 +29,7 @@ public final class AppForgeHarnessImportActivity extends AppCompatActivity {
       return;
     }
     var select = new Button(this);
-    select.setText(UiText.choose("选择本地 APK 并分析", "Select a local APK to analyze"));
+    select.setText(UiText.choose("选择本地 APK 或 APK 集合", "Select a local APK or APK collection"));
     select.setOnClickListener(v -> picker.launch(new String[] {"*/*"}));
     var body = new android.widget.LinearLayout(this);
     int pad = Math.round(24 * getResources().getDisplayMetrics().density);
