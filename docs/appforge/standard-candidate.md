@@ -120,7 +120,9 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 - 「我的」显示当前访问模式及系统安装来源授权，提供 AppForge 专属的应用权限设置、安装来源设置及脱敏操作日志入口。返回工作台时刷新实际授权状态。独立候选的运行环境尚未退出时，受限页暂不开放工作台入口。
 - `AppForge-Standard-WorkbenchNavigation-QA-v2.apk` 通过离线构建、fatal Lint、42 项 AppForge 定向 JVM 测试、签名和 16 KiB 对齐。OPPO `3bf35552` 同签名覆盖后，宿主和设备 APK SHA-256 均为 `14a14ca716194d83449b0a6ea81603d4c3f4e4a4a49aa3effdc6587ac42df834`，Android 拒绝 `run-as`。
 - 真机确认四个底部入口同排且点击区域不重叠。受限模式重开已有签名结果并查看脱敏日志，应用改造与 Skills 管理显示完全访问门槛。两项权限入口均打开 AppForge 对应的 Android 设置，返回后仍显示安装来源未授权。完全访问下从工作台打开 APK 导入和 Skills 管理界面，随后退出回受限模式。新共存目标未安装，原版和旧共存包的摘要不变。
-- 本轮覆盖 OPPO 当前中文布局和字号。现有 `LayoutAuditInstrumentation style` 场景未包含这个新页面，英文、日夜、短屏和 1.3 倍字体矩阵待补。真机回执在本地 `build/appforge/workbench-navigation-v2/`。
+- OPPO 回归覆盖当前中文布局和字号，真机回执在本地 `build/appforge/workbench-navigation-v2/`。
+- 同一签名候选在独立 Android 15 arm64 模拟器完成中英文、日夜和四种尺寸/字号组合，共 16 组、64 个页签状态。组合为 360×720 dp / 1.0 倍、320×640 dp / 1.3 倍、320×400 dp / 1.0 倍和 320×400 dp / 1.3 倍。四个底部入口均可切换且点击区域不重叠，短屏页内按钮可滚动到完整可操作。现有 `LayoutAuditInstrumentation style` 未包含该页，因此本轮用同一非调试 APK 做独立布局验证。配置、点击区域及截图在本地 `build/appforge/workbench-layout-matrix/`。
+- 复查 OPPO 的应用页仍提示没有可见的其他应用，安装来源仍未授权。设备停在受限模式的「我的」页。模拟器布局验证不计入 E01 安装或去广告效果验收。
 
 ## 后续验收
 
