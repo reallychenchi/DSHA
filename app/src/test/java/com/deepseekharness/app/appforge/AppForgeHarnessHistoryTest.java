@@ -27,6 +27,8 @@ public class AppForgeHarnessHistoryTest {
     store.begin(id, INPUT, "apk-ad-removal", VERSION);
     store.advance(id, Phase.REVIEW, "", PLAN);
     store.advance(id, Phase.BUILDING, "", "");
+    assertThrows(IOException.class, () -> store.signed(id, INPUT,
+        new AppForgeHarnessHistory.Output(AppForgeHarnessJob.LEGACY_TARGET, "/private/key")));
     var reopened = new AppForgeHarnessHistory(new JvmBackupFileSystem(), temp.getRoot());
     assertEquals(Phase.BUILDING, reopened.read(id).latest().phase());
     reopened.advance(id, Phase.INTERRUPTED, "", "");

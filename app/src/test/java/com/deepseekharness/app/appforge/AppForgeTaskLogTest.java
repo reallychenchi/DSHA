@@ -22,6 +22,7 @@ public class AppForgeTaskLogTest {
   @Rule public TemporaryFolder temp = new TemporaryFolder();
   private static final String INPUT = "a".repeat(64);
   private static final String ARTIFACT = "b".repeat(64);
+  private static final String SIGNER = "f".repeat(64);
   private static final String VERSION = AppForgeHarnessHistory.documentVersion("e".repeat(64));
   private static final Map<String, ?> SOURCE = Map.of(
       "packageName", AppForgeHarnessJob.SOURCE, "versionCode", 1L,
@@ -37,7 +38,7 @@ public class AppForgeTaskLogTest {
     history.begin(task, INPUT, "apk-ad-removal", VERSION);
     history.advance(task, Phase.REVIEW, "", "c".repeat(64));
     history.advance(task, Phase.BUILDING, "", "");
-    history.advance(task, Phase.READY_TO_INSTALL, "", ARTIFACT);
+    history.signed(task, ARTIFACT, new AppForgeHarnessHistory.Output(AppForgeHarnessJob.LEGACY_TARGET, SIGNER));
     var file = dir.toPath().resolve("harness-history.json");
     var internal = BackupJson.read(Files.readAllBytes(file), 16384);
     internal.put("commandOutput", "Bearer private-fixture /data/user/0/private/path");
@@ -58,6 +59,8 @@ public class AppForgeTaskLogTest {
     assertEquals(4, stages.size());
     assertEquals(2, attempts.size());
     assertEquals(VERSION, json.get("skillVersion"));
+    assertEquals(Map.of("packageName", AppForgeHarnessJob.LEGACY_TARGET, "sha256", ARTIFACT,
+        "signerSha256", SIGNER), json.get("output"));
     assertEquals(Map.of("packageName", AppForgeHarnessJob.SOURCE, "versionCode", 1L,
         "origin", "installed", "signerSha256", List.of("d".repeat(64))), json.get("input"));
     assertEquals("REVIEW", ((Map<?, ?>) stages.get(1)).get("phase"));
@@ -75,6 +78,10 @@ public class AppForgeTaskLogTest {
     assertThrows(IOException.class, () -> AppForgeTaskLog.encode(history.read(task), List.of(
         new AppForgeHarnessInstall.Receipt(task, UUID.randomUUID(), "harness-999.apk", INPUT, "", "",
             Outcome.CANCELLED, 50, 60, "0", 0, 0, AppForgeHarnessJob.LEGACY_TARGET)), SOURCE));
+    internal.remove("output");
+    Files.write(file, BackupJson.write(internal, 16384));
+    var legacy = AppForgeTaskLog.encode(history.read(task), installs.list(task), SOURCE);
+    assertFalse(BackupJson.read(legacy.bytes(), 16384).containsKey("output"));
   }
 
   @Test
@@ -95,7 +102,7 @@ public class AppForgeTaskLogTest {
   public void reportsKnownStageIntervalsAndOmitsClockRollbackAndInterruption() throws Exception {
     var task = new Task(UUID.randomUUID(), INPUT, "apk-ad-removal", "", List.of(
         new Event(Phase.ANALYZING, 100, "", ""), new Event(Phase.REVIEW, 160, "", "c".repeat(64)),
-        new Event(Phase.BUILDING, 150, "", ""), new Event(Phase.INTERRUPTED, 400, "", "")));
+        new Event(Phase.BUILDING, 150, "", ""), new Event(Phase.INTERRUPTED, 400, "", "")), null);
     var legacySource = new java.util.HashMap<>(SOURCE);
     legacySource.remove("origin");
     var report = AppForgeTaskLog.encode(task, List.of(), legacySource);

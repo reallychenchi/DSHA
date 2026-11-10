@@ -119,6 +119,8 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 非调试候选 `AppForge-Standard-TaskLogSkillVersion-QA.apk`（SHA-256 `2b1487d0cb16b60bb22f6509aa9a94f8c32f21192abee2aa3a5dff5d224c8c1a`）通过构建、Lint Vital、签名、16 KiB 对齐和 29 项 AppForge 定向 JVM 测试。Android 15 模拟器同签名覆盖后，从应用列表选取原夹具，在无默认网络时完成内置 Skill 的审批、改造和签名，任务 `c3067976-99d9-4174-b6b3-cfba23a159f4` 进入 `READY_TO_INSTALL`。
 - 受限模式下，新任务详情及导出报告的内置 Skill 版本均与从候选 APK 独立读取的 `SKILL.md` SHA-256 一致。报告经 Android 系统选择器保存和读回校验，SHA-256 为 `7d9247c6d0c7ba24304de334bb3587c0cad71d7510d653178115f5166a14f4af`。旧任务 `ccd8292e-6017-4c72-851d-93f85812ac04` 的新导出与上一轮逐字节一致。
 - 同一候选经系统选择器导入自有 Recipe ZIP，审核、启用并验证 Harness 加载。从应用列表选择精确匹配的 Recipe，批准后任务 `a69d7526-be04-4592-b766-70e6466d816f` 进入 `READY_TO_INSTALL`。返回受限模式后，详情及导出记录的 ZIP SHA-256 均为 `34241c7091a7a63fc457f59e6871fd38480ebdaec9995861963de0ad7a1dc71d`，与归档独立摘要一致。导出报告摘要为 `690a9f0422fe77595a4f015aa9f286537215500f7a868de415ec8fb205be2610`。两项新任务均验至签名，原版 APK 摘要不变。证据位于本地 `build/appforge/task-log-skill-version/`。
+- 新的签名任务在提交 `READY_TO_INSTALL` 时一并持久化经签名校验的目标包名和证书摘要。导出 `output` 包含目标包名、APK SHA-256 和签名证书 SHA-256，可与独立导出的签名 APK 核对。报告省略私有产物路径，旧任务继续保留既有 APK 摘要和安装回执。
+- 非调试候选 `AppForge-Standard-TaskLogSignature-QA.apk`（SHA-256 `80a846324388f11ce4d426bf2e07b278f48c1dcab39388aa62ff5d740c18d622`）通过构建、Lint Vital、签名、16 KiB 对齐和 29 项 AppForge 定向 JVM 测试。Android 15 模拟器在无默认网络时从应用列表选择原版，审批、改造及签名后，从受限模式分别导出任务 `25c0cb8f-a58a-41f9-acd7-abc3d9a82669` 的报告与签名 APK。报告摘要为 `4fdba9db8bd289e086d5ae6c62b14a834eab651dfb577c6ffe40a2caa9a65e4d`。独立读取 APK 的包名、文件摘要和 `apksigner` 证书摘要均与报告一致。上一轮任务的重新导出逐字节一致，原版 APK 摘要保持原值。证据位于本地 `build/appforge/task-log-signature/`。
 
 ## F11 脱敏操作日志导出和清理
 

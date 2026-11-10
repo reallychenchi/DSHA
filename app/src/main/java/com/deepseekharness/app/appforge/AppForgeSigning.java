@@ -200,12 +200,15 @@ public final class AppForgeSigning {
     verifyPayload(work, apk, sibling);
   }
 
-  static String signHarnessVariant(Path work, Path signed, String expectedPackage) throws Exception {
+  record HarnessSignature(String apkSha256, String signerSha256) {}
+
+  static HarnessSignature signHarnessVariant(Path work, Path signed, String expectedPackage) throws Exception {
     var signer = key(true);
+    String signerSha = fingerprint(signer);
     sign(work, signed, signer);
-    verifyEnvelope(signed, fingerprint(signer), expectedPackage);
+    verifyEnvelope(signed, signerSha, expectedPackage);
     verifyPayload(work, signed, false);
-    return hash(signed);
+    return new HarnessSignature(hash(signed), signerSha);
   }
 
   void verifyHarnessInstall(Path apk, String targetPackage) throws Exception {

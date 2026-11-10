@@ -16,6 +16,7 @@ final class AppForgeHarnessHistory {
   private static final int LIMIT = 16 * 1024;
   private static final String RECORD = "harness-history.json";
   static final String SKILL_VERSION = "skillVersion";
+  static final String OUTPUT = "output";
   private static final String DOCUMENT_VERSION = "skill-md-sha256:";
   private static final String ARCHIVE_VERSION = "zip-sha256:";
   private final BackupFileSystem fs;
@@ -37,7 +38,17 @@ final class AppForgeHarnessHistory {
   }
 
   record Event(Phase phase, long time, String code, String sha) {}
-  record Task(UUID id, String inputSha, String skill, String skillVersion, List<Event> events) {
+  record Output(String packageName, String signerSha256) {
+    Map<String, String> fields() {
+      return Map.of("packageName", packageName, "signerSha256", signerSha256);
+    }
+
+    boolean valid() {
+      return AppForgeHarnessJob.supportedTarget(packageName) && validSha(signerSha256);
+    }
+  }
+
+  record Task(UUID id, String inputSha, String skill, String skillVersion, List<Event> events, Output output) {
     Event latest() { return events.get(events.size() - 1); }
   }
 
@@ -53,16 +64,25 @@ final class AppForgeHarnessHistory {
     if (read(id) != null || !validSha(inputSha) || !skill.matches("[a-z0-9][a-z0-9-]{0,63}")
         || !validVersion(skillVersion))
       throw new IOException("APPFORGE_HARNESS_HISTORY");
-    write(new Task(id, inputSha, skill, skillVersion, List.of(event(Phase.ANALYZING, "", ""))));
+    write(new Task(id, inputSha, skill, skillVersion, List.of(event(Phase.ANALYZING, "", "")), null));
   }
 
   void advance(UUID id, Phase phase, String code, String sha) throws IOException {
+    advance(id, phase, code, sha, null);
+  }
+
+  void signed(UUID id, String sha, Output output) throws IOException {
+    advance(id, Phase.READY_TO_INSTALL, "", sha, output);
+  }
+
+  private void advance(UUID id, Phase phase, String code, String sha, Output output) throws IOException {
     Task current = read(id);
-    if (current == null || !phase.follows(current.latest().phase()))
+    if (current == null || !phase.follows(current.latest().phase())
+        || (phase == Phase.READY_TO_INSTALL && (output == null || !output.valid())))
       throw new IOException("APPFORGE_HARNESS_HISTORY");
     var events = new ArrayList<>(current.events());
     events.add(event(phase, code, sha));
-    write(new Task(id, current.inputSha(), current.skill(), current.skillVersion(), events));
+    write(new Task(id, current.inputSha(), current.skill(), current.skillVersion(), events, output));
   }
 
   Task read(UUID id) throws IOException {
@@ -103,7 +123,16 @@ final class AppForgeHarnessHistory {
       previous = phase;
     }
     if (events.isEmpty()) throw new IOException("APPFORGE_HARNESS_HISTORY");
-    return new Task(id, sha, skill, version, List.copyOf(events));
+    Output output = null;
+    if (json.containsKey(OUTPUT)) {
+      if (previous != Phase.READY_TO_INSTALL || !(json.get(OUTPUT) instanceof Map<?, ?> fields)
+          || !(fields.get("packageName") instanceof String packageName)
+          || !(fields.get("signerSha256") instanceof String signerSha))
+        throw new IOException("APPFORGE_HARNESS_HISTORY");
+      output = new Output(packageName, signerSha);
+      if (!output.valid()) throw new IOException("APPFORGE_HARNESS_HISTORY");
+    }
+    return new Task(id, sha, skill, version, List.copyOf(events), output);
   }
 
   private void write(Task task) throws IOException {
@@ -112,6 +141,7 @@ final class AppForgeHarnessHistory {
     var fields = new java.util.TreeMap<String, Object>(Map.of(
         "task", task.id().toString(), "inputSha", task.inputSha(), "skill", task.skill(), "events", events));
     if (!task.skillVersion().isEmpty()) fields.put(SKILL_VERSION, task.skillVersion());
+    if (task.output() != null) fields.put(OUTPUT, task.output().fields());
     fs.atomic(fs.child(tasks, task.id().toString()), RECORD, BackupJson.write(fields, LIMIT));
   }
 

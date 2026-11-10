@@ -234,13 +234,17 @@ public final class AppForgeHarnessJob {
       if (!hash(staged).equals(result.getString("unsignedSha")))
         throw new IOException("APPFORGE_HARNESS_ARTIFACT_MISMATCH");
       Path signed = dir.resolve("signed.apk");
-      String sha = AppForgeSigning.signHarnessVariant(staged, signed, targetPackage());
+      String target = targetPackage();
+      var signature = AppForgeSigning.signHarnessVariant(staged, signed, target);
+      String sha = signature.apkSha256();
       verifySource(plan.taskId(), plan.inputSha());
       Files.write(dir.resolve(APPROVED_PLAN), approvedPlan, StandardOpenOption.CREATE_NEW);
       Files.write(dir.resolve("signed.sha256"), sha.getBytes(StandardCharsets.UTF_8),
           StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-      record(tracked, Phase.READY_TO_INSTALL, "", sha);
-      return new Artifact(plan.taskId(), plan.inputSha(), sha, targetPackage());
+      synchronized (AppForgeHarnessJob.class) {
+        history().signed(tracked, sha, new AppForgeHarnessHistory.Output(target, signature.signerSha256()));
+      }
+      return new Artifact(plan.taskId(), plan.inputSha(), sha, target);
     } catch (Exception failure) {
       recordFailure(tracked, failure);
       throw failure;

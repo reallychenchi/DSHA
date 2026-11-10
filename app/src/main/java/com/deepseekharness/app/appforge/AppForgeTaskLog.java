@@ -81,6 +81,11 @@ public final class AppForgeTaskLog {
         "installationAttempts", installs));
     if (!task.skillVersion().isEmpty())
       report.put(AppForgeHarnessHistory.SKILL_VERSION, task.skillVersion());
+    if (task.output() != null) {
+      var artifact = new TreeMap<>(task.output().fields());
+      artifact.put("sha256", task.latest().sha());
+      report.put(AppForgeHarnessHistory.OUTPUT, artifact);
+    }
     report.put("input", input(source));
     byte[] bytes = BackupJson.write(report, LIMIT);
     return new Report(bytes, AppForgeFixturePatch.digest(bytes), phase, stages.size(), installs.size());
