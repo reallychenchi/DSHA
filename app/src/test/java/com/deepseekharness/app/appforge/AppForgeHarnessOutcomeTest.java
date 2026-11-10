@@ -18,6 +18,7 @@ public class AppForgeHarnessOutcomeTest {
     assertTrue(!AppForgeHarnessJob.canReplanBuild(0, AppForgeHarnessJob.BUILD_REBUILD_FAILED));
     assertTrue(!AppForgeHarnessJob.canReplanBuild(2, AppForgeHarnessJob.BUILD_AAPT2_UNAVAILABLE));
     assertTrue(!AppForgeHarnessJob.canReplanBuild(2, AppForgeHarnessJob.BUILD_OUTPUT_CHECK_FAILED));
+    assertTrue(!AppForgeHarnessJob.canReplanBuild(2, AppForgeHarnessJob.BUILD_STORAGE_INSUFFICIENT));
     assertThrows(IOException.class, () -> AppForgeHarnessJob.remainingReplans(0, 1));
     assertThrows(IOException.class, () -> AppForgeHarnessJob.remainingReplans(2, "1"));
   }
@@ -57,8 +58,10 @@ public class AppForgeHarnessOutcomeTest {
     var codes = java.util.Map.of(
         "AAPT2_UNAVAILABLE", AppForgeHarnessJob.BUILD_AAPT2_UNAVAILABLE,
         "DECODE_FAILED", AppForgeHarnessJob.BUILD_DECODE_FAILED,
+        "PATCH_WRITE_FAILED", AppForgeHarnessJob.BUILD_PATCH_WRITE_FAILED,
         "REBUILD_FAILED", AppForgeHarnessJob.BUILD_REBUILD_FAILED,
-        "OUTPUT_CHECK_FAILED", AppForgeHarnessJob.BUILD_OUTPUT_CHECK_FAILED);
+        "OUTPUT_CHECK_FAILED", AppForgeHarnessJob.BUILD_OUTPUT_CHECK_FAILED,
+        "STORAGE_INSUFFICIENT", AppForgeHarnessJob.BUILD_STORAGE_INSUFFICIENT);
     for (var entry : codes.entrySet()) {
       var result = failure(marker + entry.getKey() + "\n");
       assertEquals(entry.getValue(), assertThrows(IOException.class,

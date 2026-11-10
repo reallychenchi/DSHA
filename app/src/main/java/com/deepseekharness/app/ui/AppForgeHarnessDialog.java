@@ -458,6 +458,12 @@ final class AppForgeHarnessDialog {
       case AppForgeHarnessJob.BUILD_DECODE_FAILED ->
           UiText.choose("构建前重新解包失败。请从任务记录查看失败信息。",
               "APK decoding failed before rebuilding. See the failure in task history.");
+      case AppForgeHarnessJob.BUILD_PATCH_WRITE_FAILED ->
+          UiText.choose("无法保存工作副本中的改动。请从任务记录查看失败信息。",
+              "Could not save changes to the working copy. See the failure in task history.");
+      case AppForgeHarnessJob.BUILD_STORAGE_INSUFFICIENT ->
+          UiText.choose("构建空间不足。原始 APK 已保留。释放空间后可发起新任务。",
+              "There is not enough space to build the APK. The original is preserved. Free up space and start a new task.");
       case AppForgeHarnessJob.BUILD_REBUILD_FAILED ->
           UiText.choose("Apktool 未能重新打包 APK。请从任务记录查看失败信息。",
               "Apktool could not rebuild the APK. See the failure in task history.");

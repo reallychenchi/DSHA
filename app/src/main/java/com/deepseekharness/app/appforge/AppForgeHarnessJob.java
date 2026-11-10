@@ -50,13 +50,16 @@ public final class AppForgeHarnessJob {
   private static final String BUILTIN_SKILL = "appforge-apk-ad-removal.SKILL.md";
   private static final String LABEL_SKILL_ASSET = "appforge-apk-label.SKILL.md";
   private static final String RUNNER = "appforge-harness.mjs";
+  private static final String BUILD_ERRORS = "appforge-build-error.mjs";
   private static final String MARKER = "APPFORGE_HARNESS ";
   private static final String MODEL_ERROR = "APPFORGE_HARNESS_MODEL_ERROR ";
   private static final String BUILD_ERROR = "APPFORGE_HARNESS_BUILD_ERROR ";
   public static final String BUILD_AAPT2_UNAVAILABLE = "APPFORGE_HARNESS_BUILD_AAPT2_UNAVAILABLE";
   public static final String BUILD_DECODE_FAILED = "APPFORGE_HARNESS_BUILD_DECODE_FAILED";
+  public static final String BUILD_PATCH_WRITE_FAILED = "APPFORGE_HARNESS_BUILD_PATCH_WRITE_FAILED";
   public static final String BUILD_REBUILD_FAILED = "APPFORGE_HARNESS_BUILD_REBUILD_FAILED";
   public static final String BUILD_OUTPUT_CHECK_FAILED = "APPFORGE_HARNESS_BUILD_OUTPUT_CHECK_FAILED";
+  public static final String BUILD_STORAGE_INSUFFICIENT = "APPFORGE_HARNESS_BUILD_STORAGE_INSUFFICIENT";
   private static final String MODEL_KEY = "APPFORGE_PATCH_MODEL_KEY";
   private static final String MODEL_REQUEST = "APPFORGE_PATCH_MODEL_REQUEST";
   private static final String MODEL_REPLANS = "APPFORGE_PATCH_MODEL_REPLANS";
@@ -291,6 +294,7 @@ public final class AppForgeHarnessJob {
       Files.createDirectory(work);
       Files.copy(task(receipt.taskId()).resolve("input/base.apk"), work.resolve("input.apk"));
       copyAsset(RUNNER, work.resolve(RUNNER));
+      copyAsset(BUILD_ERRORS, work.resolve(BUILD_ERRORS));
       if (change == Change.LABEL) copyAsset("appforge-label-change.mjs", work.resolve("appforge-label-change.mjs"));
       Path document = skillDocument(work, name);
       Files.createDirectories(document.getParent());
@@ -697,8 +701,10 @@ public final class AppForgeHarnessJob {
           String code = switch (buildErrors.get(0).substring(BUILD_ERROR.length())) {
             case "AAPT2_UNAVAILABLE" -> BUILD_AAPT2_UNAVAILABLE;
             case "DECODE_FAILED" -> BUILD_DECODE_FAILED;
+            case "PATCH_WRITE_FAILED" -> BUILD_PATCH_WRITE_FAILED;
             case "REBUILD_FAILED" -> BUILD_REBUILD_FAILED;
             case "OUTPUT_CHECK_FAILED" -> BUILD_OUTPUT_CHECK_FAILED;
+            case "STORAGE_INSUFFICIENT" -> BUILD_STORAGE_INSUFFICIENT;
             default -> null;
           };
           if (code != null) throw new IOException(code);

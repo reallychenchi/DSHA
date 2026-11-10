@@ -5,6 +5,7 @@ import { mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { buildFailureCode } from './appforge-build-error.mjs';
 
 const exec = promisify(execFile);
 const sourcePackage = 'cn.appforge.sprint1.adfixture';
@@ -123,7 +124,7 @@ async function buildStep(code, signal, action) {
   try {
     return await action();
   } catch (error) {
-    if (!signal.aborted) buildFailure = code;
+    if (!signal.aborted) buildFailure = buildFailureCode(code, error);
     throw error;
   }
 }
@@ -255,11 +256,13 @@ try {
             xml = labelPatch.updateLabel(xml);
             if (xml === null) rejectResource();
           } else {
-            await writeFile(flag.file, flag.xml.replace(flag.old, flag.old.replace('>true<', '>false<')));
+            await buildStep('PATCH_WRITE_FAILED', signal,
+              () => writeFile(flag.file, flag.xml.replace(flag.old, flag.old.replace('>true<', '>false<'))));
           }
           const old = `package="${sourcePackage}"`;
           if (xml.split(old).length !== 2) throw Error('APPFORGE_HARNESS_MANIFEST_MISMATCH');
-          await writeFile(manifest, xml.replace(old, `package="${targetPackage}"`));
+          await buildStep('PATCH_WRITE_FAILED', signal,
+            () => writeFile(manifest, xml.replace(old, `package="${targetPackage}"`)));
           const apk = join(directory, 'rebuilt.apk');
           await buildStep('REBUILD_FAILED', signal,
             () => apktool(['b', '-p', framework, '--aapt', aapt, '-o', apk, tree], signal));

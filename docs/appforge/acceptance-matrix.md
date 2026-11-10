@@ -30,6 +30,10 @@
 
 Android 15 arm64 离线模拟器使用非调试候选 `AppForge-Standard-ApkLowSpace-QA.apk`，宿主和设备 SHA-256 均为 `b6a51309a9e429e94463f9e39361a23b8339fb06c86bf74aaa680515460a9589`。只在测试模拟器中创建可移除的占位文件，将 `/data` 可用空间从 2,297,164 KiB 降至 393,544 KiB。受限模式从已安装应用清单提取 536,879,528 字节的自有 APK 时提示空间不足。移除占位文件后可用空间恢复至 2,297,168 KiB，同一入口重试得到 `EXTRACTED`，摘要 `83c07ff985ebb0be93e1c6f676166f601d3182bf11baf5b3c0e51b848763e588` 与宿主、设备原件一致。已有广告原版和共存版摘要也保持一致。98 项定向测试、构建、Lint Vital、签名与 16 KiB 对齐通过。证据在 `build/appforge/apk-low-space/`。本轮验证 APK 提取预检及恢复，低空间下的解包、重建、签名和系统安装仍分开验收。
 
+Harness 构建阶段把原生 `ENOSPC` 或受管工具的已知磁盘满异常映射为 `APPFORGE_HARNESS_BUILD_STORAGE_INSUFFICIENT`。新错误保留已批准计划与原始 APK，退出构建，不消耗重新规划次数，也不进入签名。工作副本写入的其他错误有独立失败码。Node 定向测试覆盖错误识别及超时、进程信号、超限输出和普通重建失败的区别，JVM 回归核对失败回执与重新规划门禁。宿主实际磁盘满试验因隔离测试卷挂载被系统拒绝，实机重建阶段的磁盘满分支仍待验收。
+
+非调试候选 `AppForge-Standard-BuildLowSpace-QA.apk` 的宿主与设备 SHA-256 均为 `affc2b5e8513fda6923ccdf745599fe9b803dd1d2dc8787fcb650780e67bc575`。Android 15 arm64 离线模拟器从正常入口选择自有广告原版，Harness 完成分析，显式批准后重建、对齐和签名。任务 `3ba64da5-67a0-4df4-829d-ba2e8a8bb813` 到达 `READY_TO_INSTALL`，签名产物 SHA-256 为 `c5b42ec0a6e1e9612f2105c75bfd651d9680ab47cafb4b66b8b9c26f210bfbf1`。验证止于签名，已安装的原版与共存版摘要一致。Node 检查、98 项定向 JVM 测试、候选构建、Lint Vital、签名和 16 KiB 对齐通过。证据在 `build/appforge/build-low-space/`。
+
 ## 公开内测 DoD
 
 以下按 PRD 第 11 节顺序核对。阶段证据适用于对应包与环境。
