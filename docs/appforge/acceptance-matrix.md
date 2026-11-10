@@ -4,7 +4,7 @@
 
 | 用例 | 已观察到的结果 | 尚需验收 |
 | --- | --- | --- |
-| E01 单 APK 改造 | 早期候选在 OPPO 从应用列表选包，审批、改造、签名、经系统首次安装，并分别冷启动两个包验证横幅和正文。Android 15 和 Android 11 arm64 模拟器均有同一任务选包、安装取消、首次安装及双包效果证据。[OPPO 早期链路](sprint-1.md#e01-同一候选的干净目标首次安装) · [Android 15](standard-candidate.md#无默认网络的首启回归) · [Android 11](standard-candidate.md#android-11-webview-91-冷启动) | OPPO 已覆盖最新非调试候选，确认应用列表与安装来源均待授权，原版摘要不变。授权后复跑完整链路及无调试环境验收。[最新候选预检](standard-candidate.md#公开下载核验候选的-oppo-预检) |
+| E01 单 APK 改造 | 早期候选在 OPPO 从应用列表选包，审批、改造、签名、经系统首次安装，并分别冷启动两个包验证横幅和正文。Android 15 和 Android 11 arm64 模拟器均有同一任务选包、安装取消、首次安装及双包效果证据。[OPPO 早期链路](sprint-1.md#e01-同一候选的干净目标首次安装) · [Android 15](standard-candidate.md#无默认网络的首启回归) · [Android 11](standard-candidate.md#android-11-webview-91-冷启动) | OPPO 已覆盖最新非调试候选，确认应用列表与安装来源均待授权，原版摘要不变，新共存目标尚未安装。授权后复跑完整链路及无调试环境验收。[最新候选预检](standard-candidate.md#split-快照候选的-oppo-预检) |
 | E02 Split APK | OPPO 的早期候选识别 base 加两个拆分。非调试候选在 Android 15 模拟器从应用列表将自有 `Split (2)` 保存为只读快照，三份副本分别与安装件和宿主夹具摘要匹配。随后从 Harness 改造入口选择同一 Split，界面明确拒绝。[OPPO 记录](sprint-1.md#续跑记录) · [只读快照](sprint-1.md#f02-已安装-split-apk-只读快照) | 最新候选待在 OPPO 应用列表复验。 |
 | E03 异签名覆盖 | App 预检拦截，Android Package Manager 的隔离负向返回 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。已安装原版摘要一致。[签名与安装记录](sprint-1.md#续跑记录) | 独立候选已复验同包名、同版本异签名在授权前被拦截，显示数据风险。[真机证据](standard-candidate.md#安装前冲突检查) |
 | E04 资源失配 | OPPO 从系统文件入口导入自有负向夹具，Android 展示分析阶段失配，记录稳定错误码并停止生成签名产物。独立非调试候选已复验。[阶段证据](sprint-1.md#f02-本地-apk-与-e04-android-界面) · [同包回归](standard-candidate.md#同包回归) | 后续出包时复跑。 |
