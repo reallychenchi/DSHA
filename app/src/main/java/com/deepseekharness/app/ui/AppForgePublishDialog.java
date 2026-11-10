@@ -14,6 +14,7 @@ import com.deepseekharness.app.appforge.AppForgeClawHubDeviceLogin;
 import com.deepseekharness.app.appforge.AppForgePublishPlan;
 import com.deepseekharness.app.appforge.AppForgePublishStore;
 import com.deepseekharness.app.appforge.AppForgeSkillComposer;
+import com.deepseekharness.app.core.DiagnosticLog;
 import com.deepseekharness.app.util.UiText;
 
 /** 发布前预检、账号绑定、公开确认与回执查询各自独立。 */
@@ -64,7 +65,11 @@ final class AppForgePublishDialog {
         .setNegativeButton(android.R.string.cancel, null)
         .setPositiveButton(t("运行本地预检", "Run local dry run"), (dialog, which) -> {
           String version = field.getText().toString().trim();
-          AppForgeSkillZipDialog.work(activity, () -> AppForgePublishPlan.dryRun(draft, format, version), this::preview);
+          AppForgeSkillZipDialog.work(activity, () -> {
+            var plan = AppForgePublishPlan.dryRun(draft, format, version);
+            DiagnosticLog.record(activity.getApplicationContext(), "APPFORGE_PUBLISH_DRY_RUN_PASSED", "");
+            return plan;
+          }, this::preview);
         }).show();
   }
 

@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.junit.Rule;
 import org.junit.Test;
@@ -75,12 +76,14 @@ public class AppForgePublishTest {
   public void explicitConsentPublishesOnceAndSeparatelyChecksPublicStatus() throws Exception {
     File home = temp.newFolder();
     var calls = new ArrayList<String>();
+    var audit = new ArrayList<String>();
     var publisher = new AppForgeClawHubPublisher((method, uri, token, type, body) -> {
       assertEquals("clawhub.ai", uri.getHost());
       assertEquals(TOKEN, token);
       calls.add(method + " " + uri.getRawPath());
       if (uri.getPath().endsWith("/whoami")) return json("{\"user\":{\"handle\":\"fixture-owner\"}}");
       if (method.equals("POST")) {
+        assertEquals("APPFORGE_PUBLISH_STATE_SUBMITTING", audit.get(audit.size() - 1));
         String text = new String(body, StandardCharsets.UTF_8);
         assertTrue(type.startsWith("multipart/form-data; boundary="));
         assertTrue(text.contains("\"acceptLicenseTerms\":true"));
@@ -93,11 +96,12 @@ public class AppForgePublishTest {
       return json("{\"skill\":{\"slug\":\"appforge-owned-ad-recipe\"},"
           + "\"publication\":{\"version\":\"1.0.0\",\"stage\":\"published\"}}");
     });
-    var store = store(home, publisher);
+    var store = store(home, publisher, (owner, slug, version, digests) -> "c".repeat(64), audit::add);
     var plan = plan();
     assertEquals("APPFORGE_PUBLISH_CONSENT_REQUIRED",
         assertThrows(IOException.class, () -> store.submit(OWNER, plan, false)).getMessage());
     assertTrue(calls.isEmpty());
+    assertTrue(audit.isEmpty());
     assertEquals(OWNER, store.connect(TOKEN));
     assertFalse(Files.readString(home.toPath().resolve("appforge/clawhub/account.enc.json")).contains(TOKEN));
     var receipt = store.submit(OWNER, plan, true);
@@ -106,12 +110,17 @@ public class AppForgePublishTest {
         assertThrows(IOException.class, () -> store.verifyPublicArchive(receipt)).getMessage());
     assertEquals("APPFORGE_PUBLISH_ALREADY_ATTEMPTED",
         assertThrows(IOException.class, () -> store(home, publisher).submit(OWNER, plan, true)).getMessage());
-    assertEquals("PUBLISHED", store.refresh(receipt).state());
+    var published = store.refresh(receipt);
+    assertEquals("PUBLISHED", published.state());
+    assertEquals("c".repeat(64), store.verifyPublicArchive(published).publicZipSha());
     assertEquals(List.of("GET /api/v1/whoami", "GET /api/v1/whoami", "POST /api/v1/skills",
         "GET /api/v1/skills/appforge-owned-ad-recipe/versions/1.0.0/publication"), calls);
     store.disconnect();
     assertEquals("", store.owner());
     assertEquals("PUBLISHED", store.inspect(OWNER, plan).state());
+    assertEquals(List.of("APPFORGE_PUBLISH_ACCOUNT_CONNECTED", "APPFORGE_PUBLISH_STATE_SUBMITTING",
+        "APPFORGE_PUBLISH_STATE_ACCEPTED", "APPFORGE_PUBLISH_STATE_PUBLISHED",
+        "APPFORGE_PUBLISH_PUBLIC_ARCHIVE_VERIFIED", "APPFORGE_PUBLISH_ACCOUNT_DISCONNECTED"), audit);
   }
 
   @Test
@@ -155,13 +164,18 @@ public class AppForgePublishTest {
   @Test
   public void lostResponseLeavesDurableUnknownOutcomeAndPreventsRetry() throws Exception {
     File home = temp.newFolder();
+    var audit = new ArrayList<String>();
     var publisher = new AppForgeClawHubPublisher((method, uri, token, type, body) -> {
       if (method.equals("POST")) throw new IOException("lost response");
       return json("{\"user\":{\"handle\":\"fixture-owner\"}}");
     });
-    var store = store(home, publisher);
+    var store = store(home, publisher, (owner, slug, version, digests) -> {
+      throw new AssertionError("Unexpected public download");
+    }, audit::add);
     store.connect(TOKEN);
     assertEquals("UNCERTAIN", store.submit(OWNER, plan(), true).state());
+    assertEquals(List.of("APPFORGE_PUBLISH_ACCOUNT_CONNECTED", "APPFORGE_PUBLISH_STATE_SUBMITTING",
+        "APPFORGE_PUBLISH_STATE_UNCERTAIN"), audit);
     var reopened = store(home, publisher);
     assertEquals("UNCERTAIN", reopened.inspect(OWNER, plan()).state());
     assertEquals("APPFORGE_PUBLISH_ALREADY_ATTEMPTED",
@@ -362,10 +376,15 @@ public class AppForgePublishTest {
 
   private static AppForgePublishStore store(File home, AppForgeClawHubPublisher publisher,
       AppForgePublishStore.PublicArchive publicArchive) {
+    return store(home, publisher, publicArchive, ignored -> {});
+  }
+
+  private static AppForgePublishStore store(File home, AppForgeClawHubPublisher publisher,
+      AppForgePublishStore.PublicArchive publicArchive, Consumer<String> audit) {
     return new AppForgePublishStore(home, new JvmBackupFileSystem(), new AppForgePublishStore.TokenCipher() {
       @Override public String encrypt(String token) { assertEquals(TOKEN, token); return "ciphertext"; }
       @Override public String decrypt(String encrypted) { assertEquals("ciphertext", encrypted); return TOKEN; }
-    }, publisher, publicArchive);
+    }, publisher, publicArchive, audit);
   }
 
   private static AppForgeClawHubPublisher.Response json(String body) {

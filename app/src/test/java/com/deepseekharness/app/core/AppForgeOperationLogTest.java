@@ -21,13 +21,18 @@ public class AppForgeOperationLogTest {
   public void exportKeepsFixedDetailsAndDropsFreeFormFields() throws Exception {
     var report = AppForgeOperationLog.report(OTHER + APPFORGE
         + "11-09 12:00:02 [APPFORGE_SCRIPT_APPROVED] operation=skill-script\n"
-        + "11-09 12:00:03 [SKILL_ZIP_IO] Bearer test-fixture /data/user/0/private\n");
+        + "11-09 12:00:03 [SKILL_ZIP_IO] Bearer test-fixture /data/user/0/private\n"
+        + "11-09 12:00:04 [APPFORGE_PUBLISH_STATE_ACCEPTED] private draft test-fixture\n"
+        + "11-09 12:00:05 [APPFORGE_PUBLISH_PUBLIC_ARCHIVE_VERIFIED] \n");
     var result = BackupJson.read(report.bytes(), 128 * 1024);
-    assertEquals(3, report.entries());
+    assertEquals(5, report.entries());
     assertEquals(List.of(
         Map.of("localTime", "11-09 12:00:01", "code", "APPFORGE_ACCESS_MODE", "mode", "SUPERVISED"),
         Map.of("localTime", "11-09 12:00:02", "code", "APPFORGE_SCRIPT_APPROVED", "operation", "skill-script"),
-        Map.of("localTime", "11-09 12:00:03", "code", "SKILL_ZIP_IO")), result.get("operations"));
+        Map.of("localTime", "11-09 12:00:03", "code", "SKILL_ZIP_IO"),
+        Map.of("localTime", "11-09 12:00:04", "code", "APPFORGE_PUBLISH_STATE_ACCEPTED"),
+        Map.of("localTime", "11-09 12:00:05", "code", "APPFORGE_PUBLISH_PUBLIC_ARCHIVE_VERIFIED")),
+        result.get("operations"));
     assertFalse(new String(report.bytes(), StandardCharsets.UTF_8).contains("test-fixture"));
   }
 

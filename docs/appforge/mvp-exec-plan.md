@@ -143,6 +143,9 @@
 
 ## Sprint 3 ClawHub 发布预检
 
+- AppForge 操作日志记录本地预检通过、作者连接与断开、提交开始与结果、平台状态及公开归档核验。发布状态在回执写入后记录，提交开始在网络 POST 前记录。导出的发布事件仅含时间和固定事件码，作者、Token、草稿、平台响应正文与本机路径均不进入这些事件。发布回执继续单独保存。
+- Android 15 arm64 离线模拟器使用非调试候选 `AppForge-Standard-PublicationOperationLog-QA.apk`，设备与宿主 SHA-256 均为 `655174f3ec46d11696dcfe1e33038b5d9ec7815b0de2e19539d5208b7a1d980b`。从受限模式对已签名改名任务运行一次本地预检，操作日志恰好新增一条 `APPFORGE_PUBLISH_DRY_RUN_PASSED`。审核正文和系统选择器实际保存的 JSON 内容一致，文件 SHA-256 为 `ad2aead8f8aaad97f44dd86fcedb225c25806ff0728e977d674d392ad690a0c0`，与确认页和写后读回一致。原版及去广告共存包摘要保持一致。构建、Lint Vital、签名与 16 KiB 对齐通过。96 项定向 JVM 测试通过，模拟传输覆盖获准提交、状态查询、公开归档核验和回执未知后拒绝重提。实际作者授权与平台发布仍待验收。证据在 `build/appforge/publication-operation-log/`。
+
 - 「ClawHub 发布预检」支持仅 Skill 或 Skill 和 Recipe，当前接受 `X.Y.Z` 形式的稳定版本。预检在本机执行敏感数据扫描，显示版本、文件清单、逐文件 SHA-256、ZIP 摘要和 MIT-0 许可。Recipe 可以单独本地导出，ClawHub 发布要求根目录包含 `SKILL.md`。[Skill 格式和许可](https://docs.openclaw.ai/clawhub/skill-format)
 - 在 320×480 dp、1.3 倍字体下复现旧版预检通过后「逐文件审核」按钮不可见。预检、公开确认和发布回执现使用可滚动正文与固定操作区，公开确认将已传播副本无法收回的提示放在正文首段。审核和提交继续使用同一个发布计划，用户仍需明确确认才能公开提交。
 - 离线 Android 15 arm64 模拟器同签名覆盖非调试候选 `AppForge-Standard-PublishShortLayout-QA.apk`，宿主和设备 SHA-256 均为 `c0efb5ff8aa781c2758d877b1f9e65f752be6c4d2a09af9ae4f1f5a2863be3f1`。在相同短屏与字号下，从自有任务 `1942002e-9afa-4302-95de-a042f820535f` 打开组合预检，滚动读取正文后核对两份待发布文件的实际文本，逐文件 SHA-256 与预检一致。在合成的本地作者状态下，从最终确认再次预览 Recipe，文本逐字节一致，返回后 ZIP SHA-256 仍为 `b75b900ee175217349fe5b98fdf12b676858a761f73ac63947c833aab67252a0`。取消后未创建提交记录。合成已公开回执的状态查询和下载核验按钮均在屏内。测试结束移除合成账号与回执，全程无默认网络。本地证据在 `build/appforge/publish-short-layout/`。

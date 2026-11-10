@@ -5,6 +5,7 @@ import androidx.annotation.RequiresApi;
 import com.deepseekharness.app.backup.AndroidBackupFileSystem;
 import com.deepseekharness.app.backup.BackupFileSystem;
 import com.deepseekharness.app.backup.BackupJson;
+import com.deepseekharness.app.core.DiagnosticLog;
 import com.deepseekharness.app.data.KeyVault;
 import com.deepseekharness.app.skills.ClawHubRegistry;
 import com.deepseekharness.app.util.AppForgeFixturePatch;
@@ -17,6 +18,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /** 本机账号凭据和发布尝试分开记录，未知结果只允许查询。 */
 @RequiresApi(30)
@@ -30,6 +32,7 @@ public final class AppForgePublishStore {
   private final TokenCipher vault;
   private final PublicArchive publicArchive;
   private final File noBackup;
+  private final Consumer<String> audit;
 
   public record Receipt(String owner, String slug, String version, String zipSha,
       String state, String code, Map<String, String> digests, String publicZipSha) {
@@ -43,7 +46,8 @@ public final class AppForgePublishStore {
 
   public AppForgePublishStore(Context context) throws IOException {
     this(context.getNoBackupFilesDir().getCanonicalFile(), new AndroidBackupFileSystem(),
-        androidCipher(context), new AppForgeClawHubPublisher(), new ClawHubRegistry()::verifyPublicArchive);
+        androidCipher(context), new AppForgeClawHubPublisher(), new ClawHubRegistry()::verifyPublicArchive,
+        code -> DiagnosticLog.record(context.getApplicationContext(), code, ""));
   }
 
   interface TokenCipher {
@@ -56,12 +60,13 @@ public final class AppForgePublishStore {
   }
 
   AppForgePublishStore(File noBackup, BackupFileSystem fs, TokenCipher vault,
-      AppForgeClawHubPublisher publisher, PublicArchive publicArchive) {
+      AppForgeClawHubPublisher publisher, PublicArchive publicArchive, Consumer<String> audit) {
     this.noBackup = noBackup;
     this.fs = fs;
     this.vault = vault;
     this.publisher = publisher;
     this.publicArchive = publicArchive;
+    this.audit = audit;
   }
 
   private static TokenCipher androidCipher(Context context) {
@@ -79,6 +84,7 @@ public final class AppForgePublishStore {
     if (encrypted.isEmpty()) throw new IOException("APPFORGE_PUBLISH_TOKEN_STORE");
     synchronized (LOCK) {
       fs.atomic(directory(true), ACCOUNT, BackupJson.write(Map.of("owner", owner, "token", encrypted), LIMIT));
+      audit.accept("APPFORGE_PUBLISH_ACCOUNT_CONNECTED");
     }
     return owner;
   }
@@ -99,11 +105,16 @@ public final class AppForgePublishStore {
     synchronized (LOCK) {
       File root = directory(false);
       if (root == null) return;
-      for (String name : fs.list(root))
+      boolean removed = false;
+      for (String name : fs.list(root)) {
         if (name.equals(ACCOUNT) || name.equals(ACCOUNT + ".previous")
-            || name.matches("account\\.enc\\.json\\.(?:tmp|previous-retained)-[a-f0-9-]{36}"))
+            || name.matches("account\\.enc\\.json\\.(?:tmp|previous-retained)-[a-f0-9-]{36}")) {
           fs.delete(fs.child(root, name));
+          removed = true;
+        }
+      }
       fs.syncDirectory(root);
+      if (removed) audit.accept("APPFORGE_PUBLISH_ACCOUNT_DISCONNECTED");
     }
   }
 
@@ -154,16 +165,16 @@ public final class AppForgePublishStore {
       if (inspect(owner, plan) != null) throw new IOException("APPFORGE_PUBLISH_ALREADY_ATTEMPTED");
       String token = token(owner);
       if (!owner.equals(publisher.whoami(token))) throw new IOException("APPFORGE_PUBLISH_ACCOUNT");
-      var attempt = save(new Receipt(owner, plan.slug(), plan.version(), plan.zipSha(),
+      var attempt = saveState(new Receipt(owner, plan.slug(), plan.version(), plan.zipSha(),
           "SUBMITTING", "", plan.digests(), ""));
       try {
         publisher.publish(plan, owner, token);
       } catch (AppForgeClawHubPublisher.Rejected rejection) {
-        return save(attempt.withStatus("REJECTED", rejection.getMessage()));
+        return saveState(attempt.withStatus("REJECTED", rejection.getMessage()));
       } catch (IOException uncertain) {
-        return save(attempt.withStatus("UNCERTAIN", "APPFORGE_PUBLISH_UNCERTAIN"));
+        return saveState(attempt.withStatus("UNCERTAIN", "APPFORGE_PUBLISH_UNCERTAIN"));
       }
-      return save(attempt.withStatus("ACCEPTED", ""));
+      return saveState(attempt.withStatus("ACCEPTED", ""));
     }
   }
 
@@ -172,7 +183,7 @@ public final class AppForgePublishStore {
       Receipt before = read(directory(false), recordName(receipt.owner, receipt.slug, receipt.version));
       if (before == null) throw new IOException("APPFORGE_PUBLISH_NOT_FOUND");
       String state = publisher.publication(before, token(before.owner));
-      return save(before.withStatus(state, ""));
+      return saveState(before.withStatus(state, ""));
     }
   }
 
@@ -182,9 +193,18 @@ public final class AppForgePublishStore {
       if (before == null || !"PUBLISHED".equals(before.state) || before.digests.isEmpty())
         throw new IOException("APPFORGE_PUBLISH_PUBLIC_VERIFICATION_UNAVAILABLE");
       String sha = publicArchive.verify(before.owner, before.slug, before.version, before.digests);
-      return save(new Receipt(before.owner, before.slug, before.version, before.zipSha,
+      var verified = save(new Receipt(before.owner, before.slug, before.version, before.zipSha,
           before.state, before.code, before.digests, sha));
+      audit.accept("APPFORGE_PUBLISH_PUBLIC_ARCHIVE_VERIFIED");
+      return verified;
     }
+  }
+
+  private Receipt saveState(Receipt receipt) throws IOException {
+    save(receipt);
+    // 状态由提交逻辑与平台响应映射生成，账号、草稿和平台正文不参与记录。
+    audit.accept("APPFORGE_PUBLISH_STATE_" + receipt.state);
+    return receipt;
   }
 
   private Receipt save(Receipt receipt) throws IOException {
