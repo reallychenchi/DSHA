@@ -112,6 +112,9 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 在受限模式打开失败任务 `72df769b-2031-4a71-b99d-1fe2e0efe4b9`。取消系统保存后未创建文件。再次确认后保存，报告保留两个阶段和失败码，SHA-256 为 `d860266b6cbfd07b899f54443b8dae63ff2dcb756d0184d8b0e349d3d796fd17`。
 - 已签名任务 `d42e08d2-3a7a-4ff9-8700-0ba847711f93` 的报告包含四个阶段及取消、安装成功两条回执，SHA-256 为 `cb1cf5bf48ede6f5749a8263e040333b8369e6e1551b03ed7859f7759b2661e0`。两份文件均经 App 读回核对，宿主独立复核摘要与内部记录。证据位于本地 `build/appforge/sprint1-log-export/`。
 - 任务阶段和安装回执同时用于产物与安装状态核对，继续保留。AppForge 当前操作诊断另有独立清理入口。
+- 导出从与任务 ID、输入摘要匹配的快照补充 `input.packageName`、`versionCode`、`signerSha256` 和显式记录的 `origin`。旧快照缺少来源时省略该字段，路径和自由格式版本名不导出。`durationToNextMs` 记录相邻已保存事件的时钟间隔，包含审批等待。末条记录、恢复中断时补记的事件区间和时钟倒退的区间省略该字段。现有时间戳与回执字段保留。
+- 非调试候选 `AppForge-Standard-TaskLogSource-QA.apk`（SHA-256 `eb517f01d0204a603d22e62014e130965dd129aaa2ae3c534c5c73dcb281149e`）通过构建、Lint Vital、签名、对齐和 28 项 AppForge 定向 JVM 测试。Android 15 模拟器同签名覆盖后，从受限模式通过系统文件选择器导出旧任务 `ccd8292e-6017-4c72-851d-93f85812ac04`。读回与独立校验的报告摘要均为 `8ac1270b912b816539dab0f1b52563adec16085110aa6ca24e6c17614bfd5b2a`，三个阶段间隔为 5765、4250、3085 毫秒，保留两条历史安装回执和效果观察。自有原包证书摘要经 `apksigner` 独立核对，已安装原包摘要保持一致。证据位于本地 `build/appforge/task-log-provenance/`。
+- 同一候选在无默认网络时从应用列表选择已安装原包，审批任务 `c699585d-fe63-4a33-86a6-9491c1469ab1` 后完成改造和签名校验，进入 `READY_TO_INSTALL`。此回归止于签名产物生成。
 
 ## F11 脱敏操作日志导出和清理
 

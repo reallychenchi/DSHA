@@ -8,6 +8,8 @@ import com.android.apksig.apk.ApkUtils;
 import com.android.apksig.internal.apk.AndroidBinXmlParser;
 import com.android.apksig.util.DataSources;
 import com.deepseekharness.app.backup.BackupArchive;
+import com.deepseekharness.app.backup.BackupJson;
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -19,6 +21,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.security.DigestInputStream;
+import java.util.Map;
 import java.util.UUID;
 import java.util.zip.ZipFile;
 import org.json.JSONArray;
@@ -29,6 +32,8 @@ import org.json.JSONObject;
 @RequiresApi(30)
 public final class AppForgeApkStore {
   static final String IMPORTED = "document";
+  static final String INSTALLED = "installed";
+  private static final int METADATA_LIMIT = 16 * 1024;
   public record Receipt(UUID taskId, String packageName, String sha256, long bytes) {}
 
   @FunctionalInterface
@@ -48,6 +53,23 @@ public final class AppForgeApkStore {
 
   static Path taskDirectory(File noBackup) {
     return new File(noBackup, "appforge/tasks").toPath();
+  }
+
+  static Map<String, Object> boundMetadata(Path task, UUID id, String sha) throws IOException {
+    Path metadata = task.resolve("task.json");
+    if (!Files.isRegularFile(metadata, LinkOption.NOFOLLOW_LINKS))
+      throw new IOException("APPFORGE_TASK_METADATA");
+    long size = Files.size(metadata);
+    if (size > METADATA_LIMIT) throw new IOException("APPFORGE_TASK_METADATA");
+    byte[] bytes = new byte[(int) size];
+    try (var input = new DataInputStream(Files.newInputStream(metadata, LinkOption.NOFOLLOW_LINKS))) {
+      input.readFully(bytes);
+      if (input.read() != -1) throw new IOException("APPFORGE_TASK_METADATA");
+    }
+    var fields = BackupJson.read(bytes, METADATA_LIMIT);
+    if (!id.toString().equals(fields.get("taskId")) || !sha.equals(fields.get("sha256")))
+      throw new IOException("APPFORGE_TASK_METADATA");
+    return fields;
   }
 
   AppForgeApkStore(Path tasks) {
@@ -96,7 +118,7 @@ public final class AppForgeApkStore {
           || !sha.equals(hash(original)))
         throw new IOException("APPFORGE_SOURCE_CHANGED");
       var receipt = new Receipt(id, source.entry().packageName(), sha, bytes);
-      publish(stage, apk, manifest, receipt, source, "installed", sources);
+      publish(stage, apk, manifest, receipt, source, INSTALLED, sources);
       return receipt;
     } catch (IOException | RuntimeException failure) {
       cleanup(failure, manifest, apk, input, stage);

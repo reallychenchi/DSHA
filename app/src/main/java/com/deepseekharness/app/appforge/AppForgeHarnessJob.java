@@ -7,7 +7,6 @@ import com.deepseekharness.app.BuildConfig;
 import com.deepseekharness.app.appforge.AppForgeHarnessHistory.Phase;
 import com.deepseekharness.app.backup.AndroidBackupFileSystem;
 import com.deepseekharness.app.backup.BackupControl;
-import com.deepseekharness.app.backup.BackupJson;
 import com.deepseekharness.app.backup.DocumentStreams;
 import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.core.HarnessController;
@@ -437,16 +436,11 @@ public final class AppForgeHarnessJob {
     Path root = task(id);
     if (!hash(root.resolve("input/base.apk")).equals(expected))
       throw new IOException("APPFORGE_HARNESS_INPUT_CHANGED");
-    Path metadata = root.resolve("task.json");
-    int limit = 16 * 1024;
-    if (!Files.isRegularFile(metadata, LinkOption.NOFOLLOW_LINKS) || Files.size(metadata) > limit)
-      throw new IOException("APPFORGE_TASK_METADATA");
-    var fields = BackupJson.read(Files.readAllBytes(metadata), limit);
-    if (!id.toString().equals(fields.get("taskId")) || !expected.equals(fields.get("sha256"))
-        || !SOURCE.equals(fields.get("packageName")))
+    var fields = AppForgeApkStore.boundMetadata(root, id, expected);
+    if (!SOURCE.equals(fields.get("packageName")))
       throw new IOException("APPFORGE_TASK_METADATA");
     Object origin = fields.get("origin");
-    if (origin == null || "installed".equals(origin)) requireOriginal(expected);
+    if (origin == null || AppForgeApkStore.INSTALLED.equals(origin)) requireOriginal(expected);
     else if (!AppForgeApkStore.IMPORTED.equals(origin)) throw new IOException("APPFORGE_TASK_METADATA");
   }
 
