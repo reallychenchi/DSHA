@@ -1,5 +1,6 @@
 package com.deepseekharness.app.ui;
 
+import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
 import android.widget.Button;
@@ -24,6 +25,8 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
   private static final String TASK = "task";
   private static final String ATTEMPT = "attempt";
   private static final String EXPORT_SHA = "export-sha";
+  // AOSP ACTION_INSTALL_PACKAGE 在 RESULT_FIRST_USER 回调中附带 PackageManager 状态码。
+  private static final String EXTRA_INSTALL_RESULT = "android.intent.extra.INSTALL_RESULT";
   private UUID task;
   private UUID attempt;
   private AppForgeHarnessInstall install;
@@ -39,7 +42,8 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
 
   private final androidx.activity.result.ActivityResultLauncher<Intent> installer =
       registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),
-          result -> finishAttempt(result.getResultCode()));
+          result -> finishAttempt(result.getResultCode(),
+              installerStatus(result.getResultCode(), result.getData())));
   private final androidx.activity.result.ActivityResultLauncher<String> apkExporter =
       registerForActivityResult(new ActivityResultContracts.CreateDocument("application/vnd.android.package-archive"),
           uri -> {
@@ -145,7 +149,12 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
           text.append("\n").append(t("系统安装包 SHA-256 ", "Installed APK SHA-256 ")).append(receipt.observed());
         if ((receipt.outcome() == AppForgeHarnessInstall.Outcome.FAILED
             || receipt.outcome() == AppForgeHarnessInstall.Outcome.UNCONFIRMED) && !receipt.systemResult().isEmpty())
-          text.append("\n").append(t("系统结果码 ", "System result code ")).append(receipt.systemResult());
+          text.append("\n").append(t("系统界面结果码 ", "System activity result code ")).append(receipt.systemResult());
+        if (receipt.outcome() == AppForgeHarnessInstall.Outcome.FAILED) {
+          if (receipt.installerStatus() != null)
+            text.append("\n").append(t("安装状态码 ", "Installer status code ")).append(receipt.installerStatus());
+          text.append("\n").append(installerFailureReason(receipt));
+        }
       }
       if (receipts.isEmpty()) text.append("\n\n").append(t("尚无安装回执。", "No installation receipts yet."));
       if (!AppForgeAccess.allowsWorkbench())
@@ -279,6 +288,36 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
     };
   }
 
+  private String installerFailureReason(AppForgeHarnessInstall.Receipt receipt) {
+    if (receipt.systemResult().isEmpty())
+      return t("未能完成系统安装请求。", "The system installation request could not be completed.");
+    if (receipt.installerStatus() == null)
+      return t("系统安装器未提供具体原因。", "The system installer did not provide a specific reason.");
+    // PackageManager.INSTALL_FAILED_* 是系统状态，SDK 不公开这些常量。
+    return switch (receipt.installerStatus()) {
+      case -2 -> t("APK 无效。", "The APK is invalid.");
+      case -4 -> t("设备存储空间不足。", "The device has insufficient storage.");
+      case -7 -> t("已安装同包名应用的签名与此包不兼容。", "The installed app with the same package name has an incompatible signature.");
+      case -12 -> t("此包需要更高版本的 Android。", "This APK requires a newer Android version.");
+      case -16, -113 -> t("此包与设备的 CPU 架构不兼容。", "This APK is incompatible with the device CPU architecture.");
+      case -25 -> t("此包版本低于设备上的已安装版本。", "The APK is older than the installed version.");
+      case -28 -> t("此包缺少必需的拆分 APK。", "A required split APK is missing.");
+      case -111 -> t("系统限制了当前用户安装应用。", "System policy restricts installation for this user.");
+      case -115 -> t("系统中止了安装。", "The system aborted the installation.");
+      default -> t("系统拒绝了安装。可按安装状态码查询原因。", "The system rejected installation. Use the installer status code to look up the reason.");
+    };
+  }
+
+  private Integer installerStatus(int result, Intent data) {
+    if (result != Activity.RESULT_FIRST_USER || data == null) return null;
+    try {
+      return data.getIntExtra(EXTRA_INSTALL_RESULT, 0);
+    } catch (RuntimeException invalid) {
+      DiagnosticLog.record(this, "APPFORGE_INSTALL_STATUS_INVALID", invalid.getClass().getSimpleName());
+      return null;
+    }
+  }
+
   private void reviewReconcile(UUID id) {
     if (busy || attempt != null || id == null) return;
     new DshaDialogBuilder(this).setTitle(t("系统安装器已关闭？", "Is the system installer closed?"))
@@ -305,7 +344,7 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
     }).whenComplete((receipt, error) -> runOnUiThread(() -> {
       busy = false;
       if (isFinishing() || isDestroyed()) {
-        if (receipt != null) settle(receipt.attempt(), null);
+        if (receipt != null) settle(receipt.attempt(), null, null);
         return;
       }
       if (error != null) {
@@ -323,20 +362,20 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra(Intent.EXTRA_RETURN_RESULT, true));
       } catch (RuntimeException launchFailure) {
         DiagnosticLog.record(this, "APPFORGE_INSTALL_LAUNCH_FAILED", launchFailure.getClass().getSimpleName());
-        finishAttempt(null);
+        finishAttempt(null, null);
       }
     }));
   }
 
-  private void finishAttempt(Integer result) {
+  private void finishAttempt(Integer result, Integer status) {
     if (attempt == null) return;
     UUID id = attempt;
     attempt = null;
-    settle(id, result);
+    settle(id, result, status);
   }
 
-  private void settle(UUID id, Integer result) {
-    settle(() -> install.finish(task, id, result));
+  private void settle(UUID id, Integer result, Integer status) {
+    settle(() -> install.finish(task, id, result, status));
   }
 
   private void settle(java.util.concurrent.Callable<AppForgeHarnessInstall.Receipt> resolve) {

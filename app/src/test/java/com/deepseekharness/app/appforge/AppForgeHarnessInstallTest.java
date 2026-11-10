@@ -70,6 +70,35 @@ public class AppForgeHarnessInstallTest {
   }
 
   @Test
+  public void failureStatusSurvivesRestartWithoutChangingOutcomeRules() throws Exception {
+    UUID task = UUID.randomUUID();
+    var pending = new Receipt(task, UUID.randomUUID(), "harness-1.apk", APK, PRIOR, "",
+        Outcome.PENDING, 1, 0, "", 10, 0, AppForgeHarnessJob.STANDARD_TARGET);
+    var failed = AppForgeHarnessInstall.resolve(pending, PRIOR, 10, Activity.RESULT_FIRST_USER,
+        -4, false, 20);
+    var dir = temp.newFolder();
+    var fs = new JvmBackupFileSystem();
+    new AppForgeHarnessInstall.Store(fs, dir).write(failed);
+    assertEquals(failed, new AppForgeHarnessInstall.Store(fs, dir).read(task, pending.attempt()));
+    assertEquals(Outcome.FAILED, failed.outcome());
+    assertEquals("1", failed.systemResult());
+    assertEquals(Integer.valueOf(-4), failed.installerStatus());
+
+    var cancelled = AppForgeHarnessInstall.resolve(pending, PRIOR, 10, Activity.RESULT_CANCELED,
+        -4, false, 20);
+    assertEquals(Outcome.CANCELLED, cancelled.outcome());
+    assertNull(cancelled.installerStatus());
+    var installed = AppForgeHarnessInstall.resolve(pending, APK, 11, Activity.RESULT_FIRST_USER,
+        -4, false, 20);
+    assertEquals(Outcome.INSTALLED, installed.outcome());
+    assertNull(installed.installerStatus());
+    var missing = AppForgeHarnessInstall.resolve(pending, PRIOR, 10, Activity.RESULT_FIRST_USER,
+        0, false, 20);
+    assertEquals(Outcome.FAILED, missing.outcome());
+    assertNull(missing.installerStatus());
+  }
+
+  @Test
   public void runtimeObservationIsBoundToInstalledBytesAndUpdateTime() throws Exception {
     UUID task = UUID.randomUUID();
     UUID attempt = UUID.randomUUID();

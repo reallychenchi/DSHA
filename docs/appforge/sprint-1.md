@@ -63,6 +63,11 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - OPPO `3bf35552` 上，`AppForge-Sprint1-HarnessInstallReceipt-v2.apk` 安装摘要为 `4c4f3e865550d9e892ae6356b23285862c90096e67b67ff3084a3388daf7c7dc`。从已有签名任务打开系统安装器，先取消，再确认同版本更新。取消后共存 APK 摘要保持原值；确认后与该任务的签名产物 `e365365dccbd82f5f3018896c41d30132332d5803c3d29d292324250682d5103` 一致。ColorOS 两次均返回结果码 `0`。两个独立回执在冷启动后均可查看，对应临时 APK 已清理。两包分别冷启动，文章均可见，广告横幅仅原版可见。原版 APK 摘要保持不变。
 - 最终候选 `AppForge-Sprint1-HarnessInstallReceipt-v3.apk` 在 OPPO 上的摘要为 `10cc118558c13f24677592c565a2ffa54bafd6d0a93041b9d4dab5729d70a374`。55 项定向 JVM 测试通过。重复安装同一份 APK，取消和确认后摘要均保持一致，系统仍都返回 `0`。取消时系统最后更新时间保持原值，确认后推进，回执据此分别记录为取消与安装成功。四次回执的临时 APK 均已清理，原版摘要仍一致，App 回到受限模式。证据位于本地 `build/appforge/sprint1-harness-install/`。本轮使用已签名任务和已有共存包，干净目标首次安装、安装器回调中断后的主动核对仍待补齐。
 
+### F05 系统安装失败回执
+
+- 系统安装器明确返回失败时，结果页分别显示 Activity 返回码、安装器提供的具体状态码及中英文原因。存储不足、签名不兼容等已识别状态有对应说明。安装器省略具体状态时，界面只显示可确认的信息。脱敏任务日志仅附加数值状态码。旧回执照常读取，取消、回调丢失及实际安装包摘要的判定规则保持原有语义。[Android 14 安装器实现](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android14-release/packages/PackageInstaller/src/com/android/packageinstaller/InstallFailed.java)
+- 2026-11-10 离线构建 Standard AppForge 候选成功。定向 JVM 回归 53 项通过、6 项跳过，安装回执及任务日志的 11 项均通过，覆盖失败码保存与读回、缺少具体状态、取消及实际安装结果的区分，以及日志导出。构建与测试证据位于本地 `build/appforge/installer-status/`。ColorOS 实际返回的失败状态与界面展示仍待设备验证。OPPO 已签名的 E01 任务仍使用当前安装的候选。
+
 ## E01 同一候选的干净目标首次安装
 
 - 2026-11-09，OPPO PEUM00（`3bf35552`，Android 14、arm64）使用上述 v3 候选。从受限模式进入 App，启动 DSHA，从已安装应用列表选中 `cn.appforge.sprint1.adfixture`。对任务 `d42e08d2-3a7a-4ff9-8700-0ba847711f93` 审批 `fixture_ad_enabled: true → false`。阶段记录依次为 `ANALYZING → REVIEW → BUILDING → READY_TO_INSTALL`，输入摘要与已安装原版一致。

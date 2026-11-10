@@ -35,12 +35,20 @@ public final class AppForgeHarnessInstall {
   public record RuntimeCheck(RuntimeResult result, long recordedAt) {}
   public record Receipt(UUID task, UUID attempt, String cache, String expected, String before,
       String observed, Outcome outcome, long started, long finished, String systemResult,
-      long beforeUpdated, long observedUpdated, String targetPackage, RuntimeCheck runtimeCheck) {
+      long beforeUpdated, long observedUpdated, String targetPackage, RuntimeCheck runtimeCheck,
+      Integer installerStatus) {
     public Receipt(UUID task, UUID attempt, String cache, String expected, String before,
         String observed, Outcome outcome, long started, long finished, String systemResult,
         long beforeUpdated, long observedUpdated, String targetPackage) {
       this(task, attempt, cache, expected, before, observed, outcome, started, finished,
-          systemResult, beforeUpdated, observedUpdated, targetPackage, null);
+          systemResult, beforeUpdated, observedUpdated, targetPackage, null, null);
+    }
+
+    public Receipt(UUID task, UUID attempt, String cache, String expected, String before,
+        String observed, Outcome outcome, long started, long finished, String systemResult,
+        long beforeUpdated, long observedUpdated, String targetPackage, RuntimeCheck runtimeCheck) {
+      this(task, attempt, cache, expected, before, observed, outcome, started, finished,
+          systemResult, beforeUpdated, observedUpdated, targetPackage, runtimeCheck, null);
     }
   }
 
@@ -144,10 +152,10 @@ public final class AppForgeHarnessInstall {
     return receipt;
   }
 
-  public Receipt finish(UUID task, UUID attempt, Integer result) throws IOException {
+  public Receipt finish(UUID task, UUID attempt, Integer result, Integer installerStatus) throws IOException {
     synchronized (LOCK) {
       try {
-        return complete(task, attempt, result, false);
+        return complete(task, attempt, result, installerStatus, false);
       } finally {
         if (attempt.equals(liveAttempt)) liveAttempt = null;
       }
@@ -158,23 +166,32 @@ public final class AppForgeHarnessInstall {
   public Receipt reconcile(UUID task, UUID attempt) throws IOException {
     synchronized (LOCK) {
       if (liveAttempt != null) throw new IOException("APPFORGE_INSTALL_PENDING");
-      return complete(task, attempt, null, true);
+      return complete(task, attempt, null, null, true);
     }
   }
 
-  private Receipt complete(UUID task, UUID attempt, Integer result, boolean reconcile) throws IOException {
+  private Receipt complete(UUID task, UUID attempt, Integer result, Integer installerStatus,
+      boolean reconcile) throws IOException {
     var store = store(task);
     var pending = store.read(task, attempt);
     if (pending == null) throw new IOException("APPFORGE_INSTALL_RECEIPT_MISSING");
     if (pending.outcome() != Outcome.PENDING) return pending;
     var observed = job.installedArtifact(pending.targetPackage());
-    Outcome resolved = reconcile ? recoveredOutcome(pending, observed.sha(), observed.updatedAt())
-        : result == null ? Outcome.FAILED : outcome(pending, observed.sha(), observed.updatedAt(), result);
-    var receipt = new Receipt(task, attempt, pending.cache(), pending.expected(), pending.before(),
-        observed.sha(), resolved, pending.started(), System.currentTimeMillis(),
-        result == null ? "" : result.toString(), pending.beforeUpdated(), observed.updatedAt(), pending.targetPackage());
+    var receipt = resolve(pending, observed.sha(), observed.updatedAt(), result, installerStatus,
+        reconcile, System.currentTimeMillis());
     store.write(receipt);
     return receipt;
+  }
+
+  static Receipt resolve(Receipt pending, String observed, long updatedAt, Integer result,
+      Integer installerStatus, boolean reconcile, long finishedAt) {
+    Outcome resolved = reconcile ? recoveredOutcome(pending, observed, updatedAt)
+        : result == null ? Outcome.FAILED : outcome(pending, observed, updatedAt, result);
+    Integer status = resolved == Outcome.FAILED && result != null && result == Activity.RESULT_FIRST_USER
+        && installerStatus != null && installerStatus < 0 ? installerStatus : null;
+    return new Receipt(pending.task(), pending.attempt(), pending.cache(), pending.expected(), pending.before(),
+        observed, resolved, pending.started(), finishedAt, result == null ? "" : result.toString(),
+        pending.beforeUpdated(), updatedAt, pending.targetPackage(), null, status);
   }
 
   static Outcome recoveredOutcome(Receipt pending, String observed, long updated) {
@@ -244,10 +261,11 @@ public final class AppForgeHarnessInstall {
                 : AppForgeHarnessJob.LEGACY_TARGET,
             json.containsKey("runtimeResult") || json.containsKey("runtimeTime")
                 ? new RuntimeCheck(RuntimeResult.valueOf(BackupJson.string(json, "runtimeResult")),
-                    BackupJson.number(json, "runtimeTime")) : null);
+                    BackupJson.number(json, "runtimeTime")) : null,
+            json.containsKey("installerStatus") ? Math.toIntExact(BackupJson.number(json, "installerStatus")) : null);
         if (task.toString().equals(json.get("task")) && id.toString().equals(json.get("attempt"))
             && valid(receipt)) return receipt;
-      } catch (IllegalArgumentException invalid) {
+      } catch (IllegalArgumentException | ArithmeticException invalid) {
         throw new IOException("APPFORGE_INSTALL_RECEIPT", invalid);
       }
       throw new IOException("APPFORGE_INSTALL_RECEIPT");
@@ -267,6 +285,7 @@ public final class AppForgeHarnessInstall {
         fields.put("runtimeResult", receipt.runtimeCheck().result().name());
         fields.put("runtimeTime", receipt.runtimeCheck().recordedAt());
       }
+      if (receipt.installerStatus() != null) fields.put("installerStatus", receipt.installerStatus());
       fs.atomic(dir, PREFIX + receipt.attempt() + ".json", BackupJson.write(fields, LIMIT));
     }
 
@@ -279,6 +298,9 @@ public final class AppForgeHarnessInstall {
               && receipt.observedUpdated() > 0 && receipt.runtimeCheck().result() != null
               && receipt.runtimeCheck().recordedAt() > 0))
           && (receipt.systemResult().isEmpty() || receipt.systemResult().matches("-?[0-9]{1,10}"))
+          && (receipt.installerStatus() == null || (receipt.outcome() == Outcome.FAILED
+              && Integer.toString(Activity.RESULT_FIRST_USER).equals(receipt.systemResult())
+              && receipt.installerStatus() < 0))
           && ((receipt.outcome() == Outcome.PENDING) == (receipt.finished() == 0));
     }
 

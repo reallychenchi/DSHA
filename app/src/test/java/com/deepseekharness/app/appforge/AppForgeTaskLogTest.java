@@ -52,13 +52,16 @@ public class AppForgeTaskLogTest {
         "harness-873.apk", ARTIFACT, "", ARTIFACT, Outcome.INSTALLED, 30, 40, "-1", 0, 40,
         AppForgeHarnessJob.LEGACY_TARGET, new AppForgeHarnessInstall.RuntimeCheck(
             AppForgeHarnessInstall.RuntimeResult.STARTED, 50)));
+    installs.write(new AppForgeHarnessInstall.Receipt(task, UUID.randomUUID(),
+        "harness-874.apk", ARTIFACT, "", "", Outcome.FAILED, 60, 70, "1", 0, 0,
+        AppForgeHarnessJob.LEGACY_TARGET, null, -4));
 
     var report = AppForgeTaskLog.encode(history.read(task), installs.list(task), SOURCE, Map.of());
     var json = BackupJson.read(report.bytes(), 16384);
     var stages = (List<?>) json.get("stages");
     var attempts = (List<?>) json.get("installationAttempts");
     assertEquals(4, stages.size());
-    assertEquals(2, attempts.size());
+    assertEquals(3, attempts.size());
     assertEquals(VERSION, json.get("skillVersion"));
     assertEquals(Map.of("packageName", AppForgeHarnessJob.LEGACY_TARGET, "sha256", ARTIFACT,
         "signerSha256", SIGNER), json.get("output"));
@@ -68,6 +71,10 @@ public class AppForgeTaskLogTest {
     assertEquals("c".repeat(64), ((Map<?, ?>) stages.get(1)).get("sha256"));
     assertEquals("CANCELLED", ((Map<?, ?>) attempts.get(0)).get("outcome"));
     assertEquals("INSTALLED", ((Map<?, ?>) attempts.get(1)).get("outcome"));
+    assertFalse(((Map<?, ?>) attempts.get(0)).containsKey("installerStatus"));
+    assertEquals("FAILED", ((Map<?, ?>) attempts.get(2)).get("outcome"));
+    assertEquals("1", ((Map<?, ?>) attempts.get(2)).get("systemResult"));
+    assertEquals(-4L, ((Map<?, ?>) attempts.get(2)).get("installerStatus"));
     assertFalse(((Map<?, ?>) attempts.get(0)).containsKey("manualRuntimeCheck"));
     assertEquals(Map.of("result", "STARTED", "timeMs", 50L),
         ((Map<?, ?>) attempts.get(1)).get("manualRuntimeCheck"));

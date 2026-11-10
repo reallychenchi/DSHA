@@ -80,6 +80,7 @@ public final class AppForgeTaskLog {
         fields.put("manualRuntimeCheck", ordered(Map.of(
             "result", check.result().name(), "timeMs", check.recordedAt())));
       }
+      if (attempt.installerStatus() != null) fields.put("installerStatus", attempt.installerStatus());
       installs.add(fields);
     }
     String phase = task.latest().phase().name();
