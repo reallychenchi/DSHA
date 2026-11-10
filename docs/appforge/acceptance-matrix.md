@@ -21,7 +21,7 @@
 | --- | --- | --- |
 | OPPO PEUM00 `3bf35552`，Android 14/API 34，主 ABI arm64-v8a | 2026-11-09 读取设备属性确认身份。Sprint 0 工具链、Sprint 1 单 APK 链路、Sprint 2 本地 ZIP 和 Recipe、Sprint 3 本地生成与发布预检均有阶段证据。 | 正式候选整机回归、无调试环境 E01、ClawHub 实际在线获取和发布。 |
 | Android 15 arm64 模拟器 | APK 选择和提取、默认受限派发、Android 权限探针预检。修复候选在无默认网络时完成包内环境首启、系统安装和双包效果回归。恢复默认网络后完成 ClawHub 在线获取及 GitHub 固定提交导入和加载。[断网首启回归](standard-candidate.md#无默认网络的首启回归) · [在线获取](mvp-exec-plan.md#sprint-2-clawhub-公开获取) | 修复候选的 OPPO 真机复验、其他 ROM 的冷启动、性能及跨设备联网复用。 |
-| Android 11/API 30 arm64 模拟器，WebView 91 | 修复候选从默认受限模式完成断网首启并进入 DSH。保留同一运行时覆盖更新后完成应用列表选包、审批、签名、安装取消、首次系统安装和双包效果。[Android 11 证据](standard-candidate.md#android-11-webview-91-冷启动) | Android 11 真机及其他 ROM 尚待验收。 |
+| Android 11/API 30 arm64 模拟器，WebView 91 | 修复候选完成断网首启、E01 安装取消、首次安装和双包效果。另从系统选择器导入自有 ZIP，启用后由 Harness 加载，从精确匹配的 Recipe 改造、签名及更新共存版。[E01 证据](standard-candidate.md#android-11-webview-91-冷启动) · [本地 Skill 回归](mvp-exec-plan.md#android-11-本地-skill-和-recipe-回归) | 系统下载页触控选包、Android 11 真机和其他 ROM 尚待验收。 |
 | Android 11、13、15、16 的其他 arm64 真机 | 待验。 | Android 11 为最低版本，PRD 另列 Android 13/15/16 不同 ROM，以及低内存和低空间专项。 |
 
 ## 公开内测 DoD

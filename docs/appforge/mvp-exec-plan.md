@@ -89,6 +89,13 @@
 - 最终候选 `AppForge-Sprint2-Recipe-v2.apk` 的设备 SHA-256 为 `a5d14e4a3f2947fa90fe9128f497dc8dd47b65d89d03c836babf2b8cd4b9c881`。收紧执行器的夹具版本支持。45 项定向 JVM 测试通过。在 OPPO 受限模式复验两种匹配结果与执行门禁，之后停用自有 Skill 并退出到受限模式。
 - Sprint 2 已有自建 Skill 的本地导入与执行证据，以及模拟器的 ClawHub 在线获取与读取证据。OPPO 上的自有公开样本仍需单独验收。下一步可用成功任务的受管计划与校验记录生成可审核、可导出的 Skill/Recipe 草稿。
 
+### Android 11 本地 Skill 和 Recipe 回归
+
+- 沿用 E01 的 Android 11/API 30 arm64 模拟器及非调试候选 `AppForge-Standard-Android11CompatV6-QA.apk`，设备 APK SHA-256 为 `8ef52c65e0ae838ff742d3fb532c26fb85acd70ee1fd71ecc8e61e99fc878f90`。系统选择器的下载页触控点选未完成。将同一自有 ZIP 放入内部存储的 `Documents`，用键盘焦点确认后进入审核，ZIP SHA-256 为 `34241c7091a7a63fc457f59e6871fd38480ebdaec9995861963de0ad7a1dc71d`。审核后保存为停用，显式启用后 Harness 返回 `APPFORGE_SKILL_ZIP_LOADED`。
+- 从已安装应用列表选择自有原版，发现精确匹配的 `owned-fixture-ad-off` Recipe。批准任务 `6b5e8459-cbfc-4a6f-a1ba-91740c683bfa` 后完成改造和签名。Android 系统安装器完成同签名更新，共存包首次安装时间保持原值。签名产物和安装 APK SHA-256 均为 `3e1e6f6d531b27088080b66d28f05ac7066268235f35cbeaa864bb19a981550a`，并独立核对了签名与广告资源值。
+- 原版保留正文与横幅，共存版保留正文且无横幅，应用记录启动和效果均经人工确认。原版 APK 摘要不变，运行前后的采样均无默认网络。证据位于本地 `build/appforge/android11-skill/`。
+- 停用归档后 Harness 返回 `APPFORGE_SKILL_ZIP_ABSENT`。退出到受限模式导出同一任务的日志，核对归档版本、产物证书、安装摘要及 `EFFECT_PASSED`。报告 SHA-256 为 `c87cd6569546c2f11f39ff57a9009ac4fe991f5b653a4efcb776896c7e667d6f`，与系统选择器写入后的读回摘要一致。
+
 ## Sprint 3 草稿与本地导出
 
 - 签名流程在成功回执前保存经批准的计划。草稿从这份记录、原 APK 快照及签名产物生成，重新核对审批摘要、输入与输出摘要、包名、版本和证书。仅支持当前受管自有夹具。旧任务缺少本地批准计划时，草稿页不会将其列为可生成任务。
