@@ -5,7 +5,12 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -28,6 +33,7 @@ public final class AppForgeDraftActivity extends AppCompatActivity {
   private record Pending(UUID task, AppForgeSkillComposer.Format format, String sha) {}
   private Pending pending;
   private LinearLayout body;
+  private boolean savingEdits;
 
   private final androidx.activity.result.ActivityResultLauncher<String> exporter =
       registerForActivityResult(new ActivityResultContracts.CreateDocument("application/zip"), uri -> {
@@ -86,13 +92,61 @@ public final class AppForgeDraftActivity extends AppCompatActivity {
   private void openDraft(UUID task) {
     getIntent().putExtra("task", task.toString());
     header(t("Skill / Recipe 草稿", "Skill / Recipe draft"));
-    AppForgeSkillZipDialog.work(this, () -> new AppForgeSkillComposer(this).compose(task), draft -> {
-      text(validationSummary(draft));
-      for (var file : draft.files(AppForgeSkillComposer.Format.COMBINED).entrySet())
-        button(file.getKey(), () -> preview(file.getKey(), file.getValue()));
-      button(t("选择 ZIP 导出范围", "Choose ZIP export contents"), () -> selectFormat(task, draft));
-      button(t("ClawHub 发布预检", "ClawHub publish dry run"), () -> AppForgePublishDialog.open(this, draft));
-    });
+    AppForgeSkillZipDialog.work(this, () -> new AppForgeSkillComposer(this).compose(task),
+        draft -> showDraft(task, draft));
+  }
+
+  private void showDraft(UUID task, AppForgeSkillComposer.Draft draft) {
+    header(t("Skill / Recipe 草稿", "Skill / Recipe draft"));
+    text(validationSummary(draft));
+    for (var file : draft.files(AppForgeSkillComposer.Format.COMBINED).entrySet())
+      button(file.getKey(), () -> preview(file.getKey(), file.getValue()));
+    button(t("编辑草稿", "Edit draft"), () -> editDraft(task, draft));
+    button(t("选择 ZIP 导出范围", "Choose ZIP export contents"), () -> selectFormat(task, draft));
+    button(t("ClawHub 发布预检", "ClawHub publish dry run"), () -> AppForgePublishDialog.open(this, draft));
+  }
+
+  private void editDraft(UUID task, AppForgeSkillComposer.Draft draft) {
+    if (pending != null) return;
+    var form = new LinearLayout(this);
+    form.setOrientation(LinearLayout.VERTICAL);
+    int padding = Math.round(24 * getResources().getDisplayMetrics().density);
+    form.setPadding(padding, 0, padding, 0);
+    var title = new EditText(this);
+    title.setSingleLine(true);
+    title.setHint(t("Recipe 标题（留空用默认标题）", "Recipe title (blank uses default)"));
+    title.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+    title.setFilters(new InputFilter[] {new InputFilter.LengthFilter(AppForgeSkillComposer.MAX_RECIPE_TITLE)});
+    title.setText(draft.edits().recipeTitle());
+    var notes = new EditText(this);
+    notes.setHint(t("Skill 补充说明", "Additional Skill notes"));
+    notes.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+    notes.setMinLines(3);
+    notes.setMaxLines(6);
+    notes.setFilters(new InputFilter[] {new InputFilter.LengthFilter(AppForgeSkillComposer.MAX_NOTES_BYTES)});
+    notes.setText(draft.edits().notes());
+    for (var field : new EditText[] {title, notes}) {
+      field.setSaveEnabled(false);
+      field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+      field.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+      form.addView(field);
+    }
+    var scroll = new ScrollView(this);
+    scroll.addView(form);
+    new DshaDialogBuilder(this).setTitle(t("编辑草稿", "Edit draft"))
+        .setView(scroll).setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton(t("保存编辑", "Save edits"), (dialog, which) -> {
+          var value = new AppForgeSkillComposer.Edits(notes.getText().toString(), title.getText().toString());
+          savingEdits = true;
+          AppForgeSkillZipDialog.work(this, () -> {
+            try {
+              return new AppForgeSkillComposer(this).saveEdits(task, draft.edits(), value);
+            } finally {
+              runOnUiThread(() -> savingEdits = false);
+            }
+          }, changed -> showDraft(task, changed));
+        }).show();
   }
 
   private String validationSummary(AppForgeSkillComposer.Draft draft) {
@@ -199,7 +253,9 @@ public final class AppForgeDraftActivity extends AppCompatActivity {
     var button = new Button(this);
     button.setAllCaps(false);
     button.setText(label);
-    button.setOnClickListener(v -> click.run());
+    button.setOnClickListener(v -> {
+      if (!savingEdits) click.run();
+    });
     body.addView(button);
   }
 

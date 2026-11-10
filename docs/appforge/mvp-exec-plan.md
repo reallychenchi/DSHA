@@ -97,6 +97,9 @@
 - OPPO `3bf35552` 先在首个候选批准并生成已签名任务。首个候选误将改造包的 v2 要求用于有效 v3 原包，草稿校验拒绝。修复后同签名安装 `AppForge-Sprint3-Composer-v2.apk`，设备 SHA-256 为 `8f8e1b32952ab426bd9e9c084423d995a03404da84c7e23ca180d0da21376e22`，从受限页重开原任务，分别预览两份文件。47 项定向 JVM 测试通过。
 - 组合导出先取消，再确认并通过 Android 系统选择器保存。App 的读回检查通过，宿主拉取的 ZIP SHA-256 为 `b75b900ee175217349fe5b98fdf12b676858a761f73ac63947c833aab67252a0`，与审核页一致。宿主独立确认 ZIP 只有两个允许文件，证书和 APK 摘要与原包一致，运行效果仍标为未验证。
 - 将同一导出 ZIP 经系统选择器重新导入、确认并启用。应用详情将生成的 `appforge-owned-ad-recipe` 识别为精确匹配。随后停用测试 Skill，App 回到受限模式，原 APK 摘要保持不变。产物与回执在本地 `build/appforge/sprint3-composer/`。
+- 草稿页支持编辑 Skill 补充说明和 Recipe 标题，留空恢复生成内容。编辑按任务保存在 App 私有目录。保存先检查格式、私密路径及敏感值，预览、ZIP 导出和发布预检使用保存后的版本。Recipe 的输入身份、前置条件、受管操作和验证结论继续从任务记录生成。
+- 2026-11-10，Android 15 模拟器以非调试 `AppForge-Standard-DraftEdits-QA-v2.apk` 覆盖复验，设备与宿主 SHA-256 均为 `ef412fe9ba10ae5ae0b218f472f0b051d9cc1f26efd01e13b4c43959595a8943`。首次候选保存失败，修正为从规范化的任务根执行原子写入后重跑。离线构建、fatal Lint、26 项 AppForge 定向 JVM 测试、签名和 16 KiB 对齐通过。
+- 在已有 `EFFECT_PASSED` 的任务 `ccd8292e-6017-4c72-851d-93f85812ac04` 上验证取消、保存、冷启动后恢复、敏感路径拒绝。被拒输入未替换已有编辑。系统选择器导出的 ZIP SHA-256 为 `31fefbb12b6b77c733a2302846feddccefc02f109954394b67ae8bbf46add690`，与导出审核和 ClawHub 本地预检一致，两个文件的摘要也与预检一致。Recipe 除标题外各字段与未编辑的已验收版本一致，原版 APK 摘要未变。证据在本地 `build/appforge/draft-notes/`。
 
 ### 带效果回执的草稿与本地转移
 

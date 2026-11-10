@@ -18,6 +18,37 @@ import org.junit.Test;
 
 public class AppForgeSkillComposerTest {
   @Test
+  public void userNotesChangeSkillExportAndDryRunWithoutChangingRecipeEvidence() throws Exception {
+    var format = AppForgeSkillComposer.Format.COMBINED;
+    var base = AppForgeSkillComposer.render("a".repeat(64), "b".repeat(64),
+        AppForgeHarnessInstall.RuntimeResult.EFFECT_PASSED);
+    var edited = base.withEdits(new AppForgeSkillComposer.Edits(
+        "Compare both article views.\r\nKeep the original app.", "Compare fixture banners"));
+
+    assertEquals("Compare both article views.\nKeep the original app.", edited.edits().notes());
+    var generated = BackupJson.read(base.recipe().getBytes(StandardCharsets.UTF_8), 16 * 1024);
+    var changed = BackupJson.read(edited.recipe().getBytes(StandardCharsets.UTF_8), 16 * 1024);
+    assertEquals("Compare fixture banners", changed.remove("title"));
+    generated.remove("title");
+    assertEquals(generated, changed);
+    assertEquals(base.manualObservation(), edited.manualObservation());
+    assertTrue(edited.files(format).get("SKILL.md").contains("## User notes\n\n" + edited.edits().notes()));
+    assertArrayEquals(base.zip(format), base.withEdits(new AppForgeSkillComposer.Edits("", "")).zip(format));
+    assertNotEquals(AppForgePublishPlan.dryRun(base, format, "1.0.0").zipSha(),
+        AppForgePublishPlan.dryRun(edited, format, "1.0.0").zipSha());
+  }
+
+  @Test
+  public void userNotesMustPassSizeAndSensitiveContentChecks() throws Exception {
+    var base = AppForgeSkillComposer.render("a".repeat(64), "b".repeat(64));
+    assertEquals("APPFORGE_DRAFT_EDIT_FORMAT", assertThrows(IOException.class, () -> base.withEdits(
+        new AppForgeSkillComposer.Edits("字".repeat(AppForgeSkillComposer.MAX_NOTES_BYTES), ""))).getMessage());
+    assertEquals("APPFORGE_DRAFT_SENSITIVE", assertThrows(IOException.class,
+        () -> base.withEdits(new AppForgeSkillComposer.Edits("Copy from /data/user/0/private-file", ""))).getMessage());
+    assertEquals("APPFORGE_DRAFT_SENSITIVE", assertThrows(IOException.class,
+        () -> base.withEdits(new AppForgeSkillComposer.Edits("", "Cookie: session=fixture"))).getMessage());
+  }
+  @Test
   public void generatesImportableCombinedZipWithNoRuntimeClaim() throws Exception {
     String signer = "a".repeat(64), input = "b".repeat(64);
     var draft = AppForgeSkillComposer.render(signer, input);

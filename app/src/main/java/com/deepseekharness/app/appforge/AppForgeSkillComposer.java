@@ -3,6 +3,7 @@ package com.deepseekharness.app.appforge;
 import android.content.Context;
 import androidx.annotation.RequiresApi;
 import com.deepseekharness.app.appforge.AppForgeHarnessInstall.RuntimeResult;
+import com.deepseekharness.app.backup.AndroidBackupFileSystem;
 import com.deepseekharness.app.backup.BackupJson;
 import com.deepseekharness.app.util.AppForgeFixturePatch;
 import com.deepseekharness.app.util.SensitiveData;
@@ -29,6 +30,9 @@ public final class AppForgeSkillComposer {
   private static final String SKILL = "SKILL.md";
   private static final String RECIPE = "recipes/owned-fixture-ad-off.json";
   private static final String OUTPUT = "harness-output";
+  private static final String EDITS = "draft-edits.json";
+  public static final int MAX_NOTES_BYTES = 4096;
+  public static final int MAX_RECIPE_TITLE = 128;
   private static final Pattern PRIVATE_PATH =
       Pattern.compile("(?i)(?:/data/|/root/|/home/|/Users/|/storage/|/sdcard/|[A-Z]:\\\\)");
   private final Path tasks;
@@ -36,14 +40,43 @@ public final class AppForgeSkillComposer {
 
   public enum Format { SKILL, RECIPE, COMBINED }
 
-  public record Draft(String skill, String recipe, RuntimeResult manualObservation) {
+  public record Edits(String notes, String recipeTitle) {
+    private static final Edits EMPTY = new Edits("", "");
+  }
+
+  public record Draft(String skill, String recipe, RuntimeResult manualObservation, Edits edits) {
     public Draft(String skill, String recipe) {
-      this(skill, recipe, null);
+      this(skill, recipe, null, Edits.EMPTY);
+    }
+
+    public Draft(String skill, String recipe, RuntimeResult manualObservation) {
+      this(skill, recipe, manualObservation, Edits.EMPTY);
+    }
+
+    Draft withEdits(Edits value) throws IOException {
+      String text = value.notes().replace("\r\n", "\n").replace('\r', '\n');
+      String title = value.recipeTitle().strip();
+      if (text.getBytes(StandardCharsets.UTF_8).length > MAX_NOTES_BYTES
+          || text.codePoints().anyMatch(c -> Character.isISOControl(c) && c != '\n' && c != '\t')
+          || title.length() > MAX_RECIPE_TITLE || title.codePoints().anyMatch(Character::isISOControl))
+        throw new IOException("APPFORGE_DRAFT_EDIT_FORMAT");
+      scanText(text);
+      scanText(title);
+      String content = recipe;
+      if (!title.isEmpty()) {
+        var fields = BackupJson.read(recipe.getBytes(StandardCharsets.UTF_8), RECORD_LIMIT);
+        fields.put("title", title);
+        content = recipeJson(fields);
+      }
+      var draft = new Draft(skill, content, manualObservation, new Edits(text.isBlank() ? "" : text, title));
+      scan(draft.files(Format.COMBINED));
+      return draft;
     }
 
     public Map<String, String> files(Format format) {
       var files = new LinkedHashMap<String, String>();
-      if (format != Format.RECIPE) files.put(SKILL, skill);
+      if (format != Format.RECIPE)
+        files.put(SKILL, edits.notes().isEmpty() ? skill : skill + "\n## User notes\n\n" + edits.notes() + "\n");
       if (format != Format.SKILL) files.put(RECIPE, recipe);
       return java.util.Collections.unmodifiableMap(files);
     }
@@ -65,8 +98,8 @@ public final class AppForgeSkillComposer {
     }
   }
 
-  public AppForgeSkillComposer(Context context) {
-    tasks = AppForgeApkStore.taskDirectory(context);
+  public AppForgeSkillComposer(Context context) throws IOException {
+    tasks = AppForgeApkStore.taskDirectory(context.getNoBackupFilesDir().getCanonicalFile());
     install = new AppForgeHarnessInstall(context);
   }
 
@@ -88,6 +121,10 @@ public final class AppForgeSkillComposer {
   }
 
   public Draft compose(UUID id) throws Exception {
+    return composeBase(id).withEdits(readEdits(tasks.resolve(id.toString())));
+  }
+
+  private Draft composeBase(UUID id) throws Exception {
     Path task = tasks.resolve(id.toString());
     Path result = task.resolve(OUTPUT);
     if (!Files.isDirectory(task, LinkOption.NOFOLLOW_LINKS)
@@ -119,6 +156,34 @@ public final class AppForgeSkillComposer {
     String target = BackupJson.string(plan, "targetPackage");
     AppForgeSigning.verifyHarnessDraftSource(original, signer, unsigned, signed, target);
     return render(signer, inputSha, observationForArtifact(install.currentForRuntime(id), target, outputSha));
+  }
+
+  public Draft saveEdits(UUID id, Edits expected, Edits value) throws Exception {
+    synchronized (AppForgeSkillComposer.class) {
+      var task = tasks.resolve(id.toString());
+      var current = readEdits(task);
+      if (!current.equals(expected)) throw new IOException("APPFORGE_DRAFT_CHANGED");
+      var changed = composeBase(id).withEdits(value);
+      if (!changed.edits().equals(current)) {
+        var fs = new AndroidBackupFileSystem();
+        try {
+          fs.atomic(task.toFile(), EDITS, BackupJson.write(Map.of(
+              "notes", changed.edits().notes(), "recipeTitle", changed.edits().recipeTitle()), RECORD_LIMIT));
+        } catch (IOException failure) {
+          throw new IOException("APPFORGE_DRAFT_STORAGE", failure);
+        }
+      }
+      return changed;
+    }
+  }
+
+  private static Edits readEdits(Path task) throws IOException {
+    var fs = new AndroidBackupFileSystem();
+    var file = fs.child(task.toFile(), EDITS);
+    if (fs.stat(file).type.equals("MISSING")) file = fs.child(task.toFile(), EDITS + ".previous");
+    if (fs.stat(file).type.equals("MISSING")) return Edits.EMPTY;
+    var record = BackupJson.read(fs.small(file, RECORD_LIMIT), RECORD_LIMIT);
+    return new Edits(BackupJson.string(record, "notes"), BackupJson.string(record, "recipeTitle"));
   }
 
   static RuntimeResult observationForArtifact(AppForgeHarnessInstall.Receipt receipt, String target,
@@ -171,11 +236,15 @@ public final class AppForgeSkillComposer {
     validation.put("adGoneVerified", observation == RuntimeResult.EFFECT_PASSED);
     if (observation != null) validation.put("manualObservation", observation.name());
     recipe.put("validation", validation);
-    String json = new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(recipe) + "\n";
-    AppForgeRecipe.parse(json.getBytes(StandardCharsets.UTF_8));
-    var draft = new Draft(skill, json, observation);
+    var draft = new Draft(skill, recipeJson(recipe), observation);
     scan(draft.files(Format.COMBINED));
     return draft;
+  }
+
+  private static String recipeJson(Map<String, ?> recipe) throws IOException {
+    String json = new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(recipe) + "\n";
+    AppForgeRecipe.parse(json.getBytes(StandardCharsets.UTF_8));
+    return json;
   }
 
   private static Map<String, ?> fields(Map<String, ?> values) {
@@ -184,11 +253,15 @@ public final class AppForgeSkillComposer {
 
   static void scan(Map<String, String> files) throws IOException {
     for (var entry : files.entrySet()) {
-      if ((!SKILL.equals(entry.getKey()) && !RECIPE.equals(entry.getKey()))
-          || !entry.getValue().equals(SensitiveData.redact(entry.getValue()))
-          || PRIVATE_PATH.matcher(entry.getValue()).find())
+      if (!SKILL.equals(entry.getKey()) && !RECIPE.equals(entry.getKey()))
         throw new IOException("APPFORGE_DRAFT_SENSITIVE");
+      scanText(entry.getValue());
     }
+  }
+
+  private static void scanText(String text) throws IOException {
+    if (!text.equals(SensitiveData.redact(text)) || PRIVATE_PATH.matcher(text).find())
+      throw new IOException("APPFORGE_DRAFT_SENSITIVE");
   }
 
   private static String signer(Object value) throws IOException {
