@@ -134,6 +134,8 @@
 - 公开确认页说明 MIT-0 和已传播副本无法收回。回执按对应版本区分平台将重试检查、检查失败、检查缺少证据，以及查不到可核对的发布尝试。旧回执沿用通用状态，重新查询后显示平台实际结果。状态查询保留提交时的文件与 ZIP 摘要，复开后仍使用同一回执，查询不会重发上传。[ClawHub 发布状态接口](https://docs.openclaw.ai/clawhub/http-api)
 - 新增模拟接口回归先复现旧版将重试误报为检查未完成，再覆盖重试、失败、证据不足、不可用和公开五种返回。每次查询后重开回执均保留原摘要，整条用例只发出一次上传。最终离线构建、Lint Vital 通过，定向 JVM 测试 86 项通过、6 项跳过。真实作者确认及平台回执仍待验收。
 - 本地非调试候选 `AppForge-Standard-PublicationState-QA.apk` 通过签名和 16 KiB 对齐校验，SHA-256 为 `734187d4b8cb6ad98216126af2bba21f8ecdee62cc7c1c37222ffa22d2ecf5b0`。证据在 `build/appforge/publication-state/`。OPPO 正保留 E02 的 ColorOS 安装确认，本轮未覆盖手机上的候选。
+- 「AppForge 工作台 → 任务 → ClawHub 发布记录」可在未连接账号时查看本机回执。按作者、Skill 和版本显示当时的提交摘要，打开记录无需重新生成草稿。平台状态查询仍要求连接原作者账号。已公开且含文件摘要的回执可单独发起匿名下载核验，核验使用保存的版本与原文件摘要。测试覆盖断开账号、原子写入中断后的上一份完整回执、临时文件忽略和只读列表全程不联网。
+- 在全新 Android 15 arm64 模拟器上安装非调试候选 `AppForge-Standard-PublicationHistory-QA.apk`，设备与宿主 SHA-256 均为 `4b777b9db20accd9487c285d898731a2c03f99a141e7aab8b0c027e55ba1217c`。默认受限模式通过工作台打开空列表。测试工具只写入一条受理回执和一条公开回执的合成样本，未配置账号或草稿。重开 App 后两个版本都可查看，受理回执提示查询需连接原作者，公开回执显示匿名核验入口。验证前后均无默认网络。构建、Lint Vital、签名与 16 KiB 对齐通过，定向 JVM 测试 87 项通过、6 项跳过。本地证据在 `build/appforge/publication-history/`，首轮仅测试工具因 Android 文件 API 不兼容失败，修正工具后重跑，候选未变。
 - 50 项定向 JVM 测试通过。模拟接口覆盖未同意许可时不提交、multipart 文件范围、受理与公开状态分离，以及连接断开后恢复回执且不重复提交。
 - 首次 OPPO 测试中，Android 密码管理器遮挡了 Token 输入。禁用该字段的自动填充和输入法个性化学习后，同签名安装 `AppForge-Sprint3-Publish-v2.apk`。设备和候选 SHA-256 均为 `929a5d7f654dce496af5de1619fabad19d9ff3a26023b903a1dd990f1b960cfe`。组合预检与上轮导出 ZIP 摘要一致，空 Token 返回 `APPFORGE_PUBLISH_TOKEN`，未产生本机账号或发布文件。设备回到受限模式，原 APK 摘要保持不变。证据位于本地 `build/appforge/sprint3-publish/`。
 - OPPO `3bf35552` 对 `clawhub.ai:443` 的直连探测超时。真实账号授权、公开提交、匿名下载和第二台设备复用仍待验收。

@@ -26,8 +26,7 @@ public final class AppForgePublishPlan {
 
   public static AppForgePublishPlan dryRun(AppForgeSkillComposer.Draft draft,
       AppForgeSkillComposer.Format format, String version) throws IOException {
-    if (version.length() > 64 || !version.matches("(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)"))
-      throw new IOException("APPFORGE_PUBLISH_VERSION");
+    if (!validVersion(version)) throw new IOException("APPFORGE_PUBLISH_VERSION");
     var files = draft.files(format);
     String skill = files.get("SKILL.md");
     if (skill == null) throw new IOException("APPFORGE_PUBLISH_SKILL_REQUIRED");
@@ -35,6 +34,11 @@ public final class AppForgePublishPlan {
     if (!document.name.equals("appforge-owned-ad-recipe")) throw new IOException("APPFORGE_PUBLISH_SKILL_REQUIRED");
     byte[] zip = draft.zip(format);
     return new AppForgePublishPlan(document.name, version, AppForgeFixturePatch.digest(zip), files);
+  }
+
+  static boolean validVersion(String version) {
+    return version.length() <= 64
+        && version.matches("(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)");
   }
 
   public String slug() { return slug; }

@@ -11,7 +11,11 @@ import com.deepseekharness.app.util.AppForgeFixturePatch;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 
 /** 本机账号凭据和发布尝试分开记录，未知结果只允许查询。 */
@@ -19,6 +23,7 @@ import java.util.Map;
 public final class AppForgePublishStore {
   private static final int LIMIT = 4096;
   private static final String ACCOUNT = "account.enc.json";
+  private static final String PREVIOUS = ".previous";
   private static final Object LOCK = new Object();
   private final BackupFileSystem fs;
   private final AppForgeClawHubPublisher publisher;
@@ -104,20 +109,43 @@ public final class AppForgePublishStore {
 
   public Receipt inspect(String owner, AppForgePublishPlan plan) throws IOException {
     synchronized (LOCK) {
-      File root = directory(false);
-      if (root == null) return null;
-      String name = recordName(owner, plan.slug(), plan.version());
-      File file = fs.child(root, name);
-      if (fs.stat(file).type.equals("MISSING")) file = fs.child(root, name + ".previous");
-      if (fs.stat(file).type.equals("MISSING")) return null;
-      var data = BackupJson.read(fs.small(file, LIMIT), LIMIT);
-      if (!owner.equals(data.get("owner")) || !plan.slug().equals(data.get("slug"))
-          || !plan.version().equals(data.get("version")))
-        throw new IOException("APPFORGE_PUBLISH_RESPONSE");
-      return new Receipt(owner, plan.slug(), plan.version(), BackupJson.string(data, "zipSha"),
-          BackupJson.string(data, "state"), BackupJson.string(data, "code"),
-          readDigests(data), data.containsKey("publicZipSha") ? BackupJson.string(data, "publicZipSha") : "");
+      return read(directory(false), recordName(owner, plan.slug(), plan.version()));
     }
+  }
+
+  public List<Receipt> receipts() throws IOException {
+    synchronized (LOCK) {
+      File root = directory(false);
+      if (root == null) return List.of();
+      var names = new HashSet<String>();
+      for (String name : fs.list(root)) {
+        String canonical = name.endsWith(PREVIOUS)
+            ? name.substring(0, name.length() - PREVIOUS.length()) : name;
+        if (canonical.matches("publish-[a-f0-9]{64}\\.json")) names.add(canonical);
+      }
+      var receipts = new ArrayList<Receipt>();
+      for (String name : names) {
+        Receipt receipt = read(root, name);
+        if (receipt != null) receipts.add(receipt);
+      }
+      receipts.sort(Comparator.comparing(Receipt::owner).thenComparing(Receipt::slug).thenComparing(Receipt::version));
+      return List.copyOf(receipts);
+    }
+  }
+
+  private Receipt read(File root, String name) throws IOException {
+    if (root == null) return null;
+    File file = fs.child(root, name);
+    if (fs.stat(file).type.equals("MISSING")) file = fs.child(root, name + PREVIOUS);
+    if (fs.stat(file).type.equals("MISSING")) return null;
+    var data = BackupJson.read(fs.small(file, LIMIT), LIMIT);
+    String owner = BackupJson.string(data, "owner");
+    String slug = BackupJson.string(data, "slug");
+    String version = BackupJson.string(data, "version");
+    if (!name.equals(recordName(owner, slug, version))) throw new IOException("APPFORGE_PUBLISH_RESPONSE");
+    return new Receipt(owner, slug, version, BackupJson.string(data, "zipSha"),
+        BackupJson.string(data, "state"), BackupJson.string(data, "code"), readDigests(data),
+        data.containsKey("publicZipSha") ? BackupJson.string(data, "publicZipSha") : "");
   }
 
   public Receipt submit(String owner, AppForgePublishPlan plan, boolean acceptedLicense) throws IOException {
@@ -139,22 +167,22 @@ public final class AppForgePublishStore {
     }
   }
 
-  public Receipt refresh(String owner, AppForgePublishPlan plan) throws IOException {
+  public Receipt refresh(Receipt receipt) throws IOException {
     synchronized (LOCK) {
-      Receipt before = inspect(owner, plan);
+      Receipt before = read(directory(false), recordName(receipt.owner, receipt.slug, receipt.version));
       if (before == null) throw new IOException("APPFORGE_PUBLISH_NOT_FOUND");
-      String state = publisher.publication(owner, plan, token(owner));
+      String state = publisher.publication(before, token(before.owner));
       return save(before.withStatus(state, ""));
     }
   }
 
-  public Receipt verifyPublicArchive(String owner, AppForgePublishPlan plan) throws IOException {
+  public Receipt verifyPublicArchive(Receipt receipt) throws IOException {
     synchronized (LOCK) {
-      Receipt before = inspect(owner, plan);
+      Receipt before = read(directory(false), recordName(receipt.owner, receipt.slug, receipt.version));
       if (before == null || !"PUBLISHED".equals(before.state) || before.digests.isEmpty())
         throw new IOException("APPFORGE_PUBLISH_PUBLIC_VERIFICATION_UNAVAILABLE");
-      String sha = publicArchive.verify(owner, before.slug, before.version, before.digests);
-      return save(new Receipt(owner, before.slug, before.version, before.zipSha,
+      String sha = publicArchive.verify(before.owner, before.slug, before.version, before.digests);
+      return save(new Receipt(before.owner, before.slug, before.version, before.zipSha,
           before.state, before.code, before.digests, sha));
     }
   }
@@ -215,6 +243,8 @@ public final class AppForgePublishStore {
 
   private static String recordName(String owner, String slug, String version) throws IOException {
     if (!AppForgeClawHubPublisher.validHandle(owner)) throw new IOException("APPFORGE_PUBLISH_ACCOUNT");
+    if (!slug.matches("[a-z0-9][a-z0-9-]{0,127}") || !AppForgePublishPlan.validVersion(version))
+      throw new IOException("APPFORGE_PUBLISH_RESPONSE");
     return "publish-" + AppForgeFixturePatch.digest((owner + "\n" + slug + "\n" + version)
         .getBytes(StandardCharsets.UTF_8)) + ".json";
   }

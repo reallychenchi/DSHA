@@ -139,6 +139,8 @@ public final class AppForgeWorkbenchActivity extends AppCompatActivity {
         .setOnClickListener(v -> AppForgeHarnessDialog.history(this));
     button(t("已签名任务草稿", "Signed task drafts"))
         .setOnClickListener(v -> AppForgeDraftActivity.open(this, null));
+    button(t("ClawHub 发布记录", "ClawHub publication history"))
+        .setOnClickListener(v -> AppForgePublishDialog.history(this));
   }
 
   private void skills() {

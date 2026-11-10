@@ -61,13 +61,14 @@ final class AppForgeClawHubPublisher {
       throw new IOException("APPFORGE_PUBLISH_UNCERTAIN");
   }
 
-  String publication(String owner, AppForgePublishPlan plan, String token) throws IOException {
+  String publication(AppForgePublishStore.Receipt receipt, String token) throws IOException {
+    String owner = receipt.owner();
     if (!validHandle(owner)) throw new IOException("APPFORGE_PUBLISH_ACCOUNT");
-    var result = get("skills/" + plan.slug() + "/versions/" + plan.version()
+    var result = get("skills/" + receipt.slug() + "/versions/" + receipt.version()
         + "/publication?ownerHandle=" + owner, token);
     var publication = object(result.get("publication"));
-    if (!plan.slug().equals(object(result.get("skill")).get("slug"))
-        || !plan.version().equals(publication.get("version")))
+    if (!receipt.slug().equals(object(result.get("skill")).get("slug"))
+        || !receipt.version().equals(publication.get("version")))
       throw new IOException("APPFORGE_PUBLISH_RESPONSE");
     return switch (BackupJson.string(publication, "stage")) {
       case "published" -> "PUBLISHED";

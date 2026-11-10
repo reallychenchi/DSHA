@@ -33,6 +33,21 @@ final class AppForgePublishDialog {
     new AppForgePublishDialog(activity, draft).selectScope();
   }
 
+  static void history(AppCompatActivity activity) {
+    AppForgeSkillZipDialog.work(activity, () -> store(activity).receipts(), receipts -> {
+      String title = t("ClawHub 发布记录", "ClawHub publication history");
+      if (receipts.isEmpty()) {
+        AppForgeSkillZipDialog.message(activity, title,
+            t("本机暂无发布记录。", "No publication records on this device."));
+        return;
+      }
+      String[] items = receipts.stream().map(AppForgePublishDialog::releaseName).toArray(String[]::new);
+      new DshaDialogBuilder(activity).setTitle(title)
+          .setItems(items, (dialog, index) -> result(activity, receipts.get(index)))
+          .setNegativeButton(android.R.string.cancel, null).show();
+    });
+  }
+
   private void selectScope() {
     new DshaDialogBuilder(activity).setTitle(t("ClawHub 发布预检", "ClawHub publish dry run"))
         .setItems(new String[] {t("仅 Skill", "Skill only"), t("Skill 和 Recipe", "Skill and Recipe")},
@@ -154,7 +169,7 @@ final class AppForgePublishDialog {
         .setPositiveButton(t("继续", "Continue"), (dialog, which) ->
             AppForgeSkillZipDialog.work(activity, () -> store().inspect(owner, plan), receipt -> {
               if (receipt == null) confirm(plan, owner);
-              else result(plan, receipt);
+              else result(activity, receipt);
             })).show();
   }
 
@@ -169,10 +184,14 @@ final class AppForgePublishDialog {
             reviewFiles(plan, () -> confirm(plan, owner)))
         .setPositiveButton(t("接受 MIT-0 并公开提交", "Accept MIT-0 and submit"), (dialog, which) ->
             AppForgeSkillZipDialog.work(activity, () -> store().submit(owner, plan, true),
-                receipt -> result(plan, receipt))).show();
+                receipt -> result(activity, receipt))).show();
   }
 
-  private void result(AppForgePublishPlan plan, AppForgePublishStore.Receipt receipt) {
+  private static String releaseName(AppForgePublishStore.Receipt receipt) {
+    return receipt.owner() + "/" + receipt.slug() + "@" + receipt.version();
+  }
+
+  private static void result(AppCompatActivity activity, AppForgePublishStore.Receipt receipt) {
     String status = switch (receipt.state()) {
       case "PUBLISHED" -> t("平台报告已公开", "Registry reports published");
       case "REJECTED" -> t("平台拒绝或发布失效", "Rejected or expired");
@@ -186,7 +205,7 @@ final class AppForgePublishDialog {
       default -> t("提交结果待确认", "Submission outcome uncertain");
     };
     var dialog = new DshaDialogBuilder(activity).setTitle(t("ClawHub 发布回执", "ClawHub publish receipt"))
-        .setMessage(status + "\n" + receipt.owner() + "/" + receipt.slug() + "@" + receipt.version()
+        .setMessage(status + "\n" + releaseName(receipt)
             + "\n" + receipt.url() + "\n" + t("提交预检 ZIP SHA-256 ", "Reviewed ZIP SHA-256 ")
             + receipt.zipSha()
             + (receipt.publicZipSha().isEmpty() ? "" : "\n"
@@ -195,16 +214,28 @@ final class AppForgePublishDialog {
             + (receipt.code().isEmpty() ? "" : "\n" + receipt.code()))
         .setNegativeButton(android.R.string.cancel, null)
         .setPositiveButton(t("查询平台状态", "Check registry status"), (window, which) ->
-            AppForgeSkillZipDialog.work(activity, () -> store().refresh(receipt.owner(), plan),
-                updated -> result(plan, updated)));
+            AppForgeSkillZipDialog.work(activity, () -> {
+              var store = store(activity);
+              return receipt.owner().equals(store.owner()) ? store.refresh(receipt) : null;
+            }, updated -> {
+              if (updated != null) result(activity, updated);
+              else new DshaDialogBuilder(activity).setTitle(t("需要原作者账号", "Original author account required"))
+                  .setMessage(t("请从发布预检连接原作者账号，再查询平台状态。",
+                      "Connect the original author account from the publish dry run, then check the registry status."))
+                  .setPositiveButton(android.R.string.ok, (dialogWindow, button) -> result(activity, receipt)).show();
+            }));
     if ("PUBLISHED".equals(receipt.state()) && !receipt.digests().isEmpty())
       dialog.setNeutralButton(t("核验公开下载", "Verify public download"), (window, which) ->
-          AppForgeSkillZipDialog.work(activity, () -> store().verifyPublicArchive(receipt.owner(), plan),
-              updated -> result(plan, updated)));
+          AppForgeSkillZipDialog.work(activity, () -> store(activity).verifyPublicArchive(receipt),
+              updated -> result(activity, updated)));
     dialog.show();
   }
 
   private AppForgePublishStore store() throws java.io.IOException {
+    return store(activity);
+  }
+
+  private static AppForgePublishStore store(AppCompatActivity activity) throws java.io.IOException {
     return new AppForgePublishStore(activity.getApplicationContext());
   }
 

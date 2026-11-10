@@ -100,12 +100,13 @@ public class AppForgePublishTest {
     assertTrue(calls.isEmpty());
     assertEquals(OWNER, store.connect(TOKEN));
     assertFalse(Files.readString(home.toPath().resolve("appforge/clawhub/account.enc.json")).contains(TOKEN));
-    assertEquals("ACCEPTED", store.submit(OWNER, plan, true).state());
+    var receipt = store.submit(OWNER, plan, true);
+    assertEquals("ACCEPTED", receipt.state());
     assertEquals("APPFORGE_PUBLISH_PUBLIC_VERIFICATION_UNAVAILABLE",
-        assertThrows(IOException.class, () -> store.verifyPublicArchive(OWNER, plan)).getMessage());
+        assertThrows(IOException.class, () -> store.verifyPublicArchive(receipt)).getMessage());
     assertEquals("APPFORGE_PUBLISH_ALREADY_ATTEMPTED",
         assertThrows(IOException.class, () -> store(home, publisher).submit(OWNER, plan, true)).getMessage());
-    assertEquals("PUBLISHED", store.refresh(OWNER, plan).state());
+    assertEquals("PUBLISHED", store.refresh(receipt).state());
     assertEquals(List.of("GET /api/v1/whoami", "GET /api/v1/whoami", "POST /api/v1/skills",
         "GET /api/v1/skills/appforge-owned-ad-recipe/versions/1.0.0/publication"), calls);
     store.disconnect();
@@ -129,13 +130,14 @@ public class AppForgePublishTest {
     var store = store(home, publisher);
     store.connect(TOKEN);
     store.submit(OWNER, original, true);
-    assertEquals("", store.refresh(OWNER, edited).publicZipSha());
+    var receipt = store.inspect(OWNER, edited);
+    assertEquals("", store.refresh(receipt).publicZipSha());
     store.disconnect();
     var failing = store(home, publisher, (owner, slug, version, digests) -> {
       throw new IOException("SKILL_REGISTRY_UNAVAILABLE");
     });
     assertEquals("SKILL_REGISTRY_UNAVAILABLE", assertThrows(IOException.class,
-        () -> failing.verifyPublicArchive(OWNER, edited)).getMessage());
+        () -> failing.verifyPublicArchive(receipt)).getMessage());
     assertEquals("", failing.inspect(OWNER, edited).publicZipSha());
     var reopened = store(home, publisher, (owner, slug, version, digests) -> {
       assertEquals(OWNER, owner);
@@ -145,7 +147,7 @@ public class AppForgePublishTest {
       assertNotEquals(edited.digests(), digests);
       return "c".repeat(64);
     });
-    assertEquals("c".repeat(64), reopened.verifyPublicArchive(OWNER, edited).publicZipSha());
+    assertEquals("c".repeat(64), reopened.verifyPublicArchive(receipt).publicZipSha());
     assertEquals(original.zipSha(), store.inspect(OWNER, edited).zipSha());
     assertEquals("c".repeat(64), store.inspect(OWNER, edited).publicZipSha());
   }
@@ -189,9 +191,10 @@ public class AppForgePublishTest {
     });
     var store = store(home, publisher);
     store.connect(TOKEN);
-    assertEquals("ACCEPTED", store.submit(OWNER, plan, true).state());
+    var accepted = store.submit(OWNER, plan, true);
+    assertEquals("ACCEPTED", accepted.state());
     for (var state : expected) {
-      assertEquals(state, store.refresh(OWNER, plan).state());
+      assertEquals(state, store.refresh(accepted).state());
       var reopened = store(home, publisher);
       var receipt = reopened.inspect(OWNER, plan);
       assertEquals(state, receipt.state());
@@ -224,7 +227,39 @@ public class AppForgePublishTest {
     assertEquals("PUBLISHED", store.inspect(OWNER, plan).state());
     assertTrue(store.inspect(OWNER, plan).digests().isEmpty());
     assertEquals("APPFORGE_PUBLISH_PUBLIC_VERIFICATION_UNAVAILABLE", assertThrows(IOException.class,
-        () -> store.verifyPublicArchive(OWNER, plan)).getMessage());
+        () -> store.verifyPublicArchive(store.inspect(OWNER, plan))).getMessage());
+  }
+
+  @Test
+  public void historyReadsDurableReceiptsWithoutAccountDraftOrNetwork() throws Exception {
+    var home = temp.newFolder();
+    var publisher = new AppForgeClawHubPublisher((method, uri, token, type, body) -> {
+      if (method.equals("POST")) return json("{\"ok\":true}");
+      assertEquals("/api/v1/whoami", uri.getPath());
+      return json("{\"user\":{\"handle\":\"fixture-owner\"}}");
+    });
+    var store = store(home, publisher);
+    assertTrue(store.receipts().isEmpty());
+    store.connect(TOKEN);
+    var first = store.submit(OWNER, plan(), true);
+    var nextPlan = AppForgePublishPlan.dryRun(draft(), AppForgeSkillComposer.Format.SKILL, "1.0.1");
+    var next = store.submit(OWNER, nextPlan, true);
+    var dir = home.toPath().resolve("appforge/clawhub");
+    String name = "publish-" + AppForgeFixturePatch.digest(
+        (OWNER + "\n" + first.slug() + "\n" + first.version()).getBytes(StandardCharsets.UTF_8)) + ".json";
+    var current = dir.resolve(name);
+    var previous = dir.resolve(name + ".previous");
+    Files.copy(current, previous);
+    Files.writeString(dir.resolve(name + ".tmp-ignored"), "incomplete write");
+    var offline = store(home, new AppForgeClawHubPublisher((method, uri, token, type, body) -> {
+      throw new AssertionError("Local history or missing-account refresh accessed the network");
+    }));
+    assertEquals(List.of(first, next), offline.receipts());
+    store.disconnect();
+    Files.delete(current);
+    assertEquals(List.of(first, next), offline.receipts());
+    assertEquals("APPFORGE_PUBLISH_ACCOUNT",
+        assertThrows(IOException.class, () -> offline.refresh(first)).getMessage());
   }
 
   @Test
