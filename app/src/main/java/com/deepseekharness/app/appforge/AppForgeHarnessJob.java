@@ -41,7 +41,7 @@ public final class AppForgeHarnessJob {
   public static final String AD_RESOURCE = "fixture_ad_enabled";
   static final String LEGACY_TARGET = "cn.appforge.sprint1.adpatched";
   static final String STANDARD_TARGET = LEGACY_TARGET + ".standard";
-  private static final String RECIPE = "appforge-fixture-ad-v1";
+  static final String RECIPE = "appforge-fixture-ad-v1";
   private static final String SKILL = "apk-ad-removal";
   private static final String BUILTIN_SKILL = "appforge-apk-ad-removal.SKILL.md";
   private static final String RUNNER = "appforge-harness.mjs";
@@ -50,8 +50,9 @@ public final class AppForgeHarnessJob {
   public static final String ANALYZE_RESOURCE_MISMATCH = "APPFORGE_HARNESS_ANALYZE_RECIPE_MISMATCH";
   public static final String BUILD_RESOURCE_MISMATCH = "APPFORGE_HARNESS_BUILD_RECIPE_MISMATCH";
   private static final String JOBS = ".appforge-jobs";
-  private static final String DECISION = "harness-decision";
+  static final String DECISION = "harness-decision";
   static final String APPROVED_PLAN = "approved-plan.json";
+  static final String OUTPUT_DIR = "harness-output";
   private static final int MAX_APK_BYTES = 8 * 1024 * 1024;
   private static boolean running;
   private final Context context;
@@ -229,7 +230,7 @@ public final class AppForgeHarnessJob {
           || !hash(unsigned).equals(result.getString("unsignedSha")))
         throw new IOException("APPFORGE_HARNESS_ARTIFACT_MISMATCH");
       cancellation.seal();
-      Path dir = task(plan.taskId()).resolve("harness-output");
+      Path dir = task(plan.taskId()).resolve(OUTPUT_DIR);
       Files.createDirectory(dir);
       Path staged = dir.resolve("unsigned.apk");
       Files.copy(unsigned, staged);

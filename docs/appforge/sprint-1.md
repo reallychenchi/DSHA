@@ -115,6 +115,9 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 ## F11 脱敏任务日志导出
 
 - 「Harness 任务记录 → 导出任务日志」按允许字段重建 JSON。包含任务 ID、Skill 名、输入摘要、完整的已记录阶段和该任务的安装回执。阶段包含时间、错误码和可用摘要。导出不复制原始诊断、命令输出、缓存名称或私有路径。Android 系统文件选择器返回后重新生成报告，摘要仍与确认值一致才写入，随后读回校验。
+- 已签名任务的 `approvedPlan` 记录配方、源包、目标包、资源值变化和审批摘要。只有归档计划同时匹配任务输入、Skill、审核阶段摘要及本机批准记录时才导出这些字段。无归档的历史任务省略此节。归档存在但不可读或失配时仅记录 `APPFORGE_LOG_PLAN_UNVERIFIED`，阶段与安装回执仍可导出。
+- 33 项定向 JVM 测试、Lint Vital、离线构建、签名和 16 KiB 对齐通过。非调试候选 `AppForge-Standard-ApprovedPlanLog-QA.apk` 的安装与宿主摘要均为 `dc7579d438fc3a4e0523b5c3066e15dbe3e8749b0828f7844e9272206c58cba7`。在断网 Android 15 arm64 模拟器副本中，从受限模式通过系统文件选择器重新导出已有 Recipe 任务 `59a11021-3174-4724-b25b-98ddc477c14e`。报告 SHA-256 为 `0959a0dd97eae1c0d7b79c8efe06c1b5c239562964c213108524fd9ed029b5bb`。资源改动与此前 REVIEW 摘要及归档批准记录一致，原有阶段、安装和 `EFFECT_PASSED` 回执均保留，两份已安装夹具 APK 摘要不变。
+- 首轮导出因按原始路径读取而将计划标为未核验。仅在模拟器副本中临时读取自有任务归档以定位差异，随后恢复普通 ADB shell。最终候选沿用任务存储的规范路径并复测通过。证据位于本地 `build/appforge/approved-plan-log/`。
 - OPPO `3bf35552` 同签名安装 `AppForge-Sprint1-TaskLog.apk`，设备与候选 SHA-256 均为 `f9e16b8b8a4dc14b0724f3d43cc3e75d608dbc1174cda014163f160c9d8d799f`。64 项定向 JVM 测试通过，包括额外私密字段排除和错误安装回执绑定拒绝。
 - 在受限模式打开失败任务 `72df769b-2031-4a71-b99d-1fe2e0efe4b9`。取消系统保存后未创建文件。再次确认后保存，报告保留两个阶段和失败码，SHA-256 为 `d860266b6cbfd07b899f54443b8dae63ff2dcb756d0184d8b0e349d3d796fd17`。
 - 已签名任务 `d42e08d2-3a7a-4ff9-8700-0ba847711f93` 的报告包含四个阶段及取消、安装成功两条回执，SHA-256 为 `cb1cf5bf48ede6f5749a8263e040333b8369e6e1551b03ed7859f7759b2661e0`。两份文件均经 App 读回核对，宿主独立复核摘要与内部记录。证据位于本地 `build/appforge/sprint1-log-export/`。

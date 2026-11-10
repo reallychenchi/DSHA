@@ -8,6 +8,7 @@ import com.deepseekharness.app.appforge.AppForgeHarnessHistory.Task;
 import com.deepseekharness.app.appforge.AppForgeHarnessInstall.Outcome;
 import com.deepseekharness.app.backup.BackupJson;
 import com.deepseekharness.app.backup.JvmBackupFileSystem;
+import com.deepseekharness.app.util.AppForgeFixturePatch;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -52,7 +53,7 @@ public class AppForgeTaskLogTest {
         AppForgeHarnessJob.LEGACY_TARGET, new AppForgeHarnessInstall.RuntimeCheck(
             AppForgeHarnessInstall.RuntimeResult.STARTED, 50)));
 
-    var report = AppForgeTaskLog.encode(history.read(task), installs.list(task), SOURCE);
+    var report = AppForgeTaskLog.encode(history.read(task), installs.list(task), SOURCE, Map.of());
     var json = BackupJson.read(report.bytes(), 16384);
     var stages = (List<?>) json.get("stages");
     var attempts = (List<?>) json.get("installationAttempts");
@@ -74,14 +75,60 @@ public class AppForgeTaskLogTest {
     assertFalse(text.contains("private-fixture"));
     assertFalse(text.contains("/data/user"));
     assertFalse(text.contains("harness-872.apk"));
-    assertArrayEquals(report.bytes(), AppForgeTaskLog.encode(history.read(task), installs.list(task), SOURCE).bytes());
+    assertArrayEquals(report.bytes(),
+        AppForgeTaskLog.encode(history.read(task), installs.list(task), SOURCE, Map.of()).bytes());
     assertThrows(IOException.class, () -> AppForgeTaskLog.encode(history.read(task), List.of(
         new AppForgeHarnessInstall.Receipt(task, UUID.randomUUID(), "harness-999.apk", INPUT, "", "",
-            Outcome.CANCELLED, 50, 60, "0", 0, 0, AppForgeHarnessJob.LEGACY_TARGET)), SOURCE));
+            Outcome.CANCELLED, 50, 60, "0", 0, 0, AppForgeHarnessJob.LEGACY_TARGET)), SOURCE, Map.of()));
     internal.remove("output");
     Files.write(file, BackupJson.write(internal, 16384));
-    var legacy = AppForgeTaskLog.encode(history.read(task), installs.list(task), SOURCE);
+    var legacy = AppForgeTaskLog.encode(history.read(task), installs.list(task), SOURCE,
+        AppForgeTaskLog.approvedPlan(fs, dir, history.read(task)));
     assertFalse(BackupJson.read(legacy.bytes(), 16384).containsKey("output"));
+    assertFalse(BackupJson.read(legacy.bytes(), 16384).containsKey("approvedPlan"));
+  }
+
+  @Test
+  public void onlyProjectsChangesBoundToReviewAndApproval() throws Exception {
+    UUID task = UUID.randomUUID();
+    var dir = temp.newFolder(task.toString());
+    var fs = new JvmBackupFileSystem();
+    var history = new AppForgeHarnessHistory(fs, temp.getRoot());
+    var fields = new java.util.TreeMap<String, Object>(Map.of(
+        "inputSha", INPUT, "skill", "apk-ad-removal", "recipe", AppForgeHarnessJob.RECIPE,
+        "sourcePackage", AppForgeHarnessJob.SOURCE, "targetPackage", AppForgeHarnessJob.STANDARD_TARGET,
+        "resource", AppForgeHarnessJob.AD_RESOURCE, "before", true, "after", false,
+        "debug", "Bearer private-fixture /data/user/0/private/path"));
+    byte[] plan = BackupJson.write(fields, 4096);
+    String digest = AppForgeFixturePatch.digest(plan);
+    var planDir = Files.createDirectory(dir.toPath().resolve(AppForgeHarnessJob.OUTPUT_DIR));
+    var planFile = Files.write(planDir.resolve(AppForgeHarnessJob.APPROVED_PLAN), plan);
+    var decision = Files.writeString(dir.toPath().resolve(AppForgeHarnessJob.DECISION), "APPROVED\n" + digest);
+    history.begin(task, INPUT, "apk-ad-removal", VERSION);
+    history.advance(task, Phase.REVIEW, "", digest);
+    assertTrue(AppForgeTaskLog.approvedPlan(fs, dir, history.read(task)).isEmpty());
+    history.advance(task, Phase.BUILDING, "", "");
+    history.signed(task, ARTIFACT, new AppForgeHarnessHistory.Output(AppForgeHarnessJob.STANDARD_TARGET, SIGNER));
+    var signed = history.read(task);
+
+    var report = AppForgeTaskLog.encode(signed, List.of(), SOURCE, AppForgeTaskLog.approvedPlan(fs, dir, signed));
+    var exported = BackupJson.read(report.bytes(), 16384);
+    assertEquals(Map.of("sha256", digest, "recipe", AppForgeHarnessJob.RECIPE,
+        "sourcePackage", AppForgeHarnessJob.SOURCE, "targetPackage", AppForgeHarnessJob.STANDARD_TARGET,
+        "resource", AppForgeHarnessJob.AD_RESOURCE, "before", true, "after", false), exported.get("approvedPlan"));
+    assertFalse(new String(report.bytes(), StandardCharsets.UTF_8).contains("private-fixture"));
+
+    var unverified = Map.of("errorCode", "APPFORGE_LOG_PLAN_UNVERIFIED");
+    Files.writeString(decision, "CANCELLED\n" + digest);
+    assertEquals(unverified, AppForgeTaskLog.approvedPlan(fs, dir, signed));
+    fields.put("targetPackage", AppForgeHarnessJob.LEGACY_TARGET);
+    byte[] replaced = BackupJson.write(fields, 4096);
+    Files.write(planFile, replaced);
+    Files.writeString(decision, "APPROVED\n" + AppForgeFixturePatch.digest(replaced));
+    var recovered = AppForgeTaskLog.encode(signed, List.of(), SOURCE, AppForgeTaskLog.approvedPlan(fs, dir, signed));
+    var json = BackupJson.read(recovered.bytes(), 16384);
+    assertEquals(unverified, json.get("approvedPlan"));
+    assertEquals("READY_TO_INSTALL", json.get("phase"));
   }
 
   @Test
@@ -91,7 +138,7 @@ public class AppForgeTaskLogTest {
     var history = new AppForgeHarnessHistory(new JvmBackupFileSystem(), temp.getRoot());
     history.begin(task, INPUT, "apk-ad-removal", VERSION);
     history.advance(task, Phase.FAILED, "APPFORGE_HARNESS_FAILED", "");
-    var report = AppForgeTaskLog.encode(history.read(task), List.of(), SOURCE);
+    var report = AppForgeTaskLog.encode(history.read(task), List.of(), SOURCE, Map.of());
     assertEquals("FAILED", report.phase());
     assertEquals(2, report.stages());
     assertEquals(0, report.attempts());
@@ -105,7 +152,7 @@ public class AppForgeTaskLogTest {
         new Event(Phase.BUILDING, 150, "", ""), new Event(Phase.INTERRUPTED, 400, "", "")), null);
     var legacySource = new java.util.HashMap<>(SOURCE);
     legacySource.remove("origin");
-    var report = AppForgeTaskLog.encode(task, List.of(), legacySource);
+    var report = AppForgeTaskLog.encode(task, List.of(), legacySource, Map.of());
     var json = BackupJson.read(report.bytes(), 16384);
     assertFalse(json.containsKey("skillVersion"));
     assertFalse(((Map<?, ?>) json.get("input")).containsKey("origin"));

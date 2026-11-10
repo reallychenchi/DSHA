@@ -2,10 +2,13 @@ package com.deepseekharness.app.appforge;
 
 import android.content.Context;
 import androidx.annotation.RequiresApi;
+import com.deepseekharness.app.backup.AndroidBackupFileSystem;
+import com.deepseekharness.app.backup.BackupFileSystem;
 import com.deepseekharness.app.backup.BackupJson;
 import com.deepseekharness.app.util.AppForgeFixturePatch;
+import java.io.File;
 import java.io.IOException;
-import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -16,14 +19,15 @@ import java.util.UUID;
 @RequiresApi(30)
 public final class AppForgeTaskLog {
   private static final int LIMIT = 1024 * 1024;
+  private static final int PLAN_LIMIT = 4096;
   private final AppForgeHarnessJob job;
   private final AppForgeHarnessInstall install;
-  private final Path tasks;
+  private final File noBackup;
 
   public AppForgeTaskLog(Context context) {
     job = new AppForgeHarnessJob(context);
     install = new AppForgeHarnessInstall(context);
-    tasks = AppForgeApkStore.taskDirectory(context);
+    noBackup = context.getNoBackupFilesDir();
   }
 
   public record Report(byte[] bytes, String sha, String phase, int stages, int attempts) {}
@@ -32,12 +36,16 @@ public final class AppForgeTaskLog {
     var history = job.readHistory(task);
     var attempts = history.latest().phase() == AppForgeHarnessHistory.Phase.READY_TO_INSTALL
         ? install.list(task) : List.<AppForgeHarnessInstall.Receipt>of();
-    var source = AppForgeApkStore.boundMetadata(tasks.resolve(task.toString()), task, history.inputSha());
-    return encode(history, attempts, source);
+    var fs = new AndroidBackupFileSystem();
+    var directory = fs.child(noBackup.getCanonicalFile(), "appforge/tasks/" + task);
+    var source = AppForgeApkStore.boundMetadata(directory.toPath(), task, history.inputSha());
+    var plan = approvedPlan(fs, directory, history);
+    return encode(history, attempts, source, plan);
   }
 
   static Report encode(AppForgeHarnessHistory.Task task,
-      List<AppForgeHarnessInstall.Receipt> attempts, Map<String, ?> source) throws IOException {
+      List<AppForgeHarnessInstall.Receipt> attempts, Map<String, ?> source,
+      Map<String, ?> approvedPlan) throws IOException {
     var stages = new ArrayList<Map<String, Object>>();
     var events = task.events();
     for (int i = 0; i < events.size(); i++) {
@@ -86,9 +94,45 @@ public final class AppForgeTaskLog {
       artifact.put("sha256", task.latest().sha());
       report.put(AppForgeHarnessHistory.OUTPUT, artifact);
     }
+    if (!approvedPlan.isEmpty()) report.put("approvedPlan", approvedPlan);
     report.put("input", input(source));
     byte[] bytes = BackupJson.write(report, LIMIT);
     return new Report(bytes, AppForgeFixturePatch.digest(bytes), phase, stages.size(), installs.size());
+  }
+
+  static Map<String, ?> approvedPlan(BackupFileSystem fs, File taskDir,
+      AppForgeHarnessHistory.Task task) {
+    if (task.latest().phase() != AppForgeHarnessHistory.Phase.READY_TO_INSTALL) return Map.of();
+    try {
+      File output = fs.child(taskDir, AppForgeHarnessJob.OUTPUT_DIR);
+      if (fs.stat(output).type.equals("MISSING")) return Map.of();
+      File planFile = fs.child(output, AppForgeHarnessJob.APPROVED_PLAN);
+      if (fs.stat(planFile).type.equals("MISSING")) return Map.of();
+      byte[] bytes = fs.small(planFile, PLAN_LIMIT);
+      String digest = AppForgeFixturePatch.digest(bytes);
+      String decision = new String(fs.small(fs.child(taskDir, AppForgeHarnessJob.DECISION), 128),
+          StandardCharsets.UTF_8);
+      var plan = BackupJson.read(bytes, PLAN_LIMIT);
+      String target = BackupJson.string(plan, "targetPackage");
+      if (!("APPROVED\n" + digest).equals(decision)
+          || task.events().stream().noneMatch(event -> event.phase() == AppForgeHarnessHistory.Phase.REVIEW
+              && digest.equals(event.sha()))
+          || !task.inputSha().equals(plan.get("inputSha")) || !task.skill().equals(plan.get("skill"))
+          || !AppForgeHarnessJob.RECIPE.equals(plan.get("recipe"))
+          || !AppForgeHarnessJob.SOURCE.equals(plan.get("sourcePackage"))
+          || !AppForgeHarnessJob.supportedTarget(target)
+          || (task.output() != null && !task.output().packageName().equals(target))
+          || !AppForgeHarnessJob.AD_RESOURCE.equals(plan.get("resource"))
+          || !Boolean.TRUE.equals(plan.get("before")) || !Boolean.FALSE.equals(plan.get("after")))
+        throw new IOException("APPFORGE_LOG_PLAN_MISMATCH");
+      return ordered(Map.of(
+          "sha256", digest, "recipe", AppForgeHarnessJob.RECIPE,
+          "sourcePackage", AppForgeHarnessJob.SOURCE, "targetPackage", target,
+          "resource", AppForgeHarnessJob.AD_RESOURCE, "before", true, "after", false));
+    } catch (IOException invalid) {
+      // 计划证据不可读或失配时，仍可导出任务和安装回执。
+      return Map.of("errorCode", "APPFORGE_LOG_PLAN_UNVERIFIED");
+    }
   }
 
   private static Map<String, ?> input(Map<String, ?> source) throws IOException {
