@@ -9,7 +9,7 @@
 | Sprint 0 | OPPO 上已完成工具链和权限验证。按用户确认的口径，ADB 用于准备、UI 自动化和取证，App 及工具链不依赖 ADB。见 [Sprint 0 证据](sprint-0-evidence.md#sprint-0-退出验证)。 | 在最终候选包回归权限。 |
 | Sprint 1 | 早期候选在 OPPO 完成应用列表选包、审批、Harness 改造、签名、首次系统安装和双包冷启动。独立非调试候选已在 Android 15 和 Android 11 arm64 模拟器走完该链路。Android 11 的 WebView 91 首启、安装取消、首次安装和效果回执见[兼容性记录](standard-candidate.md#android-11-webview-91-冷启动)。Split 拦截、签名冲突、安装取消及回执均有记录。F02 本地单 APK 已从系统文件选择器走到签名，E04 失配已从同入口验证 Android 提示与失败回执。E05 已验证构建中主动取消、进程终止后的冷启动、安装回调中断后的核对，以及分析中断网后完成本地审批和签名。F11 已在 OPPO 运行时使用回环模型端点验证错误展示和同会话手动重发。见 [Sprint 1 记录](sprint-1.md)及[断网回归](standard-candidate.md#无默认网络的首启回归)。当前 OPPO 非调试候选的同一任务已完成选包至系统安装、双包效果与脱敏日志核对。[独立候选证据](standard-candidate.md#oppo-e01-同一产物首次安装) | 正式无调试 E01 和真实模型服务仍待单独验证。 |
 | Sprint 2 | 本地 ZIP 预检、启用/停用、版本审查、回退和卸载已接入。ClawHub 与 GitHub 下载进入同一 ZIP 审核。Android 15 模拟器已从 ClawHub 在线获取固定版本，审核并启用后由 Harness 读取，停用后再次不可见。应用详情可发现已启用的 Recipe，精确匹配时可进入 Harness 审批流程。独立候选已复验本地 Skill 实际读取及 ZIP 脚本审批后执行。 | 用自有公开样本复验 OPPO 的在线获取和加载。继续扩展受管 Recipe 类型和候选版本重新分析。E08 已在独立非调试候选复验。 |
-| Sprint 3 | 已接入已签名任务的 Skill/Recipe 草稿、逐文件预览、敏感扫描、本地 ZIP 导出、ClawHub 发布预检、设备码登录和发布回执。同一份带效果回执的 ZIP 已在独立模拟器导入、启用并执行，完成系统安装和双包对照。 | 作者账号授权、公开发布、第二台授权真机匿名获取并复用，见 [设备码与发布验收](#sprint-3-clawhub-设备码授权)。 |
+| Sprint 3 | 已接入已签名任务的 Skill/Recipe 草稿、逐文件预览、敏感扫描、本地 ZIP 导出、ClawHub 发布预检、设备码登录和发布回执。OPPO 从已验收的 E01 任务导出的 ZIP 与独立模拟器已完成复用的 ZIP 逐字节一致，本地发布预检摘要也一致。 | 作者账号授权、公开发布、第二台授权真机匿名获取并复用，见 [设备码与发布验收](#sprint-3-clawhub-设备码授权)。 |
 | 公开内测 DoD | F10 已接入监督模式、固定诊断命令、已启用 ZIP Skill 的脚本，以及受管 ToolRuntime 的手输和模型命令逐次审批。F11 已在 OPPO 验证脱敏任务阶段、安装回执和操作日志导出，以及当前 AppForge 操作诊断的确认清理。E01–E10、现有设备证据及第 11 节的逐项状态已汇入矩阵。 | 回归最终候选三态切换及真实 DeepSeek 会话。补齐其他日志来源和兼容性缺项。工作台四项导航和 OPPO 已安装应用正向选择已验证。 |
 
 ## 当前检查点
@@ -123,6 +123,8 @@
 - 从源工作区取回系统文件选择器保存的 ZIP，经 ADB 转到独立 Android 15 arm64 模拟器的下载目录。源 APK、任务记录、配置、签名密钥和作者凭据均未参与转移。接收文件的 SHA-256 与源 ZIP 相同。证据保存在本地 `build/appforge/recipe-roundtrip/`。
 - 接收端在无默认网络时，经系统文件选择器从空收件箱导入该 ZIP。审核页摘要与源文件一致，保存停用后显式启用，Harness 返回 `APPFORGE_SKILL_ZIP_LOADED`。从应用列表选择自有原版，详情显示精确匹配及同一 ZIP 摘要。审批后生成独立任务 `59a11021-3174-4724-b25b-98ddc477c14e`，系统首次安装的 APK 摘要与其签名产物一致，为 `a9e17f1a975bb52086747cc7189aea0c9039a2271509e3d13cec5ec9813cfce8`。改造包证书与源工作区不同，原版摘要保持不变，两包均显示正文且横幅只在原版显示。
 - 接收端导出的脱敏任务 JSON SHA-256 为 `0da64d26a7534fd82c3428bacec06a3b0ec33c80647bf6c77b54fb5233b802af`。核对技能名、原版摘要、四个构建阶段、安装产物和 `EFFECT_PASSED` 均属于接收端新任务。导入至验收期间记录的 60 次默认网络检查均为 `none`。正式 E07 仍需 ClawHub 作者授权、公开发布及第二台真机在线获取与执行。
+- 2026-11-10，OPPO `3bf35552` 从 E01 任务 `c75f899b-e212-4bf7-bbcc-b339a2b5ce61` 生成组合草稿。该任务的已安装产物 SHA-256 为 `a81af61cf00aa2288d6bc3b5572fb34fbdd16fba5934202c4b73ea14fc891cb3`，效果回执为 `EFFECT_PASSED`。在 Android 系统选择器保存并通过 App 读回校验后，将新文件命名为 `Download/AppForge-E01-verified-recipe.zip`。宿主拉取后逐字节比较，确认与上面独立模拟器实际复用的归档相同。原版、既有改造包、本次并存包和 AppForge 候选的已安装 APK 摘要均与导出前一致。[同一任务的安装与效果记录](standard-candidate.md#oppo-e01-同一产物首次安装)
+- 同一 OPPO 任务的 `appforge-owned-ad-recipe@1.0.0` 组合发布预检显示 MIT-0，ZIP SHA-256 为 `34241c7091a7a63fc457f59e6871fd38480ebdaec9995861963de0ad7a1dc71d`，`SKILL.md` 为 `929058737edc0509cd55ff4b45ccba66a246868b429d00aa6bcfd432ddf10e6b`，Recipe 为 `f87b6f1d87239b40a79312d46027b51c0d20419a9f3f096479d10339c0bcf04f`。三项均与归档实测摘要一致。宿主逐字段核对 Recipe 的原包身份、审批资源改动及安装效果回执。此次停在本地预检，账号和公开发布步骤仍待执行。本地证据在 `build/appforge/split-snapshot/oppo-e01/device-install/`。
 
 ## Sprint 3 ClawHub 发布预检
 
