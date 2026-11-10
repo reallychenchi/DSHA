@@ -63,6 +63,10 @@ public final class ClawHubRegistry {
     return returned;
   }
 
+  public Skill detail(SkillZipInbox.Origin origin) throws IOException {
+    return detail(savedSkill(origin));
+  }
+
   public Releases releases(Skill selected, String cursor) throws IOException {
     if (cursor.length() > 2048) throw new IOException("SKILL_REGISTRY_RESPONSE");
     var response = json(path(selected) + "/versions?" + ownerQuery(selected) + "&limit=" + PAGE_SIZE
@@ -78,6 +82,20 @@ public final class ClawHubRegistry {
 
   public SkillZipInbox.Prepared download(Skill selected, Release release) throws IOException {
     return download(selected, release, null);
+  }
+
+  public SkillZipInbox.Prepared downloadOtherVersion(SkillZipInbox.Version saved, Release release)
+      throws IOException {
+    var selected = savedSkill(saved.origin());
+    if (saved.origin().release().equals(release.version())) throw new IOException("SKILL_REGISTRY_VERSION");
+    var archive = download(selected, release);
+    if (!saved.name().equals(archive.preview.document().name)) throw new IOException("SKILL_REGISTRY_IDENTITY");
+    return archive;
+  }
+
+  private static Skill savedSkill(SkillZipInbox.Origin origin) throws IOException {
+    if (!"clawhub".equals(origin.source())) throw new IOException("SKILL_REGISTRY_IDENTITY");
+    return new Skill(origin.owner(), origin.slug(), "", "");
   }
 
   /** 独立于作者凭据，从公开端点校验已提交的文件并返回实际下载包摘要。 */
@@ -141,7 +159,8 @@ public final class ClawHubRegistry {
     var reply = reader.get(URI.create(BASE + relative), "application/json", JSON_LIMIT);
     if (!reply.mediaType.equals("application/json")) throw new IOException("SKILL_REGISTRY_RESPONSE");
     try {
-      return BackupJson.read(reply.body, JSON_LIMIT);
+      // 注册中心可附带完整说明。可用字段仍在读取时逐项限制长度。
+      return BackupJson.read(reply.body, JSON_LIMIT, JSON_LIMIT);
     } catch (IOException invalid) {
       throw new IOException("SKILL_REGISTRY_RESPONSE", invalid);
     }
@@ -167,7 +186,7 @@ public final class ClawHubRegistry {
   }
 
   private static String version(String value) throws IOException {
-    if (!value.matches("[0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9.-]+)?(?:\\+[a-zA-Z0-9.-]+)?")
+    if (!value.matches("v?[0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9.-]+)?(?:\\+[a-zA-Z0-9.-]+)?")
         || value.length() > 128) throw new IOException("SKILL_REGISTRY_VERSION");
     return value;
   }

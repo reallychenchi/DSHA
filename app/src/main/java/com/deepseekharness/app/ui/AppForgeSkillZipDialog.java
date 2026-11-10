@@ -67,11 +67,11 @@ final class AppForgeSkillZipDialog {
   }
 
   private static void actions(AppCompatActivity activity, Row row, Row current) {
-    new DshaDialogBuilder(activity)
+    String description = row.label() + "\n\n" + UiText.choose(
+        "启用后 Harness 可以读取此技能。验证只读取技能正文。",
+        "Enabling lets Harness read this skill. Verification reads only the skill text.");
+    var builder = new DshaDialogBuilder(activity)
         .setTitle(row.version.name())
-        .setMessage(row.label() + "\n\n" + UiText.choose(
-            "启用后 Harness 可以读取此技能。验证只读取技能正文。",
-            "Enabling lets Harness read this skill. Verification reads only the skill text."))
         .setNegativeButton(row.enabled ? UiText.choose("取消", "Cancel") : UiText.choose("卸载版本", "Uninstall version"),
             (dialog, which) -> {
               if (!row.enabled) confirmUninstall(activity, row.version);
@@ -83,8 +83,28 @@ final class AppForgeSkillZipDialog {
                 : UiText.choose("审查版本切换", "Review version switch"), (dialog, which) -> {
                   if (current == null) toggle(activity, row);
                   else reviewSwitch(activity, current.version, row.version);
-                })
-        .show();
+                });
+    if (!"clawhub".equals(row.version.origin().source())) {
+      builder.setMessage(description).show();
+      return;
+    }
+    var body = new android.widget.LinearLayout(activity);
+    body.setOrientation(android.widget.LinearLayout.VERTICAL);
+    int padding = Math.round(24 * activity.getResources().getDisplayMetrics().density);
+    body.setPadding(padding, 0, padding, 0);
+    var details = new TextView(activity);
+    details.setText(description);
+    body.addView(details);
+    var versions = new android.widget.Button(activity);
+    versions.setText(UiText.choose("查看 ClawHub 其他版本", "Browse ClawHub versions"));
+    body.addView(versions);
+    var scroll = new ScrollView(activity);
+    scroll.addView(body);
+    var shown = builder.setView(scroll).show();
+    versions.setOnClickListener(view -> {
+      shown.dismiss();
+      ClawHubSkillDialog.otherVersions(activity, row.version);
+    });
   }
 
   private static void toggle(AppCompatActivity activity, Row row) {

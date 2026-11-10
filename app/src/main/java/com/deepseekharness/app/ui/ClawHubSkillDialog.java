@@ -8,6 +8,7 @@ import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
 import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.skills.ClawHubRegistry;
+import com.deepseekharness.app.skills.SkillZipInbox;
 import com.deepseekharness.app.util.UiText;
 import java.io.IOException;
 import java.util.List;
@@ -19,13 +20,20 @@ import java.util.function.Consumer;
 final class ClawHubSkillDialog {
   private final AppCompatActivity activity;
   private final ClawHubRegistry registry = new ClawHubRegistry();
+  private final SkillZipInbox.Version saved;
 
-  private ClawHubSkillDialog(AppCompatActivity activity) {
+  private ClawHubSkillDialog(AppCompatActivity activity, SkillZipInbox.Version saved) {
     this.activity = activity;
+    this.saved = saved;
   }
 
   static void open(AppCompatActivity activity) {
-    new ClawHubSkillDialog(activity).search();
+    new ClawHubSkillDialog(activity, null).search();
+  }
+
+  static void otherVersions(AppCompatActivity activity, SkillZipInbox.Version saved) {
+    var dialog = new ClawHubSkillDialog(activity, saved);
+    dialog.work(() -> dialog.registry.detail(saved.origin()), skill -> dialog.requestVersions(skill, ""));
   }
 
   private void search() {
@@ -75,9 +83,14 @@ final class ClawHubSkillDialog {
   private void showVersions(ClawHubRegistry.Skill skill, ClawHubRegistry.Releases page) {
     var dialog = new DshaDialogBuilder(activity).setTitle(UiText.choose("选择 ClawHub 版本", "Select ClawHub version"))
         .setNegativeButton(android.R.string.cancel, null);
-    if (page.items().isEmpty()) dialog.setMessage(UiText.choose("此页没有可用版本。", "No releases on this page."));
-    else dialog.setItems(page.items().stream().map(ClawHubRegistry.Release::version).toArray(String[]::new),
-        (ignored, which) -> confirmDownload(skill, page.items().get(which)));
+    var releases = page.items().stream()
+        .filter(release -> saved == null || !saved.origin().release().equals(release.version()))
+        .collect(java.util.stream.Collectors.toList());
+    if (saved != null) dialog.setTitle(UiText.choose("选择 ClawHub 其他版本", "Select another ClawHub version")
+        + "\n" + identity(skill) + "@" + saved.origin().release());
+    if (releases.isEmpty()) dialog.setMessage(UiText.choose("此页没有可用版本。", "No releases on this page."));
+    else dialog.setItems(releases.stream().map(ClawHubRegistry.Release::version).toArray(String[]::new),
+        (ignored, which) -> confirmDownload(skill, releases.get(which)));
     if (!page.nextCursor().isEmpty()) dialog.setNeutralButton(UiText.choose("下一页", "Next page"),
         (ignored, which) -> requestVersions(skill, page.nextCursor()));
     dialog.show();
@@ -88,7 +101,7 @@ final class ClawHubSkillDialog {
         .setMessage(identity(skill) + "@" + release.version() + "\n\n" + release.changelog())
         .setNegativeButton(android.R.string.cancel, null)
         .setPositiveButton(UiText.choose("下载", "Download"), (dialog, which) ->
-            work(() -> registry.download(skill, release),
+            work(() -> saved == null ? registry.download(skill, release) : registry.downloadOtherVersion(saved, release),
                 archive -> AppForgeSkillZipDialog.review(activity, archive))).show();
   }
 

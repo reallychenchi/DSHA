@@ -81,6 +81,80 @@ public class ClawHubRegistryTest {
   }
 
   @Test
+  public void acceptsLongRegistryDescriptionWithoutChangingBackupLimit() throws Exception {
+    String body = "{\"skill\":{\"slug\":\"owned-fixture\",\"displayName\":\"Owned fixture\","
+        + "\"description\":\"" + "x".repeat(40_000) + "\"},\"owner\":{\"handle\":\"fixture-owner\"}}";
+    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+    assertEquals("METADATA_LIMIT", assertThrows(IOException.class,
+        () -> BackupJson.read(bytes, bytes.length)).getMessage());
+    var registry = new ClawHubRegistry((uri, accept, limit) ->
+        new ClawHubRegistry.Reply("application/json", bytes));
+    assertEquals(SELECTED, registry.detail(SELECTED));
+    byte[] longSummary = body.replace("\"description\"", "\"summary\"").getBytes(StandardCharsets.UTF_8);
+    var invalid = new ClawHubRegistry((uri, accept, limit) ->
+        new ClawHubRegistry.Reply("application/json", longSummary));
+    assertEquals("SKILL_REGISTRY_RESPONSE", assertThrows(IOException.class,
+        () -> invalid.detail(SELECTED)).getMessage());
+  }
+
+  @Test
+  public void preservesRegistryVersionWithVPrefix() throws Exception {
+    String version = "v2.42.0";
+    var release = new ClawHubRegistry.Release(version, "");
+    var registry = new ClawHubRegistry((uri, accept, limit) -> switch (uri.getPath()) {
+      case "/api/v1/skills/owned-fixture/versions" -> json(Map.of("items", List.of(Map.of("version", version))));
+      case "/api/v1/skills/owned-fixture/versions/v2.42.0" -> json(Map.of(
+          "skill", Map.of("slug", "owned-fixture"),
+          "version", Map.of("version", version, "files", List.of(file("SKILL.md", DOCUMENT)))));
+      case "/api/v1/download" -> {
+        assertTrue(uri.getRawQuery().endsWith("&version=" + version));
+        yield new ClawHubRegistry.Reply("application/zip", SkillZipTest.archive("SKILL.md", DOCUMENT));
+      }
+      default -> throw new AssertionError(uri);
+    });
+    assertEquals(List.of(release), registry.releases(SELECTED, "").items());
+    assertEquals(version, registry.download(SELECTED, release).origin.release());
+  }
+
+  @Test
+  public void otherVersionUsesSavedIdentityAndPreservesPinnedVersion() throws Exception {
+    byte[] zip = SkillZipTest.archive("SKILL.md", DOCUMENT, "references/help.md", "help", "_meta.json", META);
+    var requests = new ArrayList<String>();
+    var registry = new ClawHubRegistry((uri, accept, limit) -> {
+      requests.add(uri.getPath());
+      assertTrue(uri.getRawQuery().contains("ownerHandle=fixture-owner"));
+      return switch (uri.getPath()) {
+        case "/api/v1/skills/owned-fixture" -> json(Map.of("skill", Map.of("slug", "owned-fixture",
+            "displayName", "Owned fixture"), "owner", Map.of("handle", "fixture-owner")));
+        case "/api/v1/skills/owned-fixture/versions/1.2.3" -> manifest();
+        case "/api/v1/download" -> new ClawHubRegistry.Reply("application/zip", zip);
+        default -> throw new AssertionError(uri);
+      };
+    });
+    var inbox = new SkillZipInbox(temp.newFolder().toPath());
+    var fs = new JvmBackupFileSystem();
+    var pinned = SkillZipInbox.prepare(SkillZipTest.archive("SKILL.md", DOCUMENT),
+        new SkillZipInbox.Origin("clawhub", "fixture-owner", "owned-fixture", "1.2.2"));
+    inbox.retain(pinned);
+    var saved = inbox.list(fs).get(0);
+    assertEquals(SELECTED, registry.detail(saved.origin()));
+    assertEquals("SKILL_REGISTRY_VERSION", assertThrows(IOException.class, () -> registry.downloadOtherVersion(
+        saved, new ClawHubRegistry.Release("1.2.2", ""))).getMessage());
+    assertEquals("SKILL_REGISTRY_IDENTITY", assertThrows(IOException.class, () -> registry.detail(
+        new SkillZipInbox.Origin("github", "fixture-owner", "owned-fixture", "1.2.2"))).getMessage());
+    assertEquals(List.of("/api/v1/skills/owned-fixture"), requests);
+    var renamed = new SkillZipInbox.Version("different-local-name", saved.sha(), saved.origin());
+    assertEquals("SKILL_REGISTRY_IDENTITY", assertThrows(IOException.class,
+        () -> registry.downloadOtherVersion(renamed, RELEASE)).getMessage());
+    var update = registry.downloadOtherVersion(saved, RELEASE);
+    assertEquals("1.2.3", update.origin.release());
+    assertEquals(List.of(saved), inbox.list(fs));
+    inbox.retain(update);
+    assertTrue(inbox.list(fs).contains(saved));
+    assertEquals(2, inbox.list(fs).size());
+  }
+
+  @Test
   public void refusesDifferentPublisherAndGitHubHandoff() throws Exception {
     var registry = new ClawHubRegistry((uri, accept, limit) -> {
       if (uri.getPath().endsWith("/download")) return json(Map.of("sourceRef", "public-github"));
