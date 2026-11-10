@@ -36,8 +36,17 @@ public final class AppForgeApkSetInspector {
 
   private AppForgeApkSetInspector() {}
 
+  interface MemberVisitor {
+    void accept(Path copy, Component component) throws IOException;
+  }
+
   static Result inspect(Path archive, AppForgeApkStore.ApkSet set, int sdk,
       AppForgeHarnessJob.Cancellation cancellation) throws AppForgeHarnessJob.Cancelled {
+    return inspect(archive, set, sdk, cancellation, (copy, member) -> {});
+  }
+
+  static Result inspect(Path archive, AppForgeApkStore.ApkSet set, int sdk,
+      AppForgeHarnessJob.Cancellation cancellation, MemberVisitor visitor) throws AppForgeHarnessJob.Cancelled {
     if (set.apkEntries().size() > MAX_COMPONENTS) return new Result(null, "APPFORGE_APKSET_LIMIT");
     try (var zip = new ZipFile(archive.toFile())) {
       var components = new ArrayList<Component>();
@@ -46,7 +55,13 @@ public final class AppForgeApkSetInspector {
         Path copy = Files.createTempFile(archive.getParent(), ".component-", ".apk");
         try {
           copyComponent(zip, zip.getEntry(name), copy, cancellation);
-          components.add(component(copy, sdk));
+          var member = component(copy, sdk);
+          try {
+            visitor.accept(copy, member);
+          } catch (IOException writeFailure) {
+            throw new Rejected("APPFORGE_APKSET_SESSION_WRITE_FAILED");
+          }
+          components.add(member);
         } finally {
           Files.deleteIfExists(copy);
         }

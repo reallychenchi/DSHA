@@ -164,7 +164,7 @@ public final class AppForgeApkStore {
     }
   }
 
-  private record Copy(String sha, long bytes) {}
+  record Copy(String sha, long bytes) {}
 
   private static Copy copyVerified(Path original, Path destination) throws IOException {
     var before = Files.readAttributes(original, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
@@ -193,7 +193,6 @@ public final class AppForgeApkStore {
 
   Receipt importDocument(Context context, Uri uri, long maxBytes, AppForgeHarnessJob.Cancellation cancellation)
       throws Exception {
-    if (!"content".equals(uri.getScheme())) throw new IOException("APPFORGE_SOURCE_UNAVAILABLE");
     UUID id = UUID.randomUUID();
     Files.createDirectories(tasks);
     Path stage = Files.createDirectory(tasks.resolve(".staging-" + id));
@@ -202,32 +201,39 @@ public final class AppForgeApkStore {
     Path manifest = stage.resolve("task.json");
     try {
       Files.createDirectory(input);
-      var digest = AppForgeAppInventory.sha256();
-      long bytes = 0;
-      var raw = context.getContentResolver().openInputStream(uri);
-      if (raw == null) throw new IOException("APPFORGE_SOURCE_UNAVAILABLE");
-      try (var stream = new DigestInputStream(raw, digest);
-           var output = new FileOutputStream(apk.toFile())) {
-        byte[] buffer = new byte[64 * 1024];
-        for (int count; (count = stream.read(buffer)) != -1; ) {
-          cancellation.check();
-          bytes += count;
-          if (bytes > maxBytes) throw new IOException("APPFORGE_IMPORT_LIMIT");
-          output.write(buffer, 0, count);
-        }
-        output.getFD().sync();
-      }
-      String sha = BackupArchive.hex(digest.digest());
-      if (bytes == 0 || Files.size(apk) != bytes || !sha.equals(hash(apk)))
-        throw new IOException("APPFORGE_COPY_MISMATCH");
+      var copy = copyDocument(context, uri, apk, maxBytes, cancellation);
       var source = documentSource(context, apk, cancellation);
-      var receipt = new Receipt(id, source.entry().packageName(), sha, bytes, List.of());
+      var receipt = new Receipt(id, source.entry().packageName(), copy.sha(), copy.bytes(), List.of());
       publish(stage, apk, manifest, receipt, source, IMPORTED, null);
       return receipt;
     } catch (Exception failure) {
       cleanup(failure, manifest, apk, input, stage);
       throw failure;
     }
+  }
+
+  static Copy copyDocument(Context context, Uri uri, Path apk, long maxBytes,
+      AppForgeHarnessJob.Cancellation cancellation) throws IOException {
+    if (!"content".equals(uri.getScheme())) throw new IOException("APPFORGE_SOURCE_UNAVAILABLE");
+    var digest = AppForgeAppInventory.sha256();
+    long bytes = 0;
+    var raw = context.getContentResolver().openInputStream(uri);
+    if (raw == null) throw new IOException("APPFORGE_SOURCE_UNAVAILABLE");
+    try (var stream = new DigestInputStream(raw, digest);
+         var output = new FileOutputStream(apk.toFile())) {
+      byte[] buffer = new byte[64 * 1024];
+      for (int count; (count = stream.read(buffer)) != -1; ) {
+        cancellation.check();
+        bytes += count;
+        if (bytes > maxBytes) throw new IOException("APPFORGE_IMPORT_LIMIT");
+        output.write(buffer, 0, count);
+      }
+      output.getFD().sync();
+    }
+    String sha = BackupArchive.hex(digest.digest());
+    if (bytes == 0 || Files.size(apk) != bytes || !sha.equals(hash(apk)))
+      throw new IOException("APPFORGE_COPY_MISMATCH");
+    return new Copy(sha, bytes);
   }
 
   private void publish(Path stage, Path apk, Path manifest, Receipt receipt,
@@ -328,7 +334,7 @@ public final class AppForgeApkStore {
     }
   }
 
-  private static String hash(Path path) throws IOException {
+  static String hash(Path path) throws IOException {
     var digest = AppForgeAppInventory.sha256();
     try (var input = new DigestInputStream(Files.newInputStream(path), digest)) {
       byte[] buffer = new byte[64 * 1024];

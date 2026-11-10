@@ -164,7 +164,7 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 ## F02 已安装 Split APK 只读快照
 
 - 从「已安装应用」选择 Split 应用后，可以确认将基础 APK 与拆分文件保存到本机私有任务目录。拆分名与源 APK 按 Android 提供的顺序对应。每个文件都独立核对大小和 SHA-256，复查安装身份后才一次性发布只读快照。任务记录保留基础 APK 的既有字段，并新增拆分名、私有相对路径、大小与摘要。[Android 拆分路径契约](https://developer.android.com/reference/android/content/pm/ApplicationInfo#splitSourceDirs)
-- Harness 改造及系统安装仍只处理单 APK。通过系统文件选择器导入的拆分文件和 APK 集合继续拦截。
+- Harness 改造及该入口的系统安装只处理单 APK。独立的集合安装入口见下文。
 - 非调试候选 `AppForge-Standard-SplitSnapshot-QA.apk` 的设备与宿主 SHA-256 均为 `b7161698248c2eab98e11ad1f59372291ee3fc397b3de2a55fbf5f4b1931e6bb`。35 项 AppForge 定向 JVM 测试、Lint Vital、离线构建、签名和 16 KiB 对齐通过。测试覆盖缺少拆分文件与安装身份变化时不发布半份快照。
 - 在断网 Android 15 arm64 模拟器，从受限模式取消过一次只读提取，再确认生成任务 `f186635d-78a9-401e-ba70-25fca40bae62`。基础 APK、`alpha` 和 `beta` 三份副本均为 `0400`，文件大小和 SHA-256 与回执、已安装 APK 及宿主夹具一致。单 APK 提取回归得到原版摘要。私有文件核对只在模拟器副本使用临时 root ADB，操作界面和生成快照时使用普通应用身份。
 - 模拟器完成包内运行时更新后，从「AppForge 工作台 → 应用 → Harness APK 改造」选择同一 Split，界面明确拒绝进入单 APK 流程。证据位于本地 `build/appforge/split-snapshot/`。OPPO 仍待应用列表和安装来源授权。
@@ -184,8 +184,14 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 ### APK 集合成员身份预检
 
 - 本地导入对归档内已选组合逐个暂存并核对 CRC、二进制清单、Android 版本要求及 APK 签名。要求有唯一基础包和至少一个拆分包，各成员包名、版本、证书一致。校验 feature 依赖与配置包目标，拒绝缺失依赖和环。可从界面查包名、版本、拆分名和证书摘要。取消或结束后清理暂存，集合不进入单 APK 改造任务。
-- `toc.pb` 仍只报告存在状态。预检不执行设备选片，遇到声明了当前不支持的拆分类型或多个基础包时直接报告。多 APK 系统安装会话待接入。[Android 拆分依赖实现](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android14-release/core/java/android/content/pm/split/SplitDependencyLoader.java)
+- `toc.pb` 仍只报告存在状态。预检不执行设备选片，遇到声明了当前不支持的拆分类型或多个基础包时直接报告。[Android 拆分依赖实现](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android14-release/core/java/android/content/pm/split/SplitDependencyLoader.java)
 - 宿主使用实际自有签名 APK 验证 10 个集合，包含完整集合、feature 依赖和配置拆分正向样本，以及缺基础包、重复、未签名、异签名、缺依赖、SDK 不兼容和不支持的选片声明。原始夹具摘要一致，未残留成员暂存文件。Standard 候选离线构建通过，JVM 回归 65 项通过、6 项跳过。证据在本地 `build/appforge/apk-set-identity/`。真机文件选择器与集合提示待验。
+
+### 已配好 APK 集合的系统安装
+
+- 完全访问模式下，从 Harness 的「安装已配好的 APK 集合」进入系统文件选择器。App 显示包名、版本、拆分名、证书和归档摘要。授予安装来源权限并批准后，App 按获批归档摘要重新读取和验签，将全部成员写入同一个 Android 安装会话。用户另行打开系统安装器确认。[Android 安装会话](https://developer.android.com/reference/android/content/pm/PackageInstaller.Session) · [Android 用户确认参数](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int))
+- 该入口仅用于首次安装。写入前、提交前和打开系统安装器前均查询同包名应用。系统会话使用 Android 的全量安装模式。如果外部安装恰好与最后一次检查并发，应在系统更新提示中取消。会话按 Android 回执显示取消或失败，成功后核对已安装基础包和全部拆分包摘要。系统确认界面尚未打开且进程重启丢失确认入口时，可以结束待确认会话再重试。
+- 2026-11-10 在 Android 15 arm64 模拟器验证自有 `cn.appforge.sprint1.splitfixture`，包含基础包和 `alpha`、`beta`。非调试测试候选的宿主及设备摘要均为 `46ec622674c414575cabfd2fa61c752f900db4e50ca7faa6da494072f7a982a2`。测试 runner 直接打开集合安装页，随后通过系统文件选择器预览、授予来源权限并批准。第一次在 Android 安装器取消，收到状态码 3，设备上无目标包。重新批准并安装后收到状态码 0，AppForge 与宿主独立校验的三个已安装 APK 摘要均与归档一致。再次提交同一包名收到 `APPFORGE_APKSET_TARGET_PRESENT`，安装件摘要保持一致。定向 JVM 回归 67 项通过、6 项跳过，Standard AppForge 离线构建与 Lint Vital 通过。运行记录位于本地 `build/appforge/apk-set-session/android35/`。Android 11 与 OPPO 的集合安装仍待单独验证。
 
 ## F01 已安装应用搜索
 

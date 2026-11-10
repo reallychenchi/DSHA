@@ -35,6 +35,10 @@ public final class AppForgeHarnessImportActivity extends AppCompatActivity {
     int pad = Math.round(24 * getResources().getDisplayMetrics().density);
     body.setPadding(pad, pad, pad, pad);
     body.addView(select);
+    var installSet = new Button(this);
+    installSet.setText(UiText.choose("安装已配好的 APK 集合", "Install a prepared APK set"));
+    installSet.setOnClickListener(v -> AppForgeApkSetInstallActivity.open(this));
+    body.addView(installSet);
     setContentView(body);
   }
 }
