@@ -57,14 +57,20 @@ public final class AppForgeApkStore {
 
   public static final class UnsupportedApkSet extends IOException {
     private final ApkSet archive;
+    private final AppForgeApkSetInspector.Result inspection;
 
-    UnsupportedApkSet(ApkSet archive) {
+    UnsupportedApkSet(ApkSet archive, AppForgeApkSetInspector.Result inspection) {
       super("APPFORGE_SPLIT_UNSUPPORTED");
       this.archive = archive;
+      this.inspection = inspection;
     }
 
     public ApkSet archive() {
       return archive;
+    }
+
+    public AppForgeApkSetInspector.Result inspection() {
+      return inspection;
     }
   }
 
@@ -185,7 +191,8 @@ public final class AppForgeApkStore {
     return new Copy(sha, bytes);
   }
 
-  Receipt importDocument(Context context, Uri uri, long maxBytes) throws Exception {
+  Receipt importDocument(Context context, Uri uri, long maxBytes, AppForgeHarnessJob.Cancellation cancellation)
+      throws Exception {
     if (!"content".equals(uri.getScheme())) throw new IOException("APPFORGE_SOURCE_UNAVAILABLE");
     UUID id = UUID.randomUUID();
     Files.createDirectories(tasks);
@@ -203,6 +210,7 @@ public final class AppForgeApkStore {
            var output = new FileOutputStream(apk.toFile())) {
         byte[] buffer = new byte[64 * 1024];
         for (int count; (count = stream.read(buffer)) != -1; ) {
+          cancellation.check();
           bytes += count;
           if (bytes > maxBytes) throw new IOException("APPFORGE_IMPORT_LIMIT");
           output.write(buffer, 0, count);
@@ -212,7 +220,7 @@ public final class AppForgeApkStore {
       String sha = BackupArchive.hex(digest.digest());
       if (bytes == 0 || Files.size(apk) != bytes || !sha.equals(hash(apk)))
         throw new IOException("APPFORGE_COPY_MISMATCH");
-      var source = documentSource(context, apk);
+      var source = documentSource(context, apk, cancellation);
       var receipt = new Receipt(id, source.entry().packageName(), sha, bytes, List.of());
       publish(stage, apk, manifest, receipt, source, IMPORTED, null);
       return receipt;
@@ -245,9 +253,11 @@ public final class AppForgeApkStore {
     }
   }
 
-  private static AppForgeAppInventory.Source documentSource(Context context, Path apk) throws Exception {
+  private static AppForgeAppInventory.Source documentSource(Context context, Path apk,
+      AppForgeHarnessJob.Cancellation cancellation) throws Exception {
     ApkSet archive = inspectDocumentArchive(apk);
-    if (archive != null) throw new UnsupportedApkSet(archive);
+    if (archive != null) throw new UnsupportedApkSet(archive,
+        AppForgeApkSetInspector.inspect(apk, archive, android.os.Build.VERSION.SDK_INT, cancellation));
     requireStandalone(apk);
     var verified = new ApkVerifier.Builder(apk.toFile())
         .setMaxCheckedPlatformVersion(android.os.Build.VERSION.SDK_INT).build().verify();

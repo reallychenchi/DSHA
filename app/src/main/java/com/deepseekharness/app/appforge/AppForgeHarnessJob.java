@@ -242,7 +242,7 @@ public final class AppForgeHarnessJob {
   }
 
   public Plan analyzeDocument(Uri uri, Cancellation cancellation) throws Exception {
-    return analyze(() -> new AppForgeApkStore(context).importDocument(context, uri, MAX_APK_BYTES),
+    return analyze(() -> new AppForgeApkStore(context).importDocument(context, uri, MAX_APK_BYTES, cancellation),
         null, null, null, Change.AD, cancellation);
   }
 

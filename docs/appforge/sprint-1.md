@@ -177,9 +177,15 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 
 ### 本地 APK 集合目录
 
-- 从系统文件选择器导入时，依据归档目录区分独立 APK 和 APK 集合。集合显示 APK 条目数和是否发现 `toc.pb`。目录条目重复、存在越界路径或超出归档上限时直接拒绝。归档暂存后清理，集合内 APK 不解包，也不创建改造任务。该入口的集合信息仅描述归档目录，拆分签名一致性、设备选片和集合安装仍未接入。[Android APK set 说明](https://developer.android.com/tools/bundletool#generate_apks)
+- 从系统文件选择器导入时，依据归档目录区分独立 APK 和 APK 集合。集合显示 APK 条目数和是否发现 `toc.pb`。目录条目重复、存在越界路径或超出归档上限时直接拒绝。首版只读取目录，后来加入下方的成员身份预检。[Android APK set 说明](https://developer.android.com/tools/bundletool#generate_apks)
 - 独立 APK 继续进入现有签名及清单校验，即使其中包含作为资源保存的 APK。已安装 Split 的只读快照入口继续按实际安装件提取。
 - 2026-11-10，Standard AppForge 离线构建通过。JVM 回归 55 项通过、6 项跳过，APK 存储相关 8 项全部通过。用模拟系统文档读取验证了 APK 集合目录、原件保全和暂存清理，另覆盖独立 APK 的嵌套资源、越界路径和目录条目超限。构建日志及 XML 位于本地 `build/appforge/document-apk-set/`，新提示尚待真机文件选择器复验。
+
+### APK 集合成员身份预检
+
+- 本地导入对归档内已选组合逐个暂存并核对 CRC、二进制清单、Android 版本要求及 APK 签名。要求有唯一基础包和至少一个拆分包，各成员包名、版本、证书一致。校验 feature 依赖与配置包目标，拒绝缺失依赖和环。可从界面查包名、版本、拆分名和证书摘要。取消或结束后清理暂存，集合不进入单 APK 改造任务。
+- `toc.pb` 仍只报告存在状态。预检不执行设备选片，遇到声明了当前不支持的拆分类型或多个基础包时直接报告。多 APK 系统安装会话待接入。[Android 拆分依赖实现](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android14-release/core/java/android/content/pm/split/SplitDependencyLoader.java)
+- 宿主使用实际自有签名 APK 验证 10 个集合，包含完整集合、feature 依赖和配置拆分正向样本，以及缺基础包、重复、未签名、异签名、缺依赖、SDK 不兼容和不支持的选片声明。原始夹具摘要一致，未残留成员暂存文件。Standard 候选离线构建通过，JVM 回归 65 项通过、6 项跳过。证据在本地 `build/appforge/apk-set-identity/`。真机文件选择器与集合提示待验。
 
 ## F01 已安装应用搜索
 

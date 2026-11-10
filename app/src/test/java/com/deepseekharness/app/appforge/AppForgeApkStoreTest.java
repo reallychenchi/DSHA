@@ -86,11 +86,13 @@ public class AppForgeApkStoreTest {
     var tasks = temporary.newFolder().toPath();
 
     var unsupported = assertThrows(AppForgeApkStore.UnsupportedApkSet.class,
-        () -> new AppForgeApkStore(tasks).importDocument(context, uri, 4096));
+        () -> new AppForgeApkStore(tasks).importDocument(context, uri, 4096, new AppForgeHarnessJob.Cancellation()));
     assertEquals("APPFORGE_SPLIT_UNSUPPORTED", unsupported.getMessage());
     assertEquals(List.of("splits/base-master.apk", "splits/base-arm64_v8a.apk",
         "standalones/standalone.APK"), unsupported.archive().apkEntries());
     assertTrue(unsupported.archive().hasTableOfContents());
+    assertNull(unsupported.inspection().identity());
+    assertEquals("APPFORGE_APKSET_COMPONENT_INVALID", unsupported.inspection().errorCode());
     assertArrayEquals(new String[0], tasks.toFile().list());
     assertArrayEquals(original, Files.readAllBytes(archive));
   }

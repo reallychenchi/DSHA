@@ -334,14 +334,28 @@ final class AppForgeHarnessDialog {
     DiagnosticLog.record(activity, code, error.getClass().getSimpleName());
     if (error instanceof AppForgeApkStore.UnsupportedApkSet unsupported) {
       var archive = unsupported.archive();
+      var inspection = unsupported.inspection();
       String contents = archive.hasTableOfContents()
           ? UiText.choose("发现 APK 集合索引（toc.pb）。", "APK set index (toc.pb) found.")
           : UiText.choose("集合没有 toc.pb 索引。", "This collection has no toc.pb index.");
+      String identity;
+      if (inspection.identity() != null) {
+        var verified = inspection.identity();
+        identity = UiText.choose("已核对包名、版本、签名和声明的拆分依赖。", "Package, version, signer and declared split dependencies verified.")
+            + "\n" + verified.packageName() + " · " + verified.versionCode()
+            + "\n" + UiText.choose("拆分名称 ", "Split names ") + String.join(", ", verified.splits())
+            + "\n" + UiText.choose("证书 SHA-256 ", "Certificate SHA-256 ")
+            + String.join("\n", verified.signerSha256());
+      } else {
+        String failure = inspection.errorCode();
+        DiagnosticLog.record(activity, failure, "APK set");
+        identity = apkSetFailure(failure) + "\n" + failure;
+      }
       message(activity, UiText.choose("检测到 APK 集合", "APK collection detected"),
           UiText.choose("APK 条目数 ", "APK entries ") + archive.apkEntries().size() + "\n"
-              + contents + "\n\n" + UiText.choose(
-                  "这里只检查了集合目录。改造入口需要独立 APK，未创建改造任务。",
-                  "Only the archive directory was checked. This workflow requires a standalone APK. No modification task was created."));
+              + contents + "\n\n" + identity + "\n\n" + UiText.choose(
+                  "当前改造入口需要独立 APK。设备选片和集合安装暂不可用。",
+                  "This workflow requires a standalone APK. Device selection and APK set installation are unavailable."));
       return;
     }
     android.util.Log.e("AppForge", code, error);
@@ -400,6 +414,28 @@ final class AppForgeHarnessDialog {
       default -> code;
     };
     message(activity, UiText.choose("Harness 任务失败", "Harness task failed"), description);
+  }
+
+  private static String apkSetFailure(String code) {
+    return switch (code) {
+      case "APPFORGE_APKSET_BASE_OR_SPLIT_MISSING" ->
+          UiText.choose("集合缺少基础包或拆分包。", "The base APK or its splits are missing.");
+      case "APPFORGE_APKSET_DUPLICATE" ->
+          UiText.choose("集合含重复基础包或拆分名。", "The set contains duplicate base APKs or split names.");
+      case "APPFORGE_APKSET_SIGNATURE" ->
+          UiText.choose("集合内 APK 未通过签名校验。", "An APK in the set failed signature verification.");
+      case "APPFORGE_APKSET_IDENTITY_MISMATCH" ->
+          UiText.choose("集合内 APK 的包名、版本或证书不一致。", "The APKs have different package names, versions or certificates.");
+      case "APPFORGE_APKSET_DEPENDENCY" ->
+          UiText.choose("集合缺少拆分依赖或依赖成环。", "The set has a missing split dependency or a dependency cycle.");
+      case "APPFORGE_APKSET_TARGETING_UNSUPPORTED" ->
+          UiText.choose("集合声明了当前尚不支持的拆分类型。", "The set declares split types that this version cannot check.");
+      case "APPFORGE_APKSET_SDK" ->
+          UiText.choose("集合内 APK 要求更高版本的 Android。", "An APK in the set requires a newer Android version.");
+      case "APPFORGE_APKSET_LIMIT" ->
+          UiText.choose("集合的 APK 数量或大小超过限制。", "The set exceeds the component count or size limit.");
+      default -> UiText.choose("集合内 APK 或清单无法读取。", "An APK or manifest in the set could not be read.");
+    };
   }
 
   private static void message(AppCompatActivity activity, String title, String content) {
