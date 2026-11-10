@@ -253,7 +253,11 @@ final class AppForgeInstalledApkDialog {
     String error = cause.getMessage();
     String code = error != null && error.matches("APPFORGE_[A-Z_]+") ? error : "APPFORGE_EXTRACTION_IO_FAILED";
     DiagnosticLog.record(activity, code, cause.getClass().getSimpleName());
-    message(activity, UiText.choose("无法提取 APK", "Could not extract APK"), code);
+    String detail = AppForgeApkStore.STORAGE_INSUFFICIENT.equals(code)
+        ? UiText.choose("设备剩余空间不足，无法保存原始 APK 副本。释放空间后可重试。",
+            "There is not enough free space to save the original APK copy. Free up space and try again.") + "\n" + code
+        : code;
+    message(activity, UiText.choose("无法提取 APK", "Could not extract APK"), detail);
   }
 
   private static void message(AppCompatActivity activity, String title, String text) {

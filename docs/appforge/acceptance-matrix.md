@@ -5,7 +5,7 @@
 | 用例 | 已观察到的结果 | 尚需验收 |
 | --- | --- | --- |
 | E01 单 APK 改造 | 早期候选在 OPPO 通过完整链路。Android 15 和 Android 11 arm64 模拟器均有选包、安装取消、首次安装及双包效果证据。OPPO 当前非调试候选已完成选包、审批、改造、签名和 ColorOS 取消安装。随后由系统安装器首次安装同一签名产物，设备 APK 摘要一致。回到同一任务确认安装回执，双包冷启动均有正文，广告横幅只在原版出现。已导出绑定 `EFFECT_PASSED` 的脱敏日志，原版和旧共存版摘要不变。[OPPO 当前证据](standard-candidate.md#oppo-e01-同一产物首次安装) · [Android 15](standard-candidate.md#无默认网络的首启回归) · [Android 11](standard-candidate.md#android-11-webview-91-冷启动) | 当前候选的真机完整链路已验，正式无调试环境验收待补。 |
-| E02 Split APK | 非调试候选在 Android 15 模拟器从应用列表保存三份只读快照，摘要与安装件及宿主夹具匹配。单 APK 改造入口明确拦截 Split。Android 11 和 15 模拟器验证集合安装取消、首次安装、三个已安装 APK 摘要一致及拦截重复安装。OPPO 经正常入口选择并提交同一自有集合，ColorOS 取消返回状态码 3，目标包未安装，原版与既有共存包摘要未变。[只读快照](sprint-1.md#f02-已安装-split-apk-只读快照) · [OPPO 系统安装](sprint-1.md#oppo-e02-集合安装) | OPPO 待确认首次安装，随后核对系统 APK 摘要、重复拦截及只读提取。 |
+| E02 Split APK | 非调试候选在 Android 15 模拟器从应用列表保存三份只读快照，摘要与安装件及宿主夹具匹配。单 APK 改造入口明确拦截 Split。Android 11 和 15 模拟器验证集合安装取消、首次安装、三个已安装 APK 摘要一致及拦截重复安装。OPPO 经正常入口选择并提交同一自有集合，ColorOS 取消返回状态码 3，目标包未安装，原版与既有共存包摘要未变。[只读快照](sprint-1.md#f02-已安装-split-apk-只读快照) · [OPPO 系统安装](sprint-1.md#oppo-e02-集合安装) | OPPO 再次提交已返回取消，目标仍未安装，原版与两个共存包摘要不变。首次安装及其后的成员核对、重复拦截和只读提取待验。 |
 | E03 异签名覆盖 | App 预检拦截，Android Package Manager 的隔离负向返回 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。已安装原版摘要一致。[签名与安装记录](sprint-1.md#续跑记录) | 独立候选已复验同包名、同版本异签名在授权前被拦截，显示数据风险。[真机证据](standard-candidate.md#安装前冲突检查) |
 | E04 资源失配 | OPPO 从系统文件入口导入自有负向夹具，Android 展示分析阶段失配，记录稳定错误码并停止生成签名产物。当前非调试候选在断网 Android 15 模拟器复验，并从受限模式导出同一失败任务。[阶段证据](sprint-1.md#f02-本地-apk-与-e04-android-界面) · [失败日志](sprint-1.md#f11-脱敏任务日志导出) | 后续出包时复跑。 |
 | E05 取消、终止和断网 | 早期 OPPO 候选验证构建期间取消、安装回调中断后的主动核对，以及分析断网后完成审批和签名。非调试候选在 Android 15 模拟器验证未更新和已更新两种回调中断，核对均从受限模式执行。当前 OPPO 候选收到 ColorOS 取消安装回执并保全原版。Android 11 模拟器验证拆分集合确认前强停，重开后可结束原会话并重新安装。[集合恢复](sprint-1.md#已配好-apk-集合的系统安装) · [OPPO 回调记录](sprint-1.md#e05-安装器回调中断后的核对) · [模拟器](standard-candidate.md#系统安装回调中断回归) · [当前 OPPO](standard-candidate.md#oppo-e01-系统安装取消) | 当前候选已验证 ColorOS 成功回执。中断后的 ColorOS 回执仍待复验。 |
@@ -23,6 +23,12 @@
 | Android 15 arm64 模拟器 | APK 选择和提取、默认受限派发、Android 权限探针预检。修复候选在无默认网络时完成包内环境首启、系统安装和双包效果回归。恢复默认网络后完成 ClawHub 在线获取及 GitHub 固定提交导入和加载。[断网首启回归](standard-candidate.md#无默认网络的首启回归) · [在线获取](mvp-exec-plan.md#sprint-2-clawhub-公开获取) | 修复候选的 OPPO 真机复验、其他 ROM 的冷启动、性能及跨设备联网复用。 |
 | Android 11/API 30 arm64 模拟器，WebView 91 | 修复候选完成断网首启、E01 安装取消、首次安装和双包效果。另从系统选择器导入自有 ZIP，启用后由 Harness 加载，从精确匹配的 Recipe 改造、签名及更新共存版。独立候选通过拆分集合安装、取消及重复安装拦截。[E01 证据](standard-candidate.md#android-11-webview-91-冷启动) · [本地 Skill 回归](mvp-exec-plan.md#android-11-本地-skill-和-recipe-回归) · [集合安装](sprint-1.md#已配好-apk-集合的系统安装) | 系统下载页触控选包、Android 11 真机和其他 ROM 尚待验收。 |
 | Android 11、13、15、16 的其他 arm64 真机 | 待验。 | Android 11 为最低版本，PRD 另列 Android 13/15/16 不同 ROM，以及低内存和低空间专项。 |
+
+### 低空间下的 APK 快照
+
+已安装 APK 的提取入口在创建暂存任务前比较应用私有目录所在卷的可用空间与全部成员的文件大小。空间不足时返回 `APPFORGE_APK_STORAGE_INSUFFICIENT`，提示释放空间后重试。Robolectric 回归覆盖三成员集合空间相差一字节、无部分任务、原件字节不变及恢复空间后成功。预检以 APK 副本所需字节为下界，实际写入仍可能受到并发占用和文件系统开销影响。
+
+Android 15 arm64 离线模拟器使用非调试候选 `AppForge-Standard-ApkLowSpace-QA.apk`，宿主和设备 SHA-256 均为 `b6a51309a9e429e94463f9e39361a23b8339fb06c86bf74aaa680515460a9589`。只在测试模拟器中创建可移除的占位文件，将 `/data` 可用空间从 2,297,164 KiB 降至 393,544 KiB。受限模式从已安装应用清单提取 536,879,528 字节的自有 APK 时提示空间不足。移除占位文件后可用空间恢复至 2,297,168 KiB，同一入口重试得到 `EXTRACTED`，摘要 `83c07ff985ebb0be93e1c6f676166f601d3182bf11baf5b3c0e51b848763e588` 与宿主、设备原件一致。已有广告原版和共存版摘要也保持一致。98 项定向测试、构建、Lint Vital、签名与 16 KiB 对齐通过。证据在 `build/appforge/apk-low-space/`。本轮验证 APK 提取预检及恢复，低空间下的解包、重建、签名和系统安装仍分开验收。
 
 ## 公开内测 DoD
 

@@ -2,6 +2,8 @@ package com.deepseekharness.app.appforge;
 
 import android.content.Context;
 import android.net.Uri;
+import android.system.ErrnoException;
+import android.system.OsConstants;
 import androidx.annotation.RequiresApi;
 import com.android.apksig.ApkVerifier;
 import com.android.apksig.apk.ApkUtils;
@@ -26,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.ToLongFunction;
 import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
 import org.json.JSONArray;
@@ -35,6 +38,7 @@ import org.json.JSONObject;
 /** 原始 APK 只读快照。只有完整核验后才发布 EXTRACTED 任务。 */
 @RequiresApi(30)
 public final class AppForgeApkStore {
+  public static final String STORAGE_INSUFFICIENT = "APPFORGE_APK_STORAGE_INSUFFICIENT";
   static final String IMPORTED = "document";
   static final String INSTALLED = "installed";
   private static final int METADATA_LIMIT = 16 * 1024;
@@ -80,6 +84,7 @@ public final class AppForgeApkStore {
   }
 
   private final Path tasks;
+  private final ToLongFunction<Path> availableBytes;
 
   public AppForgeApkStore(Context context) {
     this(taskDirectory(context));
@@ -111,7 +116,12 @@ public final class AppForgeApkStore {
   }
 
   AppForgeApkStore(Path tasks) {
+    this(tasks, path -> path.toFile().getUsableSpace());
+  }
+
+  AppForgeApkStore(Path tasks, ToLongFunction<Path> availableBytes) {
     this.tasks = tasks;
+    this.availableBytes = availableBytes;
   }
 
   public Receipt extract(AppForgeAppInventory inventory, AppForgeAppInventory.Entry entry)
@@ -136,6 +146,9 @@ public final class AppForgeApkStore {
       throw new IOException("APPFORGE_SPLIT_METADATA");
     UUID id = UUID.randomUUID();
     Files.createDirectories(tasks);
+    long snapshotBytes = Files.size(source.apk().toPath());
+    for (var split : source.splits()) snapshotBytes = Math.addExact(snapshotBytes, Files.size(split.apk().toPath()));
+    if (availableBytes.applyAsLong(tasks) < snapshotBytes) throw new IOException(STORAGE_INSUFFICIENT);
     Path stage = Files.createDirectory(tasks.resolve(".staging-" + id));
     Path input = stage.resolve("input");
     Path apk = input.resolve("base.apk");
@@ -160,6 +173,7 @@ public final class AppForgeApkStore {
     } catch (IOException | RuntimeException failure) {
       for (Path split : createdSplits) cleanup(failure, split);
       cleanup(failure, manifest, apk, input, stage);
+      if (failure instanceof IOException io) throw storageFailure(io);
       throw failure;
     }
   }
@@ -208,6 +222,7 @@ public final class AppForgeApkStore {
       return receipt;
     } catch (Exception failure) {
       cleanup(failure, manifest, apk, input, stage);
+      if (failure instanceof IOException io) throw storageFailure(io);
       throw failure;
     }
   }
@@ -229,11 +244,19 @@ public final class AppForgeApkStore {
         output.write(buffer, 0, count);
       }
       output.getFD().sync();
+    } catch (IOException failure) {
+      throw storageFailure(failure);
     }
     String sha = BackupArchive.hex(digest.digest());
     if (bytes == 0 || Files.size(apk) != bytes || !sha.equals(hash(apk)))
       throw new IOException("APPFORGE_COPY_MISMATCH");
     return new Copy(sha, bytes);
+  }
+
+  private static IOException storageFailure(IOException failure) {
+    if (failure.getCause() instanceof ErrnoException errno && errno.errno == OsConstants.ENOSPC)
+      return new IOException(STORAGE_INSUFFICIENT, failure);
+    return failure;
   }
 
   private void publish(Path stage, Path apk, Path manifest, Receipt receipt,

@@ -468,6 +468,9 @@ final class AppForgeHarnessDialog {
           UiText.choose("此改造入口支持单个 APK。检测到拆分 APK 或 APK 集合。",
               "This workflow supports one APK. A split APK or APK set was detected.");
       case "APPFORGE_IMPORT_LIMIT" -> UiText.choose("所选 APK 超过 8 MiB。", "The selected APK exceeds 8 MiB.");
+      case AppForgeApkStore.STORAGE_INSUFFICIENT ->
+          UiText.choose("设备剩余空间不足，无法暂存 APK。释放空间后可重试。",
+              "There is not enough free space to stage the APK. Free up space and try again.");
       case "APPFORGE_IMPORT_ARCHIVE_LIMIT" ->
           UiText.choose("所选文件的归档规模超出限制。", "The selected file exceeds the archive limits.");
       case "APPFORGE_IMPORT_APK_INVALID" ->

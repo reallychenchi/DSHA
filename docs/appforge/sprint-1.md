@@ -216,6 +216,7 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 从正常工作台进入「应用 → 导入本地 APK → 安装已配好的 APK 集合」。在 Android 文件选择器选取自有 `AppForge-E02-owned-set.apks`，预览确认包名 `cn.appforge.sprint1.splitfixture`、版本码 1、`alpha` 和 `beta`。归档 SHA-256 为 `b25f672c63ffdba3d583dcf015b5fab1d0b81cd53dfd1b9e26f79c893d74ffbe`。提交后在 ColorOS 提醒页点「取消安装」，AppForge 收到状态码 3。系统查询确认目标仍不存在，原广告夹具和两个共存包的 APK 摘要均保持不变。本地证据位于 `build/appforge/split-snapshot/oppo-e02/`。
 - 已更正两处提示，区分只读提取、单 APK 改造和独立的集合安装。文案修订候选设备和宿主 SHA-256 均为 `6f26a7481ba2138390d572688ab13942fba75c82017c98b90b6d65a7619d5c04`，同签名覆盖后 App UID 保持一致。启动 DSH 后从单 APK 改造的文件入口选择同一集合，OPPO 显示三个成员、`alpha` 和 `beta`，明确提示改造需要独立 APK，并指出集合安装入口。离线构建、Lint Vital、签名和 16 KiB 对齐通过。定向 JVM 测试 85 项通过、6 项跳过。
 - 文案修订候选重开集合安装入口时保留状态码 3 的取消记录。已重新提交同一归档并停在 ColorOS 的「个人信息收集提醒」。请阅读提示后自行决定是否勾选「已知悉风险」，再选择「继续安装」。如果后续要求确认，核对目标为自有 Split 夹具，选择「安装」。预期返回 AppForge 后显示「已安装，基础包和拆分包摘要一致」及系统状态码 0。随后复验成员摘要、同包名拒绝和只读提取。
+- 2026-11-10 20:52 复查，上述 ColorOS 页已退出，同一候选的集合安装页显示「安装已取消」和系统状态码 3。系统清单仍无自有 Split 目标包。重新读取原版和两个共存包的 APK，三个摘要均与该轮安装前基线一致。再次尝试可从当前集合安装页重新选择 `AppForge-E02-owned-set.apks`，然后审核、提交和打开系统安装器。取消状态只证明此次安装未完成。证据在 `build/appforge/apk-low-space/oppo-*`。
 
 ## F01 已安装应用搜索
 

@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
 import com.deepseekharness.app.appforge.AppForgeApkSetInstaller;
+import com.deepseekharness.app.appforge.AppForgeApkStore;
 import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.core.DiagnosticLog;
 import com.deepseekharness.app.util.UiText;
@@ -227,6 +228,9 @@ public final class AppForgeApkSetInstallActivity extends AppCompatActivity {
           t("所选文件已变化，请重新选择并审核。", "The selected file changed. Select and review it again.");
       case "APPFORGE_APKSET_CONFIRM_UNAVAILABLE" ->
           t("系统确认已不可用。可结束待确认会话后重试。", "System confirmation is unavailable. End the pending session before trying again.");
+      case AppForgeApkStore.STORAGE_INSUFFICIENT ->
+          t("设备剩余空间不足，无法暂存 APK 集合。释放空间后可重试。",
+              "There is not enough free space to stage the APK set. Free up space and try again.");
       default -> t("请核对集合、安装来源授权及系统状态。", "Check the APK set, installer source permission and system status.");
     };
     AppForgeSkillZipDialog.message(this, t("APK 集合安装操作失败", "APK set installation operation failed"),

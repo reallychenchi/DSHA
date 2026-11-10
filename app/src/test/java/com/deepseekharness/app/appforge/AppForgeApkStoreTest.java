@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.json.JSONObject;
@@ -110,6 +111,31 @@ public class AppForgeApkStoreTest {
         java.util.stream.IntStream.rangeClosed(0, 4096).mapToObj(i -> "split-" + i + ".apk").toArray(String[]::new));
     assertEquals("APPFORGE_IMPORT_ARCHIVE_LIMIT", assertThrows(IOException.class,
         () -> AppForgeApkStore.inspectDocumentArchive(oversize)).getMessage());
+  }
+
+  @Test
+  public void lowSpaceRejectsWholeSplitSnapshotBeforeStagingAndCanRetry() throws Exception {
+    var base = writeApk(temporary.newFile("base.apk").toPath(), "classes.dex");
+    var alpha = writeApk(temporary.newFile("alpha.apk").toPath(), "assets/a");
+    var beta = writeApk(temporary.newFile("beta.apk").toPath(), "assets/b");
+    var inputs = List.of(base, alpha, beta);
+    var original = List.of(Files.readAllBytes(base), Files.readAllBytes(alpha), Files.readAllBytes(beta));
+    long required = original.stream().mapToLong(bytes -> bytes.length).sum();
+    Path tasks = temporary.newFolder().toPath();
+    var available = new AtomicLong(required - 1);
+    var store = new AppForgeApkStore(tasks, path -> {
+      assertEquals(tasks, path);
+      return available.get();
+    });
+    var source = splitSource(base, alpha, beta, 1);
+    assertEquals(AppForgeApkStore.STORAGE_INSUFFICIENT,
+        assertThrows(IOException.class, () -> store.extract(() -> source, true)).getMessage());
+    assertArrayEquals(new String[0], tasks.toFile().list());
+    for (int i = 0; i < inputs.size(); i++) assertArrayEquals(original.get(i), Files.readAllBytes(inputs.get(i)));
+    available.set(required);
+    var receipt = store.extract(() -> source, true);
+    assertEquals(2, receipt.splits().size());
+    assertArrayEquals(new String[]{receipt.taskId().toString()}, tasks.toFile().list());
   }
 
   @Test
