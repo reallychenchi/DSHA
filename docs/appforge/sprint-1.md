@@ -221,6 +221,8 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 同一候选经系统选择器导入自有 Recipe ZIP，审核、启用并验证 Harness 加载。从应用列表选择精确匹配的 Recipe，批准后任务 `a69d7526-be04-4592-b766-70e6466d816f` 进入 `READY_TO_INSTALL`。返回受限模式后，详情及导出记录的 ZIP SHA-256 均为 `34241c7091a7a63fc457f59e6871fd38480ebdaec9995861963de0ad7a1dc71d`，与归档独立摘要一致。导出报告摘要为 `690a9f0422fe77595a4f015aa9f286537215500f7a868de415ec8fb205be2610`。两项新任务均验至签名，原版 APK 摘要不变。证据位于本地 `build/appforge/task-log-skill-version/`。
 - 新的签名任务在提交 `READY_TO_INSTALL` 时一并持久化经签名校验的目标包名和证书摘要。导出 `output` 包含目标包名、APK SHA-256 和签名证书 SHA-256，可与独立导出的签名 APK 核对。报告省略私有产物路径，旧任务继续保留既有 APK 摘要和安装回执。
 - 非调试候选 `AppForge-Standard-TaskLogSignature-QA.apk`（SHA-256 `80a846324388f11ce4d426bf2e07b278f48c1dcab39388aa62ff5d740c18d622`）通过构建、Lint Vital、签名、16 KiB 对齐和 29 项 AppForge 定向 JVM 测试。Android 15 模拟器在无默认网络时从应用列表选择原版，审批、改造及签名后，从受限模式分别导出任务 `25c0cb8f-a58a-41f9-acd7-abc3d9a82669` 的报告与签名 APK。报告摘要为 `4fdba9db8bd289e086d5ae6c62b14a834eab651dfb577c6ffe40a2caa9a65e4d`。独立读取 APK 的包名、文件摘要和 `apksigner` 证书摘要均与报告一致。上一轮任务的重新导出逐字节一致，原版 APK 摘要保持原值。证据位于本地 `build/appforge/task-log-signature/`。
+- 2026-11-10 在断网 Android 15 arm64 模拟器用当前非调试候选（SHA-256 `46ec622674c414575cabfd2fa61c752f900db4e50ca7faa6da494072f7a982a2`）从系统选择器导入自有 E04 资源失配夹具。任务 `7a74535a-6875-4f94-85b7-a94565b5e498` 停在 `ANALYZING → FAILED`，错误码 `APPFORGE_HARNESS_ANALYZE_RECIPE_MISMATCH`。回到受限模式后，取消保存未产生文件。重新批准并保存后，导出预览、App 读回和宿主计算的 SHA-256 均为 `93bb17f08e0e21bcccb92af8e62154839593ad9cc0506b607db157df5e08c223`。
+- 宿主逐项校验报告字段、输入 APK 与证书摘要、包身份、ABI 空清单、Skill 正文摘要和阶段间隔。报告只含两条阶段记录、零安装回执，省略产物、审批计划、原始工具输出与私有路径。此任务从未获批，申请导出重建资料返回 `APPFORGE_RECOVERY_UNAVAILABLE`，未创建 ZIP。已安装原版的前后摘要一致，共存目标仍未安装。证据位于本地 `build/appforge/failed-log-current/`。审批后重建失败的导出仍待同候选运行验证。
 
 ## F11 脱敏操作日志导出和清理
 
