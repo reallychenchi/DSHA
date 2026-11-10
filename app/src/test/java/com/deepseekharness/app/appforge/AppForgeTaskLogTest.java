@@ -143,6 +143,14 @@ public class AppForgeTaskLogTest {
     assertEquals(2, report.stages());
     assertEquals(0, report.attempts());
     assertTrue(new String(report.bytes(), StandardCharsets.UTF_8).contains("APPFORGE_HARNESS_FAILED"));
+    var metadata = new java.util.HashMap<String, Object>(SOURCE);
+    metadata.put("nativeLibraryAbis", List.of("arm64-v8a", "x86_64"));
+    var abiReport = AppForgeTaskLog.encode(history.read(task), List.of(), metadata, Map.of());
+    var input = (Map<?, ?>) BackupJson.read(abiReport.bytes(), 16384).get("input");
+    assertEquals(List.of("arm64-v8a", "x86_64"), input.get("nativeLibraryAbis"));
+    metadata.put("nativeLibraryAbis", List.of("/data/user/private"));
+    assertThrows(IOException.class,
+        () -> AppForgeTaskLog.encode(history.read(task), List.of(), metadata, Map.of()));
   }
 
   @Test

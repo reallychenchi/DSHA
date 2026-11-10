@@ -150,6 +150,14 @@ public final class AppForgeTaskLog {
     if (AppForgeApkStore.INSTALLED.equals(origin) || AppForgeApkStore.IMPORTED.equals(origin))
       fields.put("origin", origin);
     else if (origin != null) throw new IOException("APPFORGE_TASK_METADATA");
+    if (source.containsKey(AppForgeApkStore.NATIVE_LIBRARY_ABIS)) {
+      if (!(source.get(AppForgeApkStore.NATIVE_LIBRARY_ABIS) instanceof List<?> abis))
+        throw new IOException("APPFORGE_TASK_METADATA");
+      for (Object value : abis)
+        if (!(value instanceof String abi) || !AppForgeApkStore.validAbiName(abi))
+          throw new IOException("APPFORGE_TASK_METADATA");
+      fields.put(AppForgeApkStore.NATIVE_LIBRARY_ABIS, List.copyOf(abis));
+    }
     return fields;
   }
 

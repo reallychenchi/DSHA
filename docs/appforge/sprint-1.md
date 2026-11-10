@@ -128,6 +128,12 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 在断网 Android 15 arm64 模拟器，从受限模式取消过一次只读提取，再确认生成任务 `f186635d-78a9-401e-ba70-25fca40bae62`。基础 APK、`alpha` 和 `beta` 三份副本均为 `0400`，文件大小和 SHA-256 与回执、已安装 APK 及宿主夹具一致。单 APK 提取回归得到原版摘要。私有文件核对只在模拟器副本使用临时 root ADB，操作界面和生成快照时使用普通应用身份。
 - 模拟器完成包内运行时更新后，从「AppForge 工作台 → 应用 → Harness APK 改造」选择同一 Split，界面明确拒绝进入单 APK 流程。证据位于本地 `build/appforge/split-snapshot/`。OPPO 仍待应用列表和安装来源授权。
 
+### 快照的原生库 ABI 记录
+
+- 单 APK 提取、文件导入及已安装 Split 只读快照，在通过文件摘要校验后读取 APK 的 ZIP 目录，记录标准 `lib/<abi>/lib*.so` 路径中的 ABI 标识。集合保存去重后的总清单及各拆分清单。新快照未发现标准路径时保存空清单，旧快照缺少字段时，脱敏日志继续省略该字段。路径记录用于说明归档内容，实际库加载和设备兼容性仍需运行验证。[Android 原生库路径](https://developer.android.com/ndk/guides/abis#native-code-in-app-packages)
+- 37 项定向 JVM 测试通过，覆盖单 APK、拆分集合的 ABI 合并与归属、非标准路径忽略、无库的空记录和脱敏日志。日志只接受合法 ABI 标识，拒绝路径字符串。
+- 非调试候选 `AppForge-Standard-AbiMetadata-QA.apk` 通过离线构建、Lint Vital、签名与 16 KiB 对齐。宿主和 Android 15 arm64 模拟器安装摘要均为 `ecca3f67cb6190a062ef121a8a2aaa5f781f3610e46f49359ad02a49d5aea5f3`。在断网受限模式从已安装列表提取自有双 ABI 夹具和原广告夹具。分别读回 `["arm64-v8a","x86_64"]` 与 `[]`，前者与 `aapt2` 独立结果一致，两个快照摘要均与安装件一致，广告原版摘要不变。临时 root ADB 仅用于从模拟器副本读取私有回执。证据位于本地 `build/appforge/abi-metadata/`。
+
 ## F01 已安装应用搜索
 
 - 已安装应用提取和 Harness 改造共用筛选入口，支持按应用名或包名做不区分大小写的子串搜索。清空查询恢复原有顺序，无匹配时显示独立提示。选中项来自当前筛选结果，Split 仍在进入提取或改造前拦截。

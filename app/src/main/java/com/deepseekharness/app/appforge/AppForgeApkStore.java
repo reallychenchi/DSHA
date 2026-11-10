@@ -24,7 +24,9 @@ import java.security.DigestInputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -36,6 +38,9 @@ public final class AppForgeApkStore {
   static final String IMPORTED = "document";
   static final String INSTALLED = "installed";
   private static final int METADATA_LIMIT = 16 * 1024;
+  static final String NATIVE_LIBRARY_ABIS = "nativeLibraryAbis";
+  private static final String ABI_NAME = "[a-z0-9][a-z0-9_-]{0,31}";
+  private static final Pattern JNI_LIBRARY = Pattern.compile("lib/(" + ABI_NAME + ")/lib[^/\\\\]+\\.so");
   public record SplitReceipt(String name, String file, String sha256, long bytes) {}
   public record Receipt(UUID taskId, String packageName, String sha256, long bytes,
       List<SplitReceipt> splits) {}
@@ -197,7 +202,7 @@ public final class AppForgeApkStore {
   private void publish(Path stage, Path apk, Path manifest, Receipt receipt,
       AppForgeAppInventory.Source source, String origin, SourceReader installed) throws IOException {
     if (!apk.toFile().setReadOnly()) throw new IOException("APPFORGE_INPUT_READ_ONLY_FAILED");
-    byte[] record = metadata(receipt, source, origin).getBytes(StandardCharsets.UTF_8);
+    byte[] record = metadata(stage, apk, receipt, source, origin).getBytes(StandardCharsets.UTF_8);
     if (record.length > METADATA_LIMIT) throw new IOException("APPFORGE_TASK_METADATA");
     try (var output = new FileOutputStream(manifest.toFile())) {
       output.write(record);
@@ -291,8 +296,27 @@ public final class AppForgeApkStore {
     return BackupArchive.hex(digest.digest());
   }
 
-  private static String metadata(Receipt receipt, AppForgeAppInventory.Source source, String origin)
-      throws IOException {
+  static boolean validAbiName(String abi) {
+    return abi.matches(ABI_NAME);
+  }
+
+  private static TreeSet<String> nativeLibraryAbis(Path apk) throws IOException {
+    var abis = new TreeSet<String>();
+    try (var zip = new ZipFile(apk.toFile())) {
+      var entries = zip.entries();
+      while (entries.hasMoreElements()) {
+        var entry = entries.nextElement();
+        var path = JNI_LIBRARY.matcher(entry.getName());
+        if (!entry.isDirectory() && path.matches()) abis.add(path.group(1));
+      }
+    } catch (java.util.zip.ZipException invalid) {
+      throw new IOException("APPFORGE_INPUT_APK_INVALID", invalid);
+    }
+    return abis;
+  }
+
+  private static String metadata(Path stage, Path apk, Receipt receipt,
+      AppForgeAppInventory.Source source, String origin) throws IOException {
     var entry = source.entry();
     try {
       var metadata = new JSONObject()
@@ -309,14 +333,19 @@ public final class AppForgeApkStore {
           .put("sha256", receipt.sha256())
           .put("size", receipt.bytes())
           .put("apk", "input/base.apk");
+      var abis = nativeLibraryAbis(apk);
       if (!receipt.splits().isEmpty()) {
         var splits = new JSONArray();
         for (var split : receipt.splits()) {
+          var splitAbis = nativeLibraryAbis(stage.resolve(split.file()));
+          abis.addAll(splitAbis);
           splits.put(new JSONObject().put("name", split.name()).put("apk", split.file())
-              .put("sha256", split.sha256()).put("size", split.bytes()));
+              .put("sha256", split.sha256()).put("size", split.bytes())
+              .put(NATIVE_LIBRARY_ABIS, new JSONArray(splitAbis)));
         }
         metadata.put("splits", splits);
       }
+      metadata.put(NATIVE_LIBRARY_ABIS, new JSONArray(abis));
       return metadata.toString();
     } catch (JSONException failure) {
       throw new IOException("APPFORGE_TASK_METADATA", failure);

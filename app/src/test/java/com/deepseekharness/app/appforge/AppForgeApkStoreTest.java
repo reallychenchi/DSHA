@@ -9,6 +9,8 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.json.JSONObject;
 import org.junit.Rule;
 import org.junit.Test;
@@ -25,8 +27,9 @@ public class AppForgeApkStoreTest {
   @Test
   public void verifiedTaskContainsReadOnlyCopyAndMetadata() throws Exception {
     Path original = temporary.newFile("installed.apk").toPath();
-    byte[] bytes = {'P', 'K', 3, 4, 7};
-    Files.write(original, bytes);
+    writeApk(original, "classes.dex", "lib/arm64-v8a/libone.so", "lib/arm64-v8a/libtwo.so",
+        "assets/lib/x86/libignored.so", "lib/x86/subdir/libignored.so", "lib/x86/readme.txt");
+    byte[] bytes = Files.readAllBytes(original);
     Path tasks = temporary.newFolder().toPath();
     var source = source(original, 0, 1);
     var receipt = new AppForgeApkStore(tasks).extract(() -> source);
@@ -43,12 +46,13 @@ public class AppForgeApkStoreTest {
     assertEquals("installed", metadata.getString("origin"));
     assertEquals(receipt.sha256(), metadata.getString("sha256"));
     assertEquals("fixture-signer", metadata.getJSONArray("signerSha256").getString(0));
+    assertEquals("[\"arm64-v8a\"]", metadata.getJSONArray("nativeLibraryAbis").toString());
   }
 
   @Test
   public void changedInstallationNeverPublishesAnExtractedTask() throws Exception {
     Path original = temporary.newFile("installed.apk").toPath();
-    Files.write(original, new byte[] {'P', 'K', 3, 4});
+    writeApk(original, "classes.dex");
     Path tasks = temporary.newFolder().toPath();
     var calls = new AtomicInteger();
     assertEquals("APPFORGE_SOURCE_CHANGED", assertThrows(IOException.class,
@@ -68,16 +72,17 @@ public class AppForgeApkStoreTest {
 
   @Test
   public void splitSnapshotStoresBaseAndEachVerifiedPart() throws Exception {
-    var original = Files.writeString(temporary.newFile("installed.apk").toPath(), "base");
-    var alpha = Files.writeString(temporary.newFile("alpha.apk").toPath(), "split alpha");
-    var beta = Files.writeString(temporary.newFile("beta.apk").toPath(), "split beta");
+    var original = writeApk(temporary.newFile("installed.apk").toPath(), "classes.dex");
+    var alpha = writeApk(temporary.newFile("alpha.apk").toPath(), "lib/x86_64/libalpha.so");
+    var beta = writeApk(temporary.newFile("beta.apk").toPath(), "lib/arm64-v8a/libbeta.so");
     Path tasks = temporary.newFolder().toPath();
     var source = splitSource(original, alpha, beta, 1);
     var receipt = new AppForgeApkStore(tasks).extract(() -> source, true);
     Path task = tasks.resolve(receipt.taskId().toString());
     var metadata = new JSONObject(Files.readString(task.resolve("task.json")));
     assertEquals("EXTRACTED", metadata.getString("state"));
-    assertEquals("base", Files.readString(task.resolve("input/base.apk")));
+    assertArrayEquals(Files.readAllBytes(original), Files.readAllBytes(task.resolve("input/base.apk")));
+    assertEquals("[\"arm64-v8a\",\"x86_64\"]", metadata.getJSONArray("nativeLibraryAbis").toString());
     var expected = List.of(alpha, beta);
     for (int i = 0; i < expected.size(); i++) {
       var split = receipt.splits().get(i);
@@ -93,27 +98,49 @@ public class AppForgeApkStoreTest {
       assertEquals(split.file(), row.getString("apk"));
       assertEquals(split.sha256(), row.getString("sha256"));
       assertEquals(bytes.length, row.getLong("size"));
+      assertEquals(List.of("x86_64", "arm64-v8a").get(i), row.getJSONArray("nativeLibraryAbis").getString(0));
     }
     assertFalse(metadata.toString().contains(alpha.toString()));
   }
 
   @Test
   public void missingOrChangedSplitDoesNotPublishPartialSnapshot() throws Exception {
-    var original = Files.writeString(temporary.newFile("installed.apk").toPath(), "base");
-    var alpha = Files.writeString(temporary.newFile("alpha.apk").toPath(), "split alpha");
+    var original = writeApk(temporary.newFile("installed.apk").toPath(), "classes.dex");
+    var alpha = writeApk(temporary.newFile("alpha.apk").toPath(), "lib/arm64-v8a/libalpha.so");
     var beta = temporary.getRoot().toPath().resolve("beta.apk");
     Path tasks = temporary.newFolder().toPath();
     var store = new AppForgeApkStore(tasks);
     assertThrows(IOException.class, () -> store.extract(() -> splitSource(original, alpha, beta, 1), true));
     assertArrayEquals(new String[0], tasks.toFile().list());
-    Files.writeString(beta, "split beta");
+    writeApk(beta, "resources.arsc");
+    var before = List.of(Files.readAllBytes(original), Files.readAllBytes(alpha), Files.readAllBytes(beta));
     var calls = new AtomicInteger();
     assertEquals("APPFORGE_SOURCE_CHANGED", assertThrows(IOException.class,
         () -> store.extract(() -> splitSource(original, alpha, beta, calls.incrementAndGet()), true)).getMessage());
     assertArrayEquals(new String[0], tasks.toFile().list());
-    assertEquals("base", Files.readString(original));
-    assertEquals("split alpha", Files.readString(alpha));
-    assertEquals("split beta", Files.readString(beta));
+    assertArrayEquals(before.get(0), Files.readAllBytes(original));
+    assertArrayEquals(before.get(1), Files.readAllBytes(alpha));
+    assertArrayEquals(before.get(2), Files.readAllBytes(beta));
+  }
+
+  @Test
+  public void recordsEmptyAbisForValidApkWithoutLibraries() throws Exception {
+    var original = writeApk(temporary.newFile("installed.apk").toPath(), "classes.dex");
+    Path tasks = temporary.newFolder().toPath();
+    var receipt = new AppForgeApkStore(tasks).extract(() -> source(original, 0, 1));
+    var metadata = new JSONObject(Files.readString(tasks.resolve(receipt.taskId().toString()).resolve("task.json")));
+    assertEquals(0, metadata.getJSONArray("nativeLibraryAbis").length());
+  }
+
+  private static Path writeApk(Path file, String... entries) throws IOException {
+    try (var zip = new ZipOutputStream(Files.newOutputStream(file))) {
+      for (String name : entries) {
+        zip.putNextEntry(new ZipEntry(name));
+        zip.write(1);
+        zip.closeEntry();
+      }
+    }
+    return file;
   }
 
   private static AppForgeAppInventory.Source splitSource(Path base, Path alpha, Path beta, int update) {
