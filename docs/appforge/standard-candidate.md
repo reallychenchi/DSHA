@@ -197,6 +197,11 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 - 2026-11-10 复查 AppForge 的安装来源已授权，保留同一候选、任务 `c75f899b-e212-4bf7-bbcc-b339a2b5ce61` 与签名产物 `a81af61cf00aa2288d6bc3b5572fb34fbdd16fba5934202c4b73ea14fc891cb3`。从任务打开 ColorOS 系统安装器，在「安装信息收集提醒」选择「取消安装」。AppForge 显示「已取消安装」，目标包仍不存在，原版与旧共存版摘要分别与安装前及既有证据一致。
 - 再次打开同一产物，停在 ColorOS 的「安装信息收集提醒」，由用户处理隐私确认。首次安装、双包效果和安装成功回执待完成。ADB 仅用于 UI 操作及取证。脱敏证据位于本地 `build/appforge/split-snapshot/oppo-e01/device-install/`。
 
+### OPPO E01 同一产物首次安装
+
+- 2026-11-10 17:55:02，OPPO 的 Package Manager 记录 `com.android.packageinstaller` 首次安装 `cn.appforge.sprint1.adpatched.standard`，版本码为 1，首次安装时间与最后更新时间一致。系统 APK SHA-256 为 `a81af61cf00aa2288d6bc3b5572fb34fbdd16fba5934202c4b73ea14fc891cb3`，与任务 `c75f899b-e212-4bf7-bbcc-b339a2b5ce61` 的签名产物一致。AppForge 候选、广告原版和旧共存版的 APK 摘要均与安装前一致。
+- 本次只读取系统安装信息和 APK 摘要。还需返回同一任务核对 AppForge 成功回执、冷启动原版与改造版对照横幅，并保存效果记录。系统安装证据位于本地 `build/appforge/split-snapshot/oppo-e01/device-install/`。
+
 ## 后续验收
 
 - 在 OPPO 的 AppForge 页面点「已安装应用 → 应用权限设置 → 权限管理 → 读取应用列表 → 允许」。返回 AppForge，确认应用列表出现自有广告夹具。ColorOS 若直接弹出「AppForge 需要读取应用列表」，可从弹窗授权。
