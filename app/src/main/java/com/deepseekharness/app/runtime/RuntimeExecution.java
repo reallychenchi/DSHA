@@ -190,9 +190,14 @@ final class RuntimeExecution {
   }
 
   Process install(String command, boolean pipedInput) throws IOException {
+    return install(command, pipedInput, Map.of());
+  }
+
+  private Process install(String command, boolean pipedInput, Map<String, String> environment)
+      throws IOException {
     try (RuntimeHostPorts.Scope ignored = ports.open()) {
       nativeFiles();
-      return start(command, launch(proot()).pipedInput(pipedInput).build());
+      return start(command, launch(proot()).pipedInput(pipedInput).environment(environment).build());
     }
   }
 
@@ -240,6 +245,11 @@ final class RuntimeExecution {
       String command, long timeoutMs, boolean proot, ContainerRuntime selected)
       throws IOException, InterruptedException {
     return collect(() -> proot ? install(command, false) : bounded(command, selected), timeoutMs);
+  }
+
+  BoundedProcessRunner.Result collectWithProot(String command, long timeoutMs,
+      Map<String, String> environment) throws IOException, InterruptedException {
+    return collect(() -> install(command, false, environment), timeoutMs);
   }
 
   BoundedProcessRunner.Result collectAppForgeCommand(String command, long timeoutMs,

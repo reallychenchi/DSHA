@@ -61,7 +61,6 @@ public final class AppForgeHarnessJob {
   private static final String MODEL_REPLANS = "APPFORGE_PATCH_MODEL_REPLANS";
   private static final String REPLAN_OF = "APPFORGE_REPLAN_OF";
   public static final int MAX_MODEL_REPLANS = 2;
-  private static final String MODEL_SDK = "appforge-command-consent.cjs";
   private static final String RESOURCE_MISMATCH = "APPFORGE_HARNESS_RECIPE_MISMATCH ";
   public static final String ANALYZE_RESOURCE_MISMATCH = "APPFORGE_HARNESS_ANALYZE_RECIPE_MISMATCH";
   public static final String BUILD_RESOURCE_MISMATCH = "APPFORGE_HARNESS_BUILD_RECIPE_MISMATCH";
@@ -293,7 +292,6 @@ public final class AppForgeHarnessJob {
         if (key.requireValue().isEmpty()) throw new IOException("APPFORGE_MODEL_KEY_REQUIRED");
         copyAsset("appforge-model-turn.mjs", work.resolve("appforge-model-turn.mjs"));
         copyAsset("appforge-patch-planner.mjs", work.resolve("appforge-patch-planner.mjs"));
-        copyAsset(MODEL_SDK, work.resolve(MODEL_SDK));
         result = invoke("analyze", run, receipt.sha256(), null, choice,
             new ModelInput(model.request, key.requireValue(), model.remaining), model.previous, change, cancellation);
         int remaining = remainingReplans(model.remaining, result.opt("replansUsed"));
@@ -640,11 +638,10 @@ public final class AppForgeHarnessJob {
     cancellation.enterGuest();
     try {
       process = model == null ? proot.execAndReadWithProotResult(command, 150_000)
-          : proot.collectAppForgeCommand(MODEL_KEY + "=\"$" + MODEL_KEY + "\" "
+          : proot.execAndReadWithProotResult(MODEL_KEY + "=\"$" + MODEL_KEY + "\" "
                   + MODEL_REQUEST + "=\"$" + MODEL_REQUEST + "\" "
                   + MODEL_REPLANS + "=" + model.replans() + " " + command,
-              150_000, work(id).resolve(MODEL_SDK).toFile(),
-              Map.of(MODEL_KEY, model.apiKey(), MODEL_REQUEST, model.request()));
+              150_000, Map.of(MODEL_KEY, model.apiKey(), MODEL_REQUEST, model.request()));
     } catch (InterruptedException interrupted) {
       cancellation.check();
       throw interrupted;
