@@ -60,6 +60,7 @@
 - 2026-11-10，使用 `AppForge-Standard-OfflineTrial-QA.apk` 在 Android 15 arm64 模拟器上恢复默认网络，经 App 的公开搜索、详情、版本选择和下载进入 ZIP 审核。正向样本是 [`steipete/weather` 1.0.0](https://clawhub.ai/steipete/skills/weather)。宿主另取同版本清单和归档，核对发布文件的 SHA-256，ZIP 摘要 `b0154d7467bbb145c6b5f145aed9b108ae99a89c160ca686dd5c2010c5a81daf` 与 Android 审核一致。宿主查询不存在的发布者时，详情和版本清单均返回 HTTP 404。
 - 负向样本 `yuan-xuan/skill-just-say` 1.0.0 的 `SKILL.md` 实际为 RTF。App 从公开来源下载后返回 `SKILL_FRONTMATTER`，收件箱仍为空。回执保存在本地 `build/appforge/registry-live/`。
 - 正向样本审核后保存为停用。Harness 依次返回 `APPFORGE_SKILL_ZIP_ABSENT`、启用后的 `APPFORGE_SKILL_ZIP_LOADED`、停用后的 `APPFORGE_SKILL_ZIP_ABSENT`。探针使用实际文件系统 Skill Provider，核对来源和归档摘要，只读取技能正文。模拟器上的在线 E06 已有完整证据。OPPO 的自有在线样本仍待验收。
+- 同一非调试候选复用上述在线取得的 `weather` 归档。启用后结束 App 进程并冷启动，确认新进程回到默认受限模式。再次开启完全访问后，版本仍显示启用，来源与 SHA-256 均一致，Harness 返回 `APPFORGE_SKILL_ZIP_LOADED`。停用后返回 `APPFORGE_SKILL_ZIP_ABSENT`。确认卸载该停用版本后，`weather` 从收件箱移除，另一份 `doc-coauthoring` 归档仍在。复验结束时 Android 无默认网络，证据位于本地 `build/appforge/registry-lifecycle/`。
 
 ## Sprint 2 GitHub 固定提交导入
 

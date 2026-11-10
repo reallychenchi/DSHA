@@ -147,6 +147,12 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 - DSH 就绪后继续断网执行任务 `b2550129-e6bf-4900-967a-839476de11c0`，从应用列表选入原版，审批、构建和签名。系统安装器取消后目标仍未安装，重新打开后首次安装成功。签名产物和系统安装 APK 的 SHA-256 均为 `24ee285c07d4e9ae4e2ac4759c5a60b2a6d5aa3ef01ac0a853df50e8b697a773`。拉回安装包再次核对签名、对齐、资源值及 DEX。原版摘要不变，仍显示正文和横幅；共存版保留正文且无横幅，结果页显示两项人工确认通过。
 - 通过系统选择器导出并复核同一任务的 JSON 和组合 ZIP。JSON 保留四个构建阶段、取消与安装回执以及 `EFFECT_PASSED`，SHA-256 为 `81f1b568f5b665f0a8006bb7756002cd5f8cfb7b47c0ff8e4900161bb231c5ca`。Recipe 保留效果结论及单台测试计数，组合 ZIP 摘要与联网对照相同。ADB 用于模拟器操作和取证，修复候选待 OPPO 真机复验。
 
+### Skill 日志和已安装 Split 回归
+
+- 旧候选曾在公开 Skill 的 RTF 文档负向用例中显示 `SKILL_FRONTMATTER`，但原生操作日志的导出只纳入 `SKILL_ZIP_`、`SKILL_REGISTRY_` 和 `SKILL_GITHUB_` 等前缀，漏掉独立的文档校验码。将文档校验固定错误码和 `SKILL_BUSY` 纳入相同的脱敏导出与清理规则，仍仅导出时间和错误码。JVM 负控确认未知 `SKILL_OTHER` 留在原日志且不进入导出。
+- `AppForge-Standard-SkillLog-QA.apk` 通过离线构建、fatal Lint、24 项定向 JVM 测试、签名和 16 KiB 对齐。Android 15 模拟器同签名覆盖后，设备及宿主 SHA-256 均为 `b6b33c9d18b07abbe798da883b2f734c2bdafb80985fd658fd78a7620b99e548`，Android 拒绝 `run-as`。旧版导出的七条记录均在新版导出中保留。新版补回历史 `SKILL_FRONTMATTER`，该条只有 `localTime` 和 `code`。两份 JSON 经系统选择器保存并通过摘要读回核对，证据保存在本地 `build/appforge/registry-lifecycle/`。
+- 在该模拟器准备自有 `cn.appforge.sprint1.splitfixture`。系统报告一个 base APK 和两个 Split，AppForge 已安装应用列表显示 `Split (2)`。点选后提示单 APK 流程不支持，三个系统安装路径保持一致。自有广告原版 APK 的 SHA-256 在候选覆盖前后保持不变。
+
 ## 后续验收
 
 - 在 OPPO 的 AppForge 页面点「已安装应用 → 应用权限设置 → 权限管理 → 读取应用列表 → 允许」。返回 AppForge，确认应用列表出现自有广告夹具。ColorOS 若直接弹出「AppForge 需要读取应用列表」，可从弹窗授权。

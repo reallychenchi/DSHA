@@ -13,7 +13,8 @@ import java.util.regex.Pattern;
 public final class AppForgeOperationLog {
   private static final Pattern ENTRY = Pattern.compile(
       "^(\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}) \\["
-          + "((?:APPFORGE_|SKILL_(?:ZIP|REGISTRY|GITHUB)_)[A-Z0-9_]{1,80})\\] "
+          + "((?:APPFORGE_|SKILL_(?:ZIP|REGISTRY|GITHUB)_)[A-Z0-9_]{1,80}"
+          + "|SKILL_(?:BUSY|ENCODING|FILENAME|FRONTMATTER|INVOCATION|NAME|REQUIRED_FIELDS|SIZE))\\] "
           + "([^\\r\\n]*)(?:\\n|\\z)", Pattern.MULTILINE | Pattern.UNIX_LINES);
   private static final Set<String> MODES = Set.of("RESTRICTED", "SUPERVISED", "FULL");
   private static final Set<String> OPERATIONS = Set.of(

@@ -32,6 +32,25 @@ public class AppForgeOperationLogTest {
   }
 
   @Test
+  public void exportAndClearIncludeSkillValidationButKeepUnrelatedSkillLogs() throws Exception {
+    String unrelated = "11-09 12:00:06 [SKILL_OTHER] keep this\n";
+    String rejected = "11-09 12:00:07 [SKILL_FRONTMATTER] private sample body\n";
+    String busy = "11-09 12:00:08 [SKILL_BUSY] operation details\n";
+    String history = unrelated + rejected + busy;
+
+    var report = AppForgeOperationLog.report(history);
+    assertEquals(2, report.entries());
+    assertEquals(List.of(
+        Map.of("localTime", "11-09 12:00:07", "code", "SKILL_FRONTMATTER"),
+        Map.of("localTime", "11-09 12:00:08", "code", "SKILL_BUSY")),
+        BackupJson.read(report.bytes(), 128 * 1024).get("operations"));
+
+    var cleared = AppForgeOperationLog.clear(history);
+    assertEquals(2, cleared.entries());
+    assertEquals(unrelated, cleared.remaining());
+  }
+
+  @Test
   public void clearsOnlyAppForgeEntriesAndDoesNotResurfacePreviousActiveHistory() throws Exception {
     var fs = new JvmBackupFileSystem();
     var root = temp.getRoot();
