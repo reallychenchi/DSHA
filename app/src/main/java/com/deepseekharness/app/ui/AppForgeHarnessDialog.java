@@ -151,8 +151,8 @@ final class AppForgeHarnessDialog {
     fields.setPadding(padding, 0, padding, 0);
     var disclosure = new android.widget.TextView(builder.getContext());
     disclosure.setText(UiText.choose(
-        "向 DeepSeek 发送需求、资源名称、当前值和预期效果。回复不符合计划格式时，可按选定上限再次发送相同内容。APK 和反编译文件保留在本机。计划须另行批准。",
-        "Send the request, resource name, current value and expected effect to DeepSeek. If the reply fails plan validation, resend those details up to the selected limit. The APK and decompiled files stay on this device. The resulting plan requires separate approval."));
+        "向 DeepSeek 发送需求、资源名称、当前值和预期效果。计划校验失败与重建失败共用重新规划上限。重建失败后另发送固定错误码，返回的新计划须重新批准。APK 和反编译文件留在本机。",
+        "Send the request, resource name, current value and expected effect to DeepSeek. Plan validation and rebuild failures share the replan limit. A rebuild retry also sends a fixed error code and requires approval of the new plan. APK and decompiled files stay on this device."));
     fields.addView(disclosure);
     fields.addView(request);
     var limit = new android.widget.Spinner(builder.getContext());
@@ -228,8 +228,13 @@ final class AppForgeHarnessDialog {
         .setNegativeButton(android.R.string.cancel, (dialog, which) -> cancel.run())
         .setOnCancelListener(dialog -> cancel.run())
         .setPositiveButton(UiText.choose("批准 Harness 构建", "Approve Harness build"), (dialog, which) ->
-            runTask(activity, UiText.choose("正在构建 APK", "Building APK"),
-                cancellation -> job.approveAndBuild(plan, cancellation), artifact -> ready(activity, artifact)))
+            runTask(activity, plan.remainingReplans() > 0
+                    ? UiText.choose("正在构建 APK，重建失败时可重新规划", "Building APK with replanning available")
+                    : UiText.choose("正在构建 APK", "Building APK"),
+                cancellation -> job.approveOrReplan(plan, cancellation), result -> {
+                  if (result.replan() != null) review(activity, job, result.replan());
+                  else ready(activity, result.artifact());
+                }))
         .show();
   }
 
@@ -239,6 +244,10 @@ final class AppForgeHarnessDialog {
     String file = label ? "AndroidManifest.xml · " : "res/values/bools.xml · ";
     return plan.skillName() + "\n"
         + (plan.modelPlanned() ? UiText.choose("计划来源：DeepSeek\n", "Plan source: DeepSeek\n") : "")
+        + (plan.modelPlanned() ? UiText.choose("剩余重新规划次数 ", "Remaining replans ")
+            + plan.remainingReplans() + "\n" : "")
+        + (plan.replannedFrom() == null ? "" : UiText.choose("重建失败后的新计划，上一任务 ", "New plan after rebuild failure. Previous task ")
+            + plan.replannedFrom() + "\n")
         + (plan.choice() == null ? "" : plan.choice().recipe().id() + "\n")
         + AppForgeHarnessJob.SOURCE + "\n→ " + change.target() + "\n\n"
         + UiText.choose("修改范围\n", "Changes\n")

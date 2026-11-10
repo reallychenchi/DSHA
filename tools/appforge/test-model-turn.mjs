@@ -127,15 +127,17 @@ for (const scenario of ['approve', 'deny', 'repeat', 'text', 'no-consent', 'canc
 }
 
 for (const scenario of ['valid', 'unsupported', 'extra-field', 'wrong-resource', 'tool-attempt',
-  'repair-once', 'repair-twice', 'exhausted', 'cancel', 'transport-error', 'invalid-budget']) {
+  'repair-once', 'repair-twice', 'exhausted', 'cancel', 'transport-error', 'invalid-budget',
+  'build-retry', 'invalid-build-failure']) {
   test('APK 模型计划只接收受管资源操作：' + scenario, { timeout: 12_000 }, async () => {
     const requests = [];
     const resource = 'fixture_ad_enabled';
     const request = 'Hide the fixture banner';
     const change = { resource, before: true, after: false };
+    const buildFailure = 'APPFORGE_HARNESS_BUILD_REBUILD_FAILED';
     const abort = new AbortController();
     const reply = {
-      valid: change, unsupported: { unsupported: true },
+      valid: change, 'build-retry': change, unsupported: { unsupported: true },
       'extra-field': { ...change, command: 'printf owned' },
       'wrong-resource': { ...change, resource: 'unknown' },
     };
@@ -166,15 +168,19 @@ for (const scenario of ['valid', 'unsupported', 'extra-field', 'wrong-resource',
         baseURL: 'http://127.0.0.1:' + server.address().port, apiKey: 'owned-fixture',
         maxReplans: scenario === 'invalid-budget' ? 3 : scenario === 'repair-once' ? 1
           : scenario === 'extra-field' || scenario === 'wrong-resource' ? 0 : 2,
+        buildFailure: scenario === 'build-retry' ? buildFailure
+          : scenario === 'invalid-build-failure' ? 'arbitrary text' : undefined,
         signal: AbortSignal.any([abort.signal, AbortSignal.timeout(8_000)]),
       });
-      if (['valid', 'repair-once', 'repair-twice'].includes(scenario)) assert.deepEqual(await pending, change);
-      else if (scenario === 'invalid-budget') await assert.rejects(pending, /APPFORGE_MODEL_PLAN_INPUT/);
+      if (['valid', 'repair-once', 'repair-twice', 'build-retry'].includes(scenario))
+        assert.deepEqual(await pending, { change, replansUsed: { 'repair-once': 1, 'repair-twice': 2 }[scenario] ?? 0 });
+      else if (['invalid-budget', 'invalid-build-failure'].includes(scenario))
+        await assert.rejects(pending, /APPFORGE_MODEL_PLAN_INPUT/);
       else if (scenario === 'cancel') await assert.rejects(pending, { name: 'AbortError' });
       else await assert.rejects(pending, scenario === 'unsupported' ? /APPFORGE_MODEL_PLAN_UNSUPPORTED/
         : ['tool-attempt', 'transport-error'].includes(scenario) ? /APPFORGE_MODEL_INCOMPLETE/
           : /APPFORGE_MODEL_PLAN_INVALID/);
-      const count = { 'invalid-budget': 0, 'repair-once': 2, 'repair-twice': 3, exhausted: 3 };
+      const count = { 'invalid-budget': 0, 'invalid-build-failure': 0, 'repair-once': 2, 'repair-twice': 3, exhausted: 3 };
       assert.equal(requests.length, count[scenario] ?? 1);
       for (const [index, entry] of requests.entries()) {
         assert.equal(entry.path, '/v1/messages');
@@ -182,6 +188,7 @@ for (const scenario of ['valid', 'unsupported', 'extra-field', 'wrong-resource',
         const messages = JSON.stringify(entry.body.messages);
         assert.ok(messages.includes(request) && messages.includes(resource));
         assert.equal(messages.includes('The previous response failed'), index > 0);
+        assert.equal(messages.includes(buildFailure), scenario === 'build-retry');
         const body = JSON.stringify(entry.body);
         assert.ok(!body.includes('/owned-appforge-job') && !body.includes('input.apk')
           && !body.includes('discard-this-model-content'));

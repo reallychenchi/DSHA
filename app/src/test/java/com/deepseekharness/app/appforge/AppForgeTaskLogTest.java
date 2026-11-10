@@ -189,6 +189,41 @@ public class AppForgeTaskLogTest {
   }
 
   @Test
+  public void replanLogBindsTheApprovedPlanToItsFailedPredecessor() throws Exception {
+    UUID previous = UUID.randomUUID();
+    UUID task = UUID.randomUUID();
+    temp.newFolder(previous.toString());
+    var dir = temp.newFolder(task.toString());
+    var fs = new JvmBackupFileSystem();
+    var history = new AppForgeHarnessHistory(fs, temp.getRoot());
+    var plan = new java.util.HashMap<>(Map.of(
+        "inputSha", INPUT, "skill", "apk-ad-removal", "recipe", AppForgeHarnessJob.RECIPE,
+        "sourcePackage", AppForgeHarnessJob.SOURCE, "targetPackage", AppForgeHarnessJob.STANDARD_TARGET,
+        "resource", AppForgeHarnessJob.AD_RESOURCE, "before", true, "after", false));
+    plan.put("planner", "deepseek");
+    plan.put("replanOf", previous.toString());
+    plan.put("previousFailure", AppForgeHarnessJob.BUILD_REBUILD_FAILED);
+    byte[] bytes = BackupJson.write(plan, 4096);
+    String digest = AppForgeFixturePatch.digest(bytes);
+    var output = Files.createDirectory(dir.toPath().resolve(AppForgeHarnessJob.OUTPUT_DIR));
+    Files.write(output.resolve(AppForgeHarnessJob.APPROVED_PLAN), bytes);
+    Files.writeString(dir.toPath().resolve(AppForgeHarnessJob.DECISION), "APPROVED\n" + digest);
+    history.begin(task, INPUT, "apk-ad-removal", VERSION);
+    history.advance(task, Phase.REVIEW, "", digest);
+    history.advance(task, Phase.BUILDING, "", "");
+    assertEquals(Map.of("errorCode", "APPFORGE_LOG_PLAN_UNVERIFIED"),
+        AppForgeTaskLog.approvedPlan(fs, dir, history.read(task)));
+
+    history.begin(previous, INPUT, "apk-ad-removal", VERSION);
+    history.advance(previous, Phase.REVIEW, "", "c".repeat(64));
+    history.advance(previous, Phase.BUILDING, "", "");
+    history.advance(previous, Phase.FAILED, AppForgeHarnessJob.BUILD_REBUILD_FAILED, "");
+    var projected = AppForgeTaskLog.approvedPlan(fs, dir, history.read(task));
+    assertEquals(previous.toString(), projected.get("replanOf"));
+    assertEquals(AppForgeHarnessJob.BUILD_REBUILD_FAILED, projected.get("previousFailure"));
+  }
+
+  @Test
   public void failedBuildExportsVerifiedApprovalWithoutAnInstallableArtifact() throws Exception {
     UUID task = UUID.randomUUID();
     var dir = temp.newFolder(task.toString());

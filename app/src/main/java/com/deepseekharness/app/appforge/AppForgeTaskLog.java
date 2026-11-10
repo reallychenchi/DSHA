@@ -169,10 +169,26 @@ public final class AppForgeTaskLog {
           || (change == AppForgeHarnessJob.Change.LABEL && !change.skill.equals(task.skill()))
           || !change.matches(recipe, target, plan.get("resource"), plan.get("before"), plan.get("after")))
         throw new IOException("APPFORGE_LOG_PLAN_MISMATCH");
-      return ordered(Map.of(
+      var fields = new TreeMap<String, Object>(Map.of(
           "sha256", digest, "recipe", change.recipe,
           "sourcePackage", AppForgeHarnessJob.SOURCE, "targetPackage", target,
           "resource", change.resource, "before", change.before, "after", change.after));
+      if (plan.containsKey("replanOf") || plan.containsKey("previousFailure")) {
+        String previous = BackupJson.string(plan, "replanOf");
+        if (change != AppForgeHarnessJob.Change.AD || !"deepseek".equals(plan.get("planner"))
+            || !previous.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+            || previous.equals(task.id().toString())
+            || !AppForgeHarnessJob.BUILD_REBUILD_FAILED.equals(plan.get("previousFailure")))
+          throw new IOException("APPFORGE_LOG_PLAN_MISMATCH");
+        var earlier = new AppForgeHarnessHistory(fs, taskDir.getParentFile()).read(UUID.fromString(previous));
+        if (earlier == null || !task.inputSha().equals(earlier.inputSha())
+            || earlier.latest().phase() != Phase.FAILED
+            || !AppForgeHarnessJob.BUILD_REBUILD_FAILED.equals(earlier.latest().code()))
+          throw new IOException("APPFORGE_LOG_PLAN_MISMATCH");
+        fields.put("replanOf", previous);
+        fields.put("previousFailure", AppForgeHarnessJob.BUILD_REBUILD_FAILED);
+      }
+      return fields;
     } catch (IOException invalid) {
       // 计划证据不可读或失配时，仍可导出任务和安装回执。
       return Map.of("errorCode", "APPFORGE_LOG_PLAN_UNVERIFIED");

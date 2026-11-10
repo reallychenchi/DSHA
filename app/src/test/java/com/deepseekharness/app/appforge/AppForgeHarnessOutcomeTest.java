@@ -10,6 +10,19 @@ import org.junit.Test;
 
 public class AppForgeHarnessOutcomeTest {
   @Test
+  public void validationRetriesAndRebuildRetriesUseOneLimit() throws Exception {
+    int remaining = AppForgeHarnessJob.remainingReplans(2, 1);
+    assertEquals(1, remaining);
+    assertTrue(AppForgeHarnessJob.canReplanBuild(remaining, AppForgeHarnessJob.BUILD_REBUILD_FAILED));
+    assertEquals(0, AppForgeHarnessJob.remainingReplans(remaining - 1, 0));
+    assertTrue(!AppForgeHarnessJob.canReplanBuild(0, AppForgeHarnessJob.BUILD_REBUILD_FAILED));
+    assertTrue(!AppForgeHarnessJob.canReplanBuild(2, AppForgeHarnessJob.BUILD_AAPT2_UNAVAILABLE));
+    assertTrue(!AppForgeHarnessJob.canReplanBuild(2, AppForgeHarnessJob.BUILD_OUTPUT_CHECK_FAILED));
+    assertThrows(IOException.class, () -> AppForgeHarnessJob.remainingReplans(0, 1));
+    assertThrows(IOException.class, () -> AppForgeHarnessJob.remainingReplans(2, "1"));
+  }
+
+  @Test
   public void resourceMismatchRetainsItsPhaseAndRejectsOtherReceipts() throws Exception {
     String marker = "APPFORGE_HARNESS_RECIPE_MISMATCH ";
     var analyze = failure(marker + "analyze\n");

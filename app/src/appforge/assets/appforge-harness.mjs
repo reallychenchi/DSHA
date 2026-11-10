@@ -51,10 +51,16 @@ const planFile = join(directory, 'plan.json');
 const modelKey = process.env.APPFORGE_PATCH_MODEL_KEY;
 const modelRequest = process.env.APPFORGE_PATCH_MODEL_REQUEST;
 const modelReplans = process.env.APPFORGE_PATCH_MODEL_REPLANS;
+const replanOf = process.env.APPFORGE_REPLAN_OF ?? '';
+const previousFailure = 'APPFORGE_HARNESS_BUILD_REBUILD_FAILED';
 delete process.env.APPFORGE_PATCH_MODEL_KEY;
 delete process.env.APPFORGE_PATCH_MODEL_REQUEST;
 delete process.env.APPFORGE_PATCH_MODEL_REPLANS;
-if (renameLabel && modelKey) throw Error('APPFORGE_HARNESS_ARGUMENTS');
+delete process.env.APPFORGE_REPLAN_OF;
+if ((renameLabel && modelKey) || (replanOf &&
+    (renameLabel || importedSkill || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(replanOf)
+      || (phase === 'analyze' && !modelKey)))) throw Error('APPFORGE_HARNESS_ARGUMENTS');
+const lineage = replanOf ? { replanOf, previousFailure } : {};
 const requestedChange = labelPatch?.labelChange ?? { resource, before: true, after: false };
 const maxInputBytes = 8 * 1024 * 1024;
 const toolDigests = {
@@ -182,6 +188,7 @@ try {
     throw Error('APPFORGE_HARNESS_SKILL_MISMATCH');
 
   if (phase === 'analyze') {
+    let replansUsed = 0;
     register('appforge_analyze_apk', 'Analyze the staged APK and return a fixture-bound plan.',
         async (_args, { signal }) => {
           const inputSha = await inputDigest();
@@ -206,11 +213,12 @@ try {
                 throw Error('APPFORGE_MODEL_PLAN_INPUT');
               const { PUBLIC_BASE_URL } = await load('dsh-llm-deepseek');
               const { proposeFixturePatch } = await import('./appforge-patch-planner.mjs');
-              change = await proposeFixturePatch(load, {
+              ({ change, replansUsed } = await proposeFixturePatch(load, {
                 id: directory.split('/').pop(), directory, request: modelRequest, resource, model: 'deepseek-flash',
                 baseURL: PUBLIC_BASE_URL, apiKey: modelKey, maxReplans: Number(modelReplans),
+                buildFailure: replanOf ? previousFailure : undefined,
                 signal: AbortSignal.any([signal, AbortSignal.timeout(45_000)]),
-              });
+              }));
             } catch (error) {
               modelFailure = /^APPFORGE_MODEL_[A-Z_]+$/.test(error?.message ?? '')
                 ? error.message : 'APPFORGE_MODEL_PLAN_FAILED';
@@ -218,7 +226,7 @@ try {
             }
           }
           const plan = { recipe, skill: skillName, sourcePackage, targetPackage, inputSha, ...change,
-            ...(modelKey ? { planner: 'deepseek' } : {}), ...(binding ? { binding } : {}) };
+            ...(modelKey ? { planner: 'deepseek' } : {}), ...lineage, ...(binding ? { binding } : {}) };
           await writeFile(planFile, JSON.stringify(plan), { flag: 'wx' });
           return plan;
         });
@@ -227,13 +235,14 @@ try {
     });
     if (!blocked.isError) throw Error('APPFORGE_HARNESS_APPROVAL_REQUIRED');
     const plan = await invoke('appforge_analyze_apk', {});
-    console.log('APPFORGE_HARNESS ' + JSON.stringify({ phase, plan, digest: sha(await readFile(planFile)) }));
+    console.log('APPFORGE_HARNESS ' + JSON.stringify({ phase, plan, digest: sha(await readFile(planFile)),
+      ...(modelKey ? { replansUsed } : {}) }));
   } else {
     const bytes = await readFile(planFile);
+    const modelPlanned = !renameLabel && JSON.parse(bytes).planner === 'deepseek';
     const expectedPlan = { recipe, skill: skillName, sourcePackage, targetPackage, inputSha: expected, ...requestedChange,
-      ...(!renameLabel && JSON.parse(bytes).planner === 'deepseek' ? { planner: 'deepseek' } : {}),
-      ...(binding ? { binding } : {}) };
-    if (sha(bytes) !== approval || bytes.toString() !== JSON.stringify(expectedPlan))
+      ...(modelPlanned ? { planner: 'deepseek' } : {}), ...lineage, ...(binding ? { binding } : {}) };
+    if ((replanOf && !modelPlanned) || sha(bytes) !== approval || bytes.toString() !== JSON.stringify(expectedPlan))
       throw Error('APPFORGE_HARNESS_APPROVAL_MISMATCH');
     register('appforge_build_apk', 'Apply the approved fixture recipe and rebuild a side-by-side APK.',
         async (_args, { signal }) => {

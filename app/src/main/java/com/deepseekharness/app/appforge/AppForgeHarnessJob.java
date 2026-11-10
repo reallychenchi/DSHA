@@ -59,6 +59,7 @@ public final class AppForgeHarnessJob {
   private static final String MODEL_KEY = "APPFORGE_PATCH_MODEL_KEY";
   private static final String MODEL_REQUEST = "APPFORGE_PATCH_MODEL_REQUEST";
   private static final String MODEL_REPLANS = "APPFORGE_PATCH_MODEL_REPLANS";
+  private static final String REPLAN_OF = "APPFORGE_REPLAN_OF";
   public static final int MAX_MODEL_REPLANS = 2;
   private static final String MODEL_SDK = "appforge-command-consent.cjs";
   private static final String RESOURCE_MISMATCH = "APPFORGE_HARNESS_RECIPE_MISMATCH ";
@@ -100,12 +101,34 @@ public final class AppForgeHarnessJob {
   }
 
   public record Plan(UUID taskId, UUID runId, String inputSha, String digest,
-      AppForgeRecipeDiscovery.Choice choice, boolean modelPlanned, Change change) {
+      AppForgeRecipeDiscovery.Choice choice, Change change, ModelPlan model) {
     public String skillName() {
       return choice == null ? change.skill : choice.version().name();
     }
+
+    public boolean modelPlanned() { return model != null; }
+    public int remainingReplans() { return model == null ? 0 : model.remaining; }
+    public UUID replannedFrom() { return model == null ? null : model.previous; }
   }
   public record Artifact(UUID taskId, String inputSha, String sha, String targetPackage) {}
+  public record BuildResult(Artifact artifact, Plan replan) {}
+
+  // 用户请求只在当前计划链的内存中保留。
+  private static final class ModelPlan {
+    final AppForgeAppInventory.Entry selected;
+    final String request;
+    final int remaining;
+    final UUID previous;
+    final String previousInput;
+
+    ModelPlan(AppForgeAppInventory.Entry selected, String request, int remaining, UUID previous, String previousInput) {
+      this.selected = selected;
+      this.request = request;
+      this.remaining = remaining;
+      this.previous = previous;
+      this.previousInput = previousInput;
+    }
+  }
 
   public static String targetPackage() {
     return "appforge".equals(BuildConfig.BUILD_TYPE) ? STANDARD_TARGET : LEGACY_TARGET;
@@ -186,12 +209,12 @@ public final class AppForgeHarnessJob {
 
   public Plan analyze(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
       AppForgeRecipeDiscovery.Choice choice, Cancellation cancellation) throws Exception {
-    return analyzeInstalled(inventory, selected, choice, null, 0, Change.AD, cancellation);
+    return analyzeInstalled(inventory, selected, choice, null, Change.AD, cancellation);
   }
 
   public Plan analyzeLabel(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
       Cancellation cancellation) throws Exception {
-    return analyzeInstalled(inventory, selected, null, null, 0, Change.LABEL, cancellation);
+    return analyzeInstalled(inventory, selected, null, null, Change.LABEL, cancellation);
   }
 
   public Plan analyzeWithModel(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
@@ -200,11 +223,12 @@ public final class AppForgeHarnessJob {
         || request.getBytes(StandardCharsets.UTF_8).length > 1024
         || replans < 0 || replans > MAX_MODEL_REPLANS)
       throw new IOException("APPFORGE_MODEL_PLAN_INPUT");
-    return analyzeInstalled(inventory, selected, null, request, replans, Change.AD, cancellation);
+    return analyzeInstalled(inventory, selected, null, new ModelPlan(selected, request, replans, null, ""),
+        Change.AD, cancellation);
   }
 
   private Plan analyzeInstalled(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
-      AppForgeRecipeDiscovery.Choice choice, String request, int replans, Change change, Cancellation cancellation)
+      AppForgeRecipeDiscovery.Choice choice, ModelPlan model, Change change, Cancellation cancellation)
       throws Exception {
     return analyze(() -> {
       if (!SOURCE.equals(selected.packageName()))
@@ -214,12 +238,12 @@ public final class AppForgeHarnessJob {
       var discovery = new AppForgeRecipeDiscovery(context);
       discovery.requireMatch(inventory, selected, choice, receipt.sha256());
       return discovery.verifySkill(choice);
-    }, request, replans, change, cancellation);
+    }, model, change, cancellation);
   }
 
   public Plan analyzeDocument(Uri uri, Cancellation cancellation) throws Exception {
     return analyze(() -> new AppForgeApkStore(context).importDocument(context, uri, MAX_APK_BYTES),
-        null, null, null, 0, Change.AD, cancellation);
+        null, null, null, Change.AD, cancellation);
   }
 
   private interface SkillLoader {
@@ -227,13 +251,14 @@ public final class AppForgeHarnessJob {
   }
 
   private Plan analyze(java.util.concurrent.Callable<AppForgeApkStore.Receipt> snapshot,
-      AppForgeRecipeDiscovery.Choice choice, SkillLoader loader, String request, int replans,
+      AppForgeRecipeDiscovery.Choice choice, SkillLoader loader, ModelPlan model,
       Change change, Cancellation cancellation)
       throws Exception {
     begin();
     UUID tracked = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("分析 APK")) {
       requireHarness();
+      cancellation.check();
       byte[] builtin = choice == null ? builtinSkill(change) : null;
       String name = choice == null ? change.skill : choice.version().name();
       String version = choice == null ? AppForgeHarnessHistory.documentVersion(AppForgeFixturePatch.digest(builtin))
@@ -245,6 +270,8 @@ public final class AppForgeHarnessJob {
       tracked = receipt.taskId();
       cancellation.check();
       if (!SOURCE.equals(receipt.packageName())) throw new IOException("APPFORGE_HARNESS_FIXTURE_UNSUPPORTED");
+      if (model != null && model.previous != null && !model.previousInput.equals(receipt.sha256()))
+        throw new IOException("APPFORGE_HARNESS_INPUT_CHANGED");
       byte[] skill = choice == null ? builtin : loader.load(receipt);
       UUID run = UUID.randomUUID();
       Path work = work(run);
@@ -257,8 +284,9 @@ public final class AppForgeHarnessJob {
       Files.createDirectories(document.getParent());
       Files.write(document, skill, StandardOpenOption.CREATE_NEW);
       JSONObject result;
-      if (request == null) {
-        result = invoke("analyze", run, receipt.sha256(), null, choice, null, change, cancellation);
+      ModelPlan continuation = null;
+      if (model == null) {
+        result = invoke("analyze", run, receipt.sha256(), null, choice, null, null, change, cancellation);
       } else {
         var key = new ConfigStore(context).readApiKey();
         if (!key.usable()) throw new IOException("APPFORGE_MODEL_KEY_UNAVAILABLE");
@@ -267,10 +295,12 @@ public final class AppForgeHarnessJob {
         copyAsset("appforge-patch-planner.mjs", work.resolve("appforge-patch-planner.mjs"));
         copyAsset(MODEL_SDK, work.resolve(MODEL_SDK));
         result = invoke("analyze", run, receipt.sha256(), null, choice,
-            new ModelInput(request, key.requireValue(), replans), change, cancellation);
+            new ModelInput(model.request, key.requireValue(), model.remaining), model.previous, change, cancellation);
+        int remaining = remainingReplans(model.remaining, result.opt("replansUsed"));
+        continuation = new ModelPlan(model.selected, model.request, remaining, model.previous, model.previousInput);
       }
       String digest = result.getString("digest");
-      var plan = new Plan(receipt.taskId(), run, receipt.sha256(), digest, choice, request != null, change);
+      var plan = new Plan(receipt.taskId(), run, receipt.sha256(), digest, choice, change, continuation);
       verifyPlan(plan);
       cancellation.seal();
       record(tracked, Phase.REVIEW, "", digest);
@@ -292,7 +322,33 @@ public final class AppForgeHarnessJob {
     }
   }
 
-  public Artifact approveAndBuild(Plan plan, Cancellation cancellation) throws Exception {
+  public BuildResult approveOrReplan(Plan plan, Cancellation cancellation) throws Exception {
+    try {
+      return new BuildResult(approveAndBuild(plan, cancellation), null);
+    } catch (IOException failure) {
+      if (!canReplanBuild(plan.remainingReplans(), failure.getMessage())) throw failure;
+      cancellation.check();
+      var previous = readHistory(plan.taskId());
+      if (previous.latest().phase() != Phase.FAILED || !BUILD_REBUILD_FAILED.equals(previous.latest().code()))
+        throw failure;
+      var model = new ModelPlan(plan.model().selected, plan.model().request, plan.remainingReplans() - 1,
+          plan.taskId(), plan.inputSha());
+      Plan next = analyzeInstalled(new AppForgeAppInventory(context), model.selected, null, model, Change.AD, cancellation);
+      return new BuildResult(null, next);
+    }
+  }
+
+  static boolean canReplanBuild(int remaining, String code) {
+    return remaining > 0 && remaining <= MAX_MODEL_REPLANS && BUILD_REBUILD_FAILED.equals(code);
+  }
+
+  static int remainingReplans(int budget, Object used) throws IOException {
+    if (budget < 0 || budget > MAX_MODEL_REPLANS || !(used instanceof Integer count) || count < 0 || count > budget)
+      throw new IOException("APPFORGE_MODEL_PLAN_INVALID");
+    return budget - count;
+  }
+
+  private Artifact approveAndBuild(Plan plan, Cancellation cancellation) throws Exception {
     begin();
     UUID tracked = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("按已批准计划重建 APK")) {
@@ -308,7 +364,7 @@ public final class AppForgeHarnessJob {
       Files.write(dir.resolve(APPROVED_PLAN), approvedPlan, StandardOpenOption.CREATE_NEW);
       decide(plan, "APPROVED");
       JSONObject result = invoke("build", plan.runId(), plan.inputSha(), plan.digest(), plan.choice(), null,
-          plan.change(), cancellation);
+          plan.replannedFrom(), plan.change(), cancellation);
       Path unsigned = work(plan.runId()).resolve("rebuilt.apk");
       if (!plan.digest().equals(result.getString("approval"))
           || !hash(unsigned).equals(result.getString("unsignedSha")))
@@ -543,12 +599,16 @@ public final class AppForgeHarnessJob {
     Path file = work(plan.runId()).resolve("plan.json");
     byte[] bytes = Files.readAllBytes(file);
     var decoded = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+    UUID previous = plan.replannedFrom();
     if (!AppForgeFixturePatch.digest(bytes).equals(plan.digest())
         || !plan.skillName().equals(decoded.optString("skill"))
         || !(plan.choice() == null ? "" : plan.choice().binding()).equals(decoded.optString("binding"))
         || !SOURCE.equals(decoded.optString("sourcePackage")) || !plan.change().target().equals(decoded.optString("targetPackage"))
         || !plan.inputSha().equals(decoded.optString("inputSha"))
         || !(plan.modelPlanned() ? "deepseek" : "").equals(decoded.optString("planner"))
+        || (previous == null ? decoded.has("replanOf") || decoded.has("previousFailure")
+            : !previous.toString().equals(decoded.optString("replanOf"))
+                || !BUILD_REBUILD_FAILED.equals(decoded.optString("previousFailure")))
         || !plan.change().matches(decoded.optString("recipe"), decoded.opt("targetPackage"),
             decoded.opt("resource"), decoded.opt("before"), decoded.opt("after")))
       throw new IOException("APPFORGE_HARNESS_APPROVAL_MISMATCH");
@@ -558,9 +618,11 @@ public final class AppForgeHarnessJob {
   private record ModelInput(String request, String apiKey, int replans) {}
 
   private JSONObject invoke(String phase, UUID id, String inputSha, String digest,
-      AppForgeRecipeDiscovery.Choice choice, ModelInput model, Change change, Cancellation cancellation) throws Exception {
+      AppForgeRecipeDiscovery.Choice choice, ModelInput model, UUID previous, Change change,
+      Cancellation cancellation) throws Exception {
     String directory = "/root/" + JOBS + "/" + id;
-    String command = "APPFORGE_FIXTURE_CHANGE=" + (change == Change.LABEL ? "label " : "ad ")
+    String command = REPLAN_OF + "=" + ShellQuote.arg(previous == null ? "" : previous.toString()) + " "
+        + "APPFORGE_FIXTURE_CHANGE=" + (change == Change.LABEL ? "label " : "ad ")
         + "APPFORGE_TARGET_PACKAGE=" + ShellQuote.arg(change.target())
         + " node " + ShellQuote.arg(directory + "/" + RUNNER) + " " + ShellQuote.arg(phase)
         + " " + ShellQuote.arg(directory) + " " + ShellQuote.arg(inputSha)
