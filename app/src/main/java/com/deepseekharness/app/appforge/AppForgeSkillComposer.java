@@ -114,6 +114,13 @@ public final class AppForgeSkillComposer {
             || !Files.isRegularFile(path.resolve(OUTPUT).resolve(AppForgeHarnessJob.APPROVED_PLAN), LinkOption.NOFOLLOW_LINKS))
           continue;
         String name = path.getFileName().toString();
+        try {
+          var plan = BackupJson.read(read(path.resolve(OUTPUT).resolve(AppForgeHarnessJob.APPROVED_PLAN), RECORD_LIMIT),
+              RECORD_LIMIT);
+          if (AppForgeHarnessJob.LABEL_TARGET.equals(plan.get("targetPackage"))) continue;
+        } catch (IOException invalid) {
+          // 保留已有任务入口，由草稿生成页报告证据缺失或失配。
+        }
         if (name.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")) result.add(UUID.fromString(name));
         if (result.size() == 128) break;
       }
@@ -145,7 +152,7 @@ public final class AppForgeSkillComposer {
         || !Long.valueOf(1).equals(metadata.get("versionCode"))
         || !"EXTRACTED".equals(metadata.get("state"))
         || !AppForgeHarnessJob.SOURCE.equals(plan.get("sourcePackage"))
-        || !AppForgeHarnessJob.supportedTarget(plan.get("targetPackage"))
+        || !AppForgeHarnessJob.supportedAdTarget(plan.get("targetPackage"))
         || !"appforge-fixture-ad-v1".equals(plan.get("recipe"))
         || !AppForgeHarnessJob.AD_RESOURCE.equals(plan.get("resource"))
         || !Boolean.TRUE.equals(plan.get("before")) || !Boolean.FALSE.equals(plan.get("after"))

@@ -3,5 +3,6 @@
     <queries>
         <package android:name="cn.appforge.sprint1.adpatched" />
         <package android:name="cn.appforge.sprint1.adpatched.standard" />
+        <package android:name="cn.appforge.sprint1.labelpatched" />
     </queries>
 </manifest>

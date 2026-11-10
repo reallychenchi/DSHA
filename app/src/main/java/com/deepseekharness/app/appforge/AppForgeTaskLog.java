@@ -157,21 +157,22 @@ public final class AppForgeTaskLog {
       String decision = new String(fs.small(decisionFile, 128), StandardCharsets.UTF_8);
       var plan = BackupJson.read(bytes, PLAN_LIMIT);
       String target = BackupJson.string(plan, "targetPackage");
+      String recipe = BackupJson.string(plan, "recipe");
+      var change = AppForgeHarnessJob.Change.LABEL.recipe.equals(recipe)
+          ? AppForgeHarnessJob.Change.LABEL : AppForgeHarnessJob.Change.AD;
       if (!("APPROVED\n" + digest).equals(decision)
           || task.events().stream().noneMatch(event -> event.phase() == Phase.REVIEW
               && digest.equals(event.sha()))
           || !task.inputSha().equals(plan.get("inputSha")) || !task.skill().equals(plan.get("skill"))
-          || !AppForgeHarnessJob.RECIPE.equals(plan.get("recipe"))
           || !AppForgeHarnessJob.SOURCE.equals(plan.get("sourcePackage"))
-          || !AppForgeHarnessJob.supportedTarget(target)
           || (task.output() != null && !task.output().packageName().equals(target))
-          || !AppForgeHarnessJob.AD_RESOURCE.equals(plan.get("resource"))
-          || !Boolean.TRUE.equals(plan.get("before")) || !Boolean.FALSE.equals(plan.get("after")))
+          || (change == AppForgeHarnessJob.Change.LABEL && !change.skill.equals(task.skill()))
+          || !change.matches(recipe, target, plan.get("resource"), plan.get("before"), plan.get("after")))
         throw new IOException("APPFORGE_LOG_PLAN_MISMATCH");
       return ordered(Map.of(
-          "sha256", digest, "recipe", AppForgeHarnessJob.RECIPE,
+          "sha256", digest, "recipe", change.recipe,
           "sourcePackage", AppForgeHarnessJob.SOURCE, "targetPackage", target,
-          "resource", AppForgeHarnessJob.AD_RESOURCE, "before", true, "after", false));
+          "resource", change.resource, "before", change.before, "after", change.after));
     } catch (IOException invalid) {
       // 计划证据不可读或失配时，仍可导出任务和安装回执。
       return Map.of("errorCode", "APPFORGE_LOG_PLAN_UNVERIFIED");

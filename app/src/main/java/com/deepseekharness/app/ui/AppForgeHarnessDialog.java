@@ -120,6 +120,18 @@ final class AppForgeHarnessDialog {
     });
   }
 
+  static void renameFixture(AppCompatActivity activity, AppForgeAppInventory inventory,
+      AppForgeAppInventory.Entry selected) {
+    if (!AppForgeHarnessJob.SOURCE.equals(selected.packageName())) {
+      message(activity, selected.label(), UiText.choose("名称修改仅支持自有广告夹具。",
+          "Renaming supports the self-owned ad fixture only."));
+      return;
+    }
+    var job = new AppForgeHarnessJob(activity);
+    runTask(activity, UiText.choose("正在分析应用名称", "Analyzing application label"),
+        cancellation -> job.analyzeLabel(inventory, selected, cancellation), plan -> review(activity, job, plan));
+  }
+
   static void requestModelPlan(AppCompatActivity activity, AppForgeAppInventory inventory,
       AppForgeAppInventory.Entry selected) {
     if (!AppForgeHarnessJob.SOURCE.equals(selected.packageName())) {
@@ -203,12 +215,15 @@ final class AppForgeHarnessDialog {
   }
 
   private static void review(AppCompatActivity activity, AppForgeHarnessJob job, AppForgeHarnessJob.Plan plan) {
+    boolean label = plan.change() == AppForgeHarnessJob.Change.LABEL;
     Runnable cancel = () -> work(activity, () -> {
       job.cancel(plan);
       return plan.taskId();
-    }, id -> message(activity, UiText.choose("已取消广告改造", "Ad modification cancelled"), id.toString()));
+    }, id -> message(activity, label ? UiText.choose("已取消改名", "Rename cancelled")
+        : UiText.choose("已取消广告改造", "Ad modification cancelled"), id.toString()));
     new DshaDialogBuilder(activity)
-        .setTitle(UiText.choose("审核 Harness 去广告计划", "Review Harness ad-removal plan"))
+        .setTitle(label ? UiText.choose("审核应用名称修改", "Review application label change")
+            : UiText.choose("审核 Harness 去广告计划", "Review Harness ad-removal plan"))
         .setMessage(planSummary(plan))
         .setNegativeButton(android.R.string.cancel, (dialog, which) -> cancel.run())
         .setOnCancelListener(dialog -> cancel.run())
@@ -219,37 +234,44 @@ final class AppForgeHarnessDialog {
   }
 
   private static String planSummary(AppForgeHarnessJob.Plan plan) {
+    var change = plan.change();
+    boolean label = change == AppForgeHarnessJob.Change.LABEL;
+    String file = label ? "AndroidManifest.xml · " : "res/values/bools.xml · ";
     return plan.skillName() + "\n"
         + (plan.modelPlanned() ? UiText.choose("计划来源：DeepSeek\n", "Plan source: DeepSeek\n") : "")
         + (plan.choice() == null ? "" : plan.choice().recipe().id() + "\n")
-        + AppForgeHarnessJob.SOURCE + "\n→ " + AppForgeHarnessJob.targetPackage() + "\n\n"
+        + AppForgeHarnessJob.SOURCE + "\n→ " + change.target() + "\n\n"
         + UiText.choose("修改范围\n", "Changes\n")
-        + "res/values/bools.xml · " + AppForgeHarnessJob.AD_RESOURCE + ": true → false\n"
+        + file + change.resource + " · " + change.before + " → " + change.after + "\n"
         + UiText.choose("AndroidManifest.xml · 改为共存包名。只改工作副本，原版保留。\n\n",
             "AndroidManifest.xml · Set a side-by-side package name. Changes are limited to the working copy.\n\n")
         + UiText.choose("工具与权限\n已用 JADX、Apktool 和 AAPT2 分析。批准后本机用 Apktool 和 AAPT2 重建，再由 AppForge 对齐、签名并校验。"
                 + "构建无需联网或 Root，安装需要另行授权和系统确认。\n\n",
             "Tools and permissions\nJADX, Apktool, and AAPT2 checked the input. After approval, Apktool and AAPT2 rebuild it locally, "
                 + "then AppForge aligns, signs, and verifies it. Building needs no network or root. Installation requires separate authorization and Android confirmation.\n\n")
-        + UiText.choose("预期与失败处理\n改造包应保留正文并隐藏广告横幅，效果需安装后对照。资源或包身份不匹配时停止，未通过校验的产物不能安装。\n\n",
+        + (label ? UiText.choose("预期效果\n应用列表显示新名称，正文和广告横幅保留。请安装后对照。\n\n",
+            "Expected result\nThe launcher shows the new label. Check that the article and banner remain visible after installation.\n\n")
+            : UiText.choose("预期与失败处理\n改造包应保留正文并隐藏广告横幅，效果需安装后对照。资源或包身份不匹配时停止，未通过校验的产物不能安装。\n\n",
             "Expected result and failures\nThe variant should keep the article and hide the ad banner. Compare both apps after installation. "
-                + "A resource or package mismatch stops the task. An unverified APK cannot be installed.\n\n")
+                + "A resource or package mismatch stops the task. An unverified APK cannot be installed.\n\n"))
         + plan.taskId() + "\n" + UiText.choose("输入 SHA-256 ", "Input SHA-256 ") + plan.inputSha()
         + "\n" + UiText.choose("计划 SHA-256 ", "Plan SHA-256 ") + plan.digest();
   }
 
   private static void ready(AppCompatActivity activity, AppForgeHarnessJob.Artifact artifact) {
-    new DshaDialogBuilder(activity)
+    boolean label = AppForgeHarnessJob.LABEL_TARGET.equals(artifact.targetPackage());
+    var dialog = new DshaDialogBuilder(activity)
         .setTitle(UiText.choose("Harness 改造包已签名", "Harness APK signed"))
         .setMessage("READY_TO_INSTALL\n" + artifact.targetPackage() + "\n"
             + UiText.choose("共存版已安装时，仅允许同签名、同版本更新。\n",
                 "An installed variant can only be updated with the same signer and version.\n")
             + artifact.taskId() + "\nSHA-256 " + artifact.sha())
-        .setNegativeButton(UiText.choose("生成 Skill 草稿", "Compose Skill draft"),
-            (dialog, which) -> AppForgeDraftActivity.open(activity, artifact.taskId()))
-        .setPositiveButton(UiText.choose("安装去广告共存版", "Install side-by-side variant"),
-            (dialog, which) -> AppForgeHarnessInstallActivity.open(activity, artifact.taskId()))
-        .show();
+        .setPositiveButton(label ? UiText.choose("安装改名共存版", "Install renamed variant")
+            : UiText.choose("安装去广告共存版", "Install side-by-side variant"),
+            (ignored, which) -> AppForgeHarnessInstallActivity.open(activity, artifact.taskId()));
+    if (!label) dialog.setNegativeButton(UiText.choose("生成 Skill 草稿", "Compose Skill draft"),
+        (ignored, which) -> AppForgeDraftActivity.open(activity, artifact.taskId()));
+    dialog.show();
   }
 
   private static <T> void work(AppCompatActivity activity, Callable<T> action, Consumer<T> done) {
@@ -335,11 +357,11 @@ final class AppForgeHarnessDialog {
           UiText.choose("共存包名已被不同签名或版本占用，已停止安装。",
               "The variant package has a different signer or version. Installation was blocked.");
       case AppForgeHarnessJob.ANALYZE_RESOURCE_MISMATCH ->
-          UiText.choose("分析已停止。目标广告资源缺失或与配方不匹配。",
-              "Analysis stopped. The ad resource is missing or does not match the recipe.");
+          UiText.choose("分析已停止。目标资源缺失或与配方不匹配。",
+              "Analysis stopped. A target resource is missing or does not match the recipe.");
       case AppForgeHarnessJob.BUILD_RESOURCE_MISMATCH ->
-          UiText.choose("构建已停止。重新检查发现目标广告资源与配方不匹配。",
-              "Build stopped. The ad resource failed the recipe check.");
+          UiText.choose("构建已停止。重新检查发现目标资源与配方不匹配。",
+              "Build stopped. A target resource failed the recipe check.");
       case AppForgeHarnessJob.BUILD_AAPT2_UNAVAILABLE ->
           UiText.choose("此设备未能运行包内 AAPT2。构建已停止，可从任务记录导出日志。",
               "The bundled AAPT2 could not run on this device. Build stopped. Export the log from task history.");

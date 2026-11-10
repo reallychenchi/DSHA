@@ -43,9 +43,11 @@ public final class AppForgeHarnessJob {
   public static final String AD_RESOURCE = "fixture_ad_enabled";
   static final String LEGACY_TARGET = "cn.appforge.sprint1.adpatched";
   static final String STANDARD_TARGET = LEGACY_TARGET + ".standard";
+  public static final String LABEL_TARGET = "cn.appforge.sprint1.labelpatched";
   static final String RECIPE = "appforge-fixture-ad-v1";
   private static final String SKILL = "apk-ad-removal";
   private static final String BUILTIN_SKILL = "appforge-apk-ad-removal.SKILL.md";
+  private static final String LABEL_SKILL_ASSET = "appforge-apk-label.SKILL.md";
   private static final String RUNNER = "appforge-harness.mjs";
   private static final String MARKER = "APPFORGE_HARNESS ";
   private static final String MODEL_ERROR = "APPFORGE_HARNESS_MODEL_ERROR ";
@@ -70,10 +72,37 @@ public final class AppForgeHarnessJob {
   private static boolean running;
   private final Context context;
 
+  public enum Change {
+    AD(RECIPE, SKILL, AD_RESOURCE, true, false),
+    LABEL("appforge-fixture-label-v1", "apk-label", "android:label",
+        "AppForge Ad Fixture", "AppForge Renamed Fixture");
+
+    public final String recipe, skill, resource;
+    public final Object before, after;
+
+    Change(String recipe, String skill, String resource, Object before, Object after) {
+      this.recipe = recipe;
+      this.skill = skill;
+      this.resource = resource;
+      this.before = before;
+      this.after = after;
+    }
+
+    public String target() {
+      return this == LABEL ? LABEL_TARGET : targetPackage();
+    }
+
+    boolean matches(String recipe, Object target, Object resource, Object before, Object after) {
+      return this.recipe.equals(recipe) && this.resource.equals(resource)
+          && this.before.equals(before) && this.after.equals(after)
+          && (this == LABEL ? LABEL_TARGET.equals(target) : supportedAdTarget(target));
+    }
+  }
+
   public record Plan(UUID taskId, UUID runId, String inputSha, String digest,
-      AppForgeRecipeDiscovery.Choice choice, boolean modelPlanned) {
+      AppForgeRecipeDiscovery.Choice choice, boolean modelPlanned, Change change) {
     public String skillName() {
-      return choice == null ? SKILL : choice.version().name();
+      return choice == null ? change.skill : choice.version().name();
     }
   }
   public record Artifact(UUID taskId, String inputSha, String sha, String targetPackage) {}
@@ -83,6 +112,10 @@ public final class AppForgeHarnessJob {
   }
 
   static boolean supportedTarget(Object target) {
+    return supportedAdTarget(target) || LABEL_TARGET.equals(target);
+  }
+
+  static boolean supportedAdTarget(Object target) {
     return LEGACY_TARGET.equals(target) || STANDARD_TARGET.equals(target);
   }
   public static final class Cancelled extends IOException {
@@ -153,7 +186,12 @@ public final class AppForgeHarnessJob {
 
   public Plan analyze(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
       AppForgeRecipeDiscovery.Choice choice, Cancellation cancellation) throws Exception {
-    return analyzeInstalled(inventory, selected, choice, null, 0, cancellation);
+    return analyzeInstalled(inventory, selected, choice, null, 0, Change.AD, cancellation);
+  }
+
+  public Plan analyzeLabel(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
+      Cancellation cancellation) throws Exception {
+    return analyzeInstalled(inventory, selected, null, null, 0, Change.LABEL, cancellation);
   }
 
   public Plan analyzeWithModel(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
@@ -162,11 +200,11 @@ public final class AppForgeHarnessJob {
         || request.getBytes(StandardCharsets.UTF_8).length > 1024
         || replans < 0 || replans > MAX_MODEL_REPLANS)
       throw new IOException("APPFORGE_MODEL_PLAN_INPUT");
-    return analyzeInstalled(inventory, selected, null, request, replans, cancellation);
+    return analyzeInstalled(inventory, selected, null, request, replans, Change.AD, cancellation);
   }
 
   private Plan analyzeInstalled(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
-      AppForgeRecipeDiscovery.Choice choice, String request, int replans, Cancellation cancellation)
+      AppForgeRecipeDiscovery.Choice choice, String request, int replans, Change change, Cancellation cancellation)
       throws Exception {
     return analyze(() -> {
       if (!SOURCE.equals(selected.packageName()))
@@ -176,12 +214,12 @@ public final class AppForgeHarnessJob {
       var discovery = new AppForgeRecipeDiscovery(context);
       discovery.requireMatch(inventory, selected, choice, receipt.sha256());
       return discovery.verifySkill(choice);
-    }, request, replans, cancellation);
+    }, request, replans, change, cancellation);
   }
 
   public Plan analyzeDocument(Uri uri, Cancellation cancellation) throws Exception {
     return analyze(() -> new AppForgeApkStore(context).importDocument(context, uri, MAX_APK_BYTES),
-        null, null, null, 0, cancellation);
+        null, null, null, 0, Change.AD, cancellation);
   }
 
   private interface SkillLoader {
@@ -190,14 +228,14 @@ public final class AppForgeHarnessJob {
 
   private Plan analyze(java.util.concurrent.Callable<AppForgeApkStore.Receipt> snapshot,
       AppForgeRecipeDiscovery.Choice choice, SkillLoader loader, String request, int replans,
-      Cancellation cancellation)
+      Change change, Cancellation cancellation)
       throws Exception {
     begin();
     UUID tracked = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("分析 APK")) {
       requireHarness();
-      byte[] builtin = choice == null ? builtinSkill() : null;
-      String name = choice == null ? SKILL : choice.version().name();
+      byte[] builtin = choice == null ? builtinSkill(change) : null;
+      String name = choice == null ? change.skill : choice.version().name();
       String version = choice == null ? AppForgeHarnessHistory.documentVersion(AppForgeFixturePatch.digest(builtin))
           : AppForgeHarnessHistory.archiveVersion(choice.version().sha());
       var receipt = snapshot.call();
@@ -214,12 +252,13 @@ public final class AppForgeHarnessJob {
       Files.createDirectory(work);
       Files.copy(task(receipt.taskId()).resolve("input/base.apk"), work.resolve("input.apk"));
       copyAsset(RUNNER, work.resolve(RUNNER));
+      if (change == Change.LABEL) copyAsset("appforge-label-change.mjs", work.resolve("appforge-label-change.mjs"));
       Path document = skillDocument(work, name);
       Files.createDirectories(document.getParent());
       Files.write(document, skill, StandardOpenOption.CREATE_NEW);
       JSONObject result;
       if (request == null) {
-        result = invoke("analyze", run, receipt.sha256(), null, choice, null, cancellation);
+        result = invoke("analyze", run, receipt.sha256(), null, choice, null, change, cancellation);
       } else {
         var key = new ConfigStore(context).readApiKey();
         if (!key.usable()) throw new IOException("APPFORGE_MODEL_KEY_UNAVAILABLE");
@@ -228,10 +267,10 @@ public final class AppForgeHarnessJob {
         copyAsset("appforge-patch-planner.mjs", work.resolve("appforge-patch-planner.mjs"));
         copyAsset(MODEL_SDK, work.resolve(MODEL_SDK));
         result = invoke("analyze", run, receipt.sha256(), null, choice,
-            new ModelInput(request, key.requireValue(), replans), cancellation);
+            new ModelInput(request, key.requireValue(), replans), change, cancellation);
       }
       String digest = result.getString("digest");
-      var plan = new Plan(receipt.taskId(), run, receipt.sha256(), digest, choice, request != null);
+      var plan = new Plan(receipt.taskId(), run, receipt.sha256(), digest, choice, request != null, change);
       verifyPlan(plan);
       cancellation.seal();
       record(tracked, Phase.REVIEW, "", digest);
@@ -268,7 +307,8 @@ public final class AppForgeHarnessJob {
       Path dir = Files.createDirectory(task(plan.taskId()).resolve(OUTPUT_DIR));
       Files.write(dir.resolve(APPROVED_PLAN), approvedPlan, StandardOpenOption.CREATE_NEW);
       decide(plan, "APPROVED");
-      JSONObject result = invoke("build", plan.runId(), plan.inputSha(), plan.digest(), plan.choice(), null, cancellation);
+      JSONObject result = invoke("build", plan.runId(), plan.inputSha(), plan.digest(), plan.choice(), null,
+          plan.change(), cancellation);
       Path unsigned = work(plan.runId()).resolve("rebuilt.apk");
       if (!plan.digest().equals(result.getString("approval"))
           || !hash(unsigned).equals(result.getString("unsignedSha")))
@@ -279,7 +319,7 @@ public final class AppForgeHarnessJob {
       if (!hash(staged).equals(result.getString("unsignedSha")))
         throw new IOException("APPFORGE_HARNESS_ARTIFACT_MISMATCH");
       Path signed = dir.resolve("signed.apk");
-      String target = targetPackage();
+      String target = plan.change().target();
       var signature = AppForgeSigning.signHarnessVariant(staged, signed, target);
       String sha = signature.apkSha256();
       verifySource(plan.taskId(), plan.inputSha());
@@ -504,13 +544,13 @@ public final class AppForgeHarnessJob {
     byte[] bytes = Files.readAllBytes(file);
     var decoded = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
     if (!AppForgeFixturePatch.digest(bytes).equals(plan.digest())
-        || !RECIPE.equals(decoded.optString("recipe")) || !plan.skillName().equals(decoded.optString("skill"))
+        || !plan.skillName().equals(decoded.optString("skill"))
         || !(plan.choice() == null ? "" : plan.choice().binding()).equals(decoded.optString("binding"))
-        || !SOURCE.equals(decoded.optString("sourcePackage")) || !targetPackage().equals(decoded.optString("targetPackage"))
+        || !SOURCE.equals(decoded.optString("sourcePackage")) || !plan.change().target().equals(decoded.optString("targetPackage"))
         || !plan.inputSha().equals(decoded.optString("inputSha"))
         || !(plan.modelPlanned() ? "deepseek" : "").equals(decoded.optString("planner"))
-        || !AD_RESOURCE.equals(decoded.optString("resource"))
-        || !Boolean.TRUE.equals(decoded.opt("before")) || !Boolean.FALSE.equals(decoded.opt("after")))
+        || !plan.change().matches(decoded.optString("recipe"), decoded.opt("targetPackage"),
+            decoded.opt("resource"), decoded.opt("before"), decoded.opt("after")))
       throw new IOException("APPFORGE_HARNESS_APPROVAL_MISMATCH");
     return bytes;
   }
@@ -518,9 +558,10 @@ public final class AppForgeHarnessJob {
   private record ModelInput(String request, String apiKey, int replans) {}
 
   private JSONObject invoke(String phase, UUID id, String inputSha, String digest,
-      AppForgeRecipeDiscovery.Choice choice, ModelInput model, Cancellation cancellation) throws Exception {
+      AppForgeRecipeDiscovery.Choice choice, ModelInput model, Change change, Cancellation cancellation) throws Exception {
     String directory = "/root/" + JOBS + "/" + id;
-    String command = "APPFORGE_TARGET_PACKAGE=" + ShellQuote.arg(targetPackage())
+    String command = "APPFORGE_FIXTURE_CHANGE=" + (change == Change.LABEL ? "label " : "ad ")
+        + "APPFORGE_TARGET_PACKAGE=" + ShellQuote.arg(change.target())
         + " node " + ShellQuote.arg(directory + "/" + RUNNER) + " " + ShellQuote.arg(phase)
         + " " + ShellQuote.arg(directory) + " " + ShellQuote.arg(inputSha)
         + (digest == null ? "" : " " + ShellQuote.arg(digest));
@@ -595,8 +636,9 @@ public final class AppForgeHarnessJob {
     }
   }
 
-  private byte[] builtinSkill() throws IOException {
-    try (var input = context.getAssets().open(BUILTIN_SKILL); var output = new ByteArrayOutputStream()) {
+  private byte[] builtinSkill(Change change) throws IOException {
+    String asset = change == Change.LABEL ? LABEL_SKILL_ASSET : BUILTIN_SKILL;
+    try (var input = context.getAssets().open(asset); var output = new ByteArrayOutputStream()) {
       FileUtils.copy(input, output);
       return output.toByteArray();
     }
@@ -610,7 +652,7 @@ public final class AppForgeHarnessJob {
     var choice = plan.choice();
     String version;
     if (choice == null) {
-      version = AppForgeHarnessHistory.documentVersion(hash(skillDocument(work(plan.runId()), SKILL)));
+      version = AppForgeHarnessHistory.documentVersion(hash(skillDocument(work(plan.runId()), plan.skillName())));
     } else {
       new AppForgeRecipeDiscovery(context).verifySkill(choice);
       version = AppForgeHarnessHistory.archiveVersion(choice.version().sha());

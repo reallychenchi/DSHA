@@ -175,7 +175,8 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
       openVariant.setOnClickListener(canCheck ? v -> openVariant(current.attempt()) : null);
       recordRuntime.setVisibility(canCheck ? android.view.View.VISIBLE : android.view.View.GONE);
       recordRuntime.setEnabled(canCheck);
-      recordRuntime.setOnClickListener(canCheck ? v -> reviewRuntime(current.attempt()) : null);
+      recordRuntime.setOnClickListener(canCheck ? v -> reviewRuntime(current.attempt(),
+          AppForgeHarnessJob.LABEL_TARGET.equals(current.targetPackage())) : null);
     });
   }
 
@@ -246,20 +247,22 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
     });
   }
 
-  private void reviewRuntime(UUID id) {
+  private void reviewRuntime(UUID id, boolean label) {
     if (busy || attempt != null || !AppForgeAccess.allowsWorkbench()) return;
     var results = AppForgeHarnessInstall.RuntimeResult.values();
-    String[] labels = java.util.Arrays.stream(results).map(this::runtimeLabel).toArray(String[]::new);
+    String[] labels = java.util.Arrays.stream(results).map(result -> runtimeLabel(result, label)).toArray(String[]::new);
     new DshaDialogBuilder(this).setTitle(t("你实际观察到的结果", "What did you observe?"))
         .setItems(labels, (dialog, which) -> confirmRuntime(id, results[which], labels[which]))
         .setNegativeButton(android.R.string.cancel, null).show();
   }
 
-  private String runtimeLabel(AppForgeHarnessInstall.RuntimeResult result) {
+  private String runtimeLabel(AppForgeHarnessInstall.RuntimeResult result, boolean label) {
     return switch (result) {
       case START_FAILED -> t("无法启动", "Could not open the app");
       case STARTED -> t("能启动，尚未核对效果", "Opened, effect not checked");
-      case EFFECT_PASSED -> t("正文正常，广告横幅消失", "Article visible, banner gone");
+      case EFFECT_PASSED -> label
+          ? t("显示新名称，正文和广告横幅保留", "New label, article and banner visible")
+          : t("正文正常，广告横幅消失", "Article visible, banner gone");
       case EFFECT_FAILED -> t("能启动，效果未达预期", "Opened, expected effect was not observed");
     };
   }

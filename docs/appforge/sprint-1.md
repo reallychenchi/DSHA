@@ -112,6 +112,12 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 对带有可复核审批的失败或中断夹具任务，在「任务记录 → 导出日志或重建资料 → 审核重建资料 ZIP」可导出 `original.apk` 和含批准改动摘要及失败原因的 `task-log.json`。界面展示输入与 ZIP 摘要，确认后进入系统文件选择器。写入前重算并比对获批 ZIP 摘要，写入后读回逐字节比对。导出的原始 APK 供授权环境重建。临时解包目录、改造产物与签名材料均不打包。普通 JSON 日志保持单独入口。
 - 重建资料候选的 Standard 离线构建通过。JVM 回归 57 项通过、6 项跳过，任务日志 6 项全部通过，覆盖 ZIP 内容及重复生成的摘要一致、原始 APK 摘要失配和审批证据失配。构建和测试记录位于本地 `build/appforge/rebuild-export/`。真机系统文件选择器保存及读回仍待验证。
 
+## F04 自有夹具名称替换
+
+- 从「AppForge 工作台 → 应用 → 修改自有夹具名称」选择广告夹具。审核把 `AppForge Ad Fixture` 改为 `AppForge Renamed Fixture` 的固定计划，以及独立共存包名 `cn.appforge.sprint1.labelpatched`。任务沿用 Harness 的输入校验、审批、重建、签名、安装回执与脱敏日志。该计划在安装后核对应用名称、正文和广告横幅。Skill 草稿生成仍覆盖去广告任务。
+- 宿主从自有夹具解包，用实际名称修改模块处理清单后重建。验证应用名和包名、广告开关仍为 `true`、DEX 与原版逐字节一致、原版摘要一致。使用临时 QA 证书的宿主 APK 通过 16 KiB 对齐和 v2 签名检查。证据在本地 `build/appforge/fixture-label/`。Android 端从审批到系统安装与名称、正文和横幅的效果验证仍待完成。
+- Standard AppForge 离线候选构建通过。JVM 回归 58 项通过、6 项跳过，覆盖改名与去广告的审批类型、共存包名和日志分离。
+
 ## F03 自有夹具的模型规划
 
 - AppForge 工作台的「用 DeepSeek 生成 APK 计划」入口从已安装列表选择自有广告夹具。原生界面在提交前说明发送范围，用户主动确认后才读取已配置的 DeepSeek API Key。Harness 先本地核对 APK、资源值和夹具代码，再发送需求、资源名、当前值和预期效果。模型会话只发送一次请求，无工具可用；APK、反编译文件和任务路径不进入模型请求。

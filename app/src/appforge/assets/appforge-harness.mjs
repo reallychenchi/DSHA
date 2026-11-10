@@ -9,19 +9,25 @@ import { promisify } from 'node:util';
 const exec = promisify(execFile);
 const sourcePackage = 'cn.appforge.sprint1.adfixture';
 const legacyTarget = 'cn.appforge.sprint1.adpatched';
+const labelTarget = 'cn.appforge.sprint1.labelpatched';
+const changeMode = process.env.APPFORGE_FIXTURE_CHANGE ?? 'ad';
+const renameLabel = changeMode === 'label';
 const targetPackage = process.env.APPFORGE_TARGET_PACKAGE ?? legacyTarget;
-if (targetPackage !== legacyTarget && targetPackage !== legacyTarget + '.standard')
+if (!['ad', 'label'].includes(changeMode) || (renameLabel
+  ? targetPackage !== labelTarget : targetPackage !== legacyTarget && targetPackage !== legacyTarget + '.standard'))
   throw Error('APPFORGE_HARNESS_TARGET_PACKAGE');
+const labelPatch = renameLabel ? await import('./appforge-label-change.mjs') : null;
 const resource = 'fixture_ad_enabled';
 const mismatchReceipt = 'APPFORGE_HARNESS_RECIPE_MISMATCH';
-const recipe = 'appforge-fixture-ad-v1';
+const recipe = renameLabel ? 'appforge-fixture-label-v1' : 'appforge-fixture-ad-v1';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const hex = /^[a-f0-9]{64}$/;
 const [phase, directory, expected, approval, importedSkill, binding] = process.argv.slice(2);
-const skillName = importedSkill ?? 'apk-ad-removal';
+const skillName = importedSkill ?? (renameLabel ? 'apk-label' : 'apk-ad-removal');
 if (!['analyze', 'build'].includes(phase)
     || !/^\/root\/\.appforge-jobs\/[a-f0-9-]{36}$/.test(directory) || !hex.test(expected)
     || (phase === 'build' ? !hex.test(approval) : approval !== (importedSkill ? '-' : undefined))
+    || (renameLabel && importedSkill !== undefined)
     || (importedSkill ? !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(importedSkill) || importedSkill.length > 64
         || !/^[a-f0-9]{64}:[a-f0-9]{64}:[a-f0-9]{64}$/.test(binding) : binding !== undefined))
   throw Error('APPFORGE_HARNESS_ARGUMENTS');
@@ -48,6 +54,8 @@ const modelReplans = process.env.APPFORGE_PATCH_MODEL_REPLANS;
 delete process.env.APPFORGE_PATCH_MODEL_KEY;
 delete process.env.APPFORGE_PATCH_MODEL_REQUEST;
 delete process.env.APPFORGE_PATCH_MODEL_REPLANS;
+if (renameLabel && modelKey) throw Error('APPFORGE_HARNESS_ARGUMENTS');
+const requestedChange = labelPatch?.labelChange ?? { resource, before: true, after: false };
 const maxInputBytes = 8 * 1024 * 1024;
 const toolDigests = {
   'jre/bin/java': '7ef33df66f5d7cc1f5c9b2984b3d62eecc67e42fd4347066e106b5b3734c5477',
@@ -91,6 +99,7 @@ const apktool = (args, signal) => run(java, ['-jar', join(tools, 'lib/apktool.ja
 async function checkIdentity(apk, pkg, signal) {
   const info = await run(aapt, ['dump', 'badging', apk], signal);
   if (!info.includes(`package: name='${pkg}' versionCode='1'`)) throw Error('APPFORGE_HARNESS_APK_IDENTITY');
+  return info;
 }
 async function decode(name, signal) {
   const scratch = join(directory, name);
@@ -114,7 +123,7 @@ async function buildStep(code, signal, action) {
   }
 }
 
-function rejectAdFlag() {
+function rejectResource() {
   resourceMismatch = true;
   throw Error(mismatchReceipt);
 }
@@ -134,11 +143,11 @@ async function findAdFlag(tree) {
   const xml = await readBools(file);
   const definition = new RegExp(`name="${resource}"`, 'g');
   const original = `<bool name="${resource}">true</bool>`;
-  if ([...xml.matchAll(definition)].length !== 1 || !xml.includes(original)) rejectAdFlag();
+  if ([...xml.matchAll(definition)].length !== 1 || !xml.includes(original)) rejectResource();
   for (const entry of await readdir(res, { withFileTypes: true })) {
     if (entry.isDirectory() && entry.name.startsWith('values-')
         && [...(await readBools(join(res, entry.name, 'bools.xml'))).matchAll(definition)].length > 0)
-      rejectAdFlag();
+      rejectResource();
   }
   return { file, xml, old: original };
 }
@@ -179,6 +188,8 @@ try {
           await checkIdentity(input, sourcePackage, signal);
           const { tree } = await decode('analysis', signal);
           await findAdFlag(tree);
+          if (labelPatch && labelPatch.updateLabel(await readFile(join(tree, 'AndroidManifest.xml'), 'utf8')) === null)
+            rejectResource();
           const jadx = join(directory, 'analysis/jadx');
           await run(java, ['-cp', join(tools, 'lib/jadx.jar'), 'jadx.cli.JadxCLI',
             '--no-res', '--output-dir', jadx, input], signal);
@@ -186,7 +197,7 @@ try {
           if (!source.includes('Sponsored fixture banner') || !source.includes('AppForge article'))
             throw Error('APPFORGE_HARNESS_FIXTURE_CODE_MISMATCH');
           await inputDigest();
-          let change = { resource, before: true, after: false };
+          let change = requestedChange;
           if (modelKey) {
             try {
               if (!modelRequest?.trim() || Buffer.byteLength(modelRequest) > 1024)
@@ -219,8 +230,8 @@ try {
     console.log('APPFORGE_HARNESS ' + JSON.stringify({ phase, plan, digest: sha(await readFile(planFile)) }));
   } else {
     const bytes = await readFile(planFile);
-    const expectedPlan = { recipe, skill: skillName, sourcePackage, targetPackage, inputSha: expected, resource,
-      before: true, after: false, ...(JSON.parse(bytes).planner === 'deepseek' ? { planner: 'deepseek' } : {}),
+    const expectedPlan = { recipe, skill: skillName, sourcePackage, targetPackage, inputSha: expected, ...requestedChange,
+      ...(!renameLabel && JSON.parse(bytes).planner === 'deepseek' ? { planner: 'deepseek' } : {}),
       ...(binding ? { binding } : {}) };
     if (sha(bytes) !== approval || bytes.toString() !== JSON.stringify(expectedPlan))
       throw Error('APPFORGE_HARNESS_APPROVAL_MISMATCH');
@@ -230,9 +241,14 @@ try {
           await buildStep('AAPT2_UNAVAILABLE', signal, () => run(aapt, ['version'], signal));
           const { tree, framework } = await buildStep('DECODE_FAILED', signal, () => decode('build', signal));
           const flag = await findAdFlag(tree);
-          await writeFile(flag.file, flag.xml.replace(flag.old, flag.old.replace('>true<', '>false<')));
           const manifest = join(tree, 'AndroidManifest.xml');
-          const xml = await readFile(manifest, 'utf8');
+          let xml = await readFile(manifest, 'utf8');
+          if (labelPatch) {
+            xml = labelPatch.updateLabel(xml);
+            if (xml === null) rejectResource();
+          } else {
+            await writeFile(flag.file, flag.xml.replace(flag.old, flag.old.replace('>true<', '>false<')));
+          }
           const old = `package="${sourcePackage}"`;
           if (xml.split(old).length !== 2) throw Error('APPFORGE_HARNESS_MANIFEST_MISMATCH');
           await writeFile(manifest, xml.replace(old, `package="${targetPackage}"`));
@@ -240,10 +256,12 @@ try {
           await buildStep('REBUILD_FAILED', signal,
             () => apktool(['b', '-p', framework, '--aapt', aapt, '-o', apk, tree], signal));
           await buildStep('OUTPUT_CHECK_FAILED', signal, async () => {
-            await checkIdentity(apk, targetPackage, signal);
+            const info = await checkIdentity(apk, targetPackage, signal);
             const resources = await run(aapt, ['dump', 'resources', apk], signal);
-            if (!/bool\/fixture_ad_enabled[^\n]*\n[^\n]*false/.test(resources))
-              throw Error('APPFORGE_HARNESS_AD_FLAG_NOT_DISABLED');
+            const flagValue = /bool\/fixture_ad_enabled[^\n]*\n[^\n]*\b(true|false)\b/.exec(resources)?.[1];
+            if (flagValue !== (renameLabel ? 'true' : 'false')
+                || (renameLabel && !info.split('\n').includes(`application-label:'${requestedChange.after}'`)))
+              throw Error('APPFORGE_HARNESS_BUILD_OUTPUT_CHECK_FAILED');
           });
           await inputDigest();
           return { unsignedSha: sha(await readFile(apk)), approval };

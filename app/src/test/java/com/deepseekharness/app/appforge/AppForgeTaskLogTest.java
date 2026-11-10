@@ -161,6 +161,34 @@ public class AppForgeTaskLogTest {
   }
 
   @Test
+  public void labelApprovalAndAdApprovalKeepSeparateTargetsAndTypes() throws Exception {
+    UUID task = UUID.randomUUID();
+    var dir = temp.newFolder(task.toString());
+    var fs = new JvmBackupFileSystem();
+    var history = new AppForgeHarnessHistory(fs, temp.getRoot());
+    var label = AppForgeHarnessJob.Change.LABEL;
+    var ad = AppForgeHarnessJob.Change.AD;
+    byte[] plan = BackupJson.write(Map.of("inputSha", INPUT, "skill", label.skill, "recipe", label.recipe,
+        "sourcePackage", AppForgeHarnessJob.SOURCE, "targetPackage", label.target(),
+        "resource", label.resource, "before", label.before, "after", label.after), 4096);
+    String digest = AppForgeFixturePatch.digest(plan);
+    var output = Files.createDirectory(dir.toPath().resolve(AppForgeHarnessJob.OUTPUT_DIR));
+    Files.write(output.resolve(AppForgeHarnessJob.APPROVED_PLAN), plan);
+    Files.writeString(dir.toPath().resolve(AppForgeHarnessJob.DECISION), "APPROVED\n" + digest);
+    history.begin(task, INPUT, label.skill, VERSION);
+    history.advance(task, Phase.REVIEW, "", digest);
+    history.advance(task, Phase.BUILDING, "", "");
+    history.signed(task, ARTIFACT, new AppForgeHarnessHistory.Output(label.target(), SIGNER));
+    var projected = AppForgeTaskLog.approvedPlan(fs, dir, history.read(task));
+    assertEquals("AppForge Renamed Fixture", projected.get("after"));
+    assertEquals(AppForgeHarnessJob.LABEL_TARGET, projected.get("targetPackage"));
+    assertFalse(label.matches(label.recipe, AppForgeHarnessJob.STANDARD_TARGET, label.resource, label.before, label.after));
+    assertFalse(label.matches(label.recipe, label.target(), label.resource, true, false));
+    assertFalse(ad.matches(ad.recipe, label.target(), ad.resource, true, false));
+    assertTrue(ad.matches(ad.recipe, AppForgeHarnessJob.LEGACY_TARGET, ad.resource, true, false));
+  }
+
+  @Test
   public void failedBuildExportsVerifiedApprovalWithoutAnInstallableArtifact() throws Exception {
     UUID task = UUID.randomUUID();
     var dir = temp.newFolder(task.toString());
