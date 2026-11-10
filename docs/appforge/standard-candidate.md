@@ -124,6 +124,21 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 - 同一签名候选在独立 Android 15 arm64 模拟器完成中英文、日夜和四种尺寸/字号组合，共 16 组、64 个页签状态。组合为 360×720 dp / 1.0 倍、320×640 dp / 1.3 倍、320×400 dp / 1.0 倍和 320×400 dp / 1.3 倍。四个底部入口均可切换且点击区域不重叠，短屏页内按钮可滚动到完整可操作。现有 `LayoutAuditInstrumentation style` 未包含该页，因此本轮用同一非调试 APK 做独立布局验证。配置、点击区域及截图在本地 `build/appforge/workbench-layout-matrix/`。
 - 复查 OPPO 的应用页仍提示没有可见的其他应用，安装来源仍未授权。设备停在受限模式的「我的」页。模拟器布局验证不计入 E01 安装或去广告效果验收。
 
+## Android 15 模拟器冷启动对照
+
+- 在独立的 Android 15/API 35 arm64 模拟器上使用与 OPPO 相同摘要的 `AppForge-Standard-WorkbenchNavigation-QA-v2.apk`。通过 ADB 准备候选和自有原版夹具，并确认原版冷启动显示 `AppForge article` 和 `Sponsored fixture banner`。新共存包 `cn.appforge.sprint1.adpatched.standard` 尚未安装。
+- 断开模拟器默认网络后，从受限模式显式进入完全访问并部署包内环境。隔离试运行启动 PRoot 和 Node，系统 WebView `124.0.6367.219` 渲染出会话界面，但未通过网页与运行时的握手校验，最终报告 `TRIAL_TIMEOUT:RENDERING`。隔离进程随后退出。原始界面和截图保存在本地 `build/appforge/emulator-e01/`。
+- 同一模拟器恢复默认网络后，使用维护页重试，不清除应用数据、不替换 APK。试运行通过并进入完全访问主界面。此对照仍需在独立真机确认断网冷启动表现。
+- 宿主单独运行 `node tools/test-runtime-trial.mjs` 时，前四项通过，第五项因 macOS 缺少 `/usr/local/bin/node` 返回 `spawn-error_ENOENT`。宿主结果与 Android 的渲染阶段超时分别记录。
+
+### 同一候选的 E01 和 Recipe
+
+- DSH 就绪后，从工作台的已安装应用列表选择 `cn.appforge.sprint1.adfixture`。任务 `2f0b1b61-856a-4d54-b5dc-657469ce5149` 的输入摘要与原版一致。界面展示并批准 `fixture_ad_enabled: true → false`，随后产出签名共存包，SHA-256 为 `86c131c1664e9523c903c4306a7ff4e5a7255f3b0f863a0ecfc815e3db64fecf`。
+- 从安装页进入系统设置授权安装来源。第一次在 Android 系统安装器取消，目标仍未安装。第二次交给 `com.google.android.packageinstaller` 完成首次安装，同任务回执确认系统 APK 与签名产物摘要一致。将设备 APK 拉回，独立核对签名、16 KiB 对齐、广告资源值为 `false` 及 DEX 与原版字节一致。
+- 原版冷启动仍显示正文及横幅，从同一任务打开的共存包显示正文且无横幅。原版已安装 APK 的摘要保持不变。保存该次观察后，启动和效果都显示「人工确认通过」，对应 Recipe 草稿显示 `manualObservation=EFFECT_PASSED` 和 `adGoneVerified=true`。
+- 通过 Android 系统保存选择器导出任务 JSON 和组合 ZIP，宿主分别复核导出摘要。JSON 包含四个构建阶段、取消与安装两条回执及成功安装后的 `EFFECT_PASSED`。ZIP 仅含 `SKILL.md` 和 `recipes/owned-fixture-ad-off.json`，Recipe 记录 `testedDevices=1` 且不含任务 ID。JSON SHA-256 为 `b21c38ef7c375fc57793789560ea58b853013a18d37a06a413a226d43b684fc3`，ZIP SHA-256 为 `34241c7091a7a63fc457f59e6871fd38480ebdaec9995861963de0ad7a1dc71d`。AppForge 最后回到受限模式。
+- ADB 用于模拟器准备、界面操作和取证。OPPO 的同候选真机复验和 PRD 无调试验收仍待进行。
+
 ## 后续验收
 
 - 在 OPPO 的 AppForge 页面点「已安装应用 → 应用权限设置 → 权限管理 → 读取应用列表 → 允许」。返回 AppForge，确认应用列表出现自有广告夹具。ColorOS 若直接弹出「AppForge 需要读取应用列表」，可从弹窗授权。
