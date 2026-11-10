@@ -17,6 +17,7 @@ import android.widget.TextView;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
+import com.deepseekharness.app.appforge.AppForgeHarnessJob.Change;
 import com.deepseekharness.app.appforge.AppForgeSkillComposer;
 import com.deepseekharness.app.backup.BackupControl;
 import com.deepseekharness.app.backup.DocumentStreams;
@@ -158,8 +159,11 @@ public final class AppForgeDraftActivity extends AppCompatActivity {
           "Signature verified. Manual observation: the app could not open.");
       case STARTED -> t("签名校验通过。人工确认已启动，目标效果未测试。",
           "Signature verified. Launch manually confirmed. Target effect not tested.");
-      case EFFECT_PASSED -> t("签名校验通过。人工确认正文正常，广告横幅消失。",
-          "Signature verified. The article and banner removal were manually confirmed.");
+      case EFFECT_PASSED -> draft.change() == Change.LABEL
+          ? t("签名校验通过。人工确认应用已启动，桌面名称已修改。",
+              "Signature verified. Launch and the new launcher label were manually confirmed.")
+          : t("签名校验通过。人工确认正文正常，广告横幅消失。",
+              "Signature verified. The article and banner removal were manually confirmed.");
       case EFFECT_FAILED -> t("签名校验通过。人工确认已启动，目标效果未达预期。",
           "Signature verified. Launch manually confirmed. Target effect was not observed.");
     };

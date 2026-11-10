@@ -27,7 +27,6 @@ const skillName = importedSkill ?? (renameLabel ? 'apk-label' : 'apk-ad-removal'
 if (!['analyze', 'build'].includes(phase)
     || !/^\/root\/\.appforge-jobs\/[a-f0-9-]{36}$/.test(directory) || !hex.test(expected)
     || (phase === 'build' ? !hex.test(approval) : approval !== (importedSkill ? '-' : undefined))
-    || (renameLabel && importedSkill !== undefined)
     || (importedSkill ? !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(importedSkill) || importedSkill.length > 64
         || !/^[a-f0-9]{64}:[a-f0-9]{64}:[a-f0-9]{64}$/.test(binding) : binding !== undefined))
   throw Error('APPFORGE_HARNESS_ARGUMENTS');

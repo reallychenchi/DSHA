@@ -29,7 +29,12 @@ public final class AppForgeSkillComposer {
   private static final int RECORD_LIMIT = 16 * 1024;
   private static final int APK_LIMIT = 8 * 1024 * 1024;
   private static final String SKILL = "SKILL.md";
-  private static final String RECIPE = "recipes/owned-fixture-ad-off.json";
+  static final String AD_SKILL = "appforge-owned-ad-recipe";
+  static final String LABEL_SKILL = "appforge-owned-label-recipe";
+  private static final String AD_RECIPE_ID = "owned-fixture-ad-off";
+  private static final String LABEL_RECIPE_ID = "owned-fixture-label";
+  private static final String AD_RECIPE = "recipes/" + AD_RECIPE_ID + ".json";
+  private static final String LABEL_RECIPE = "recipes/" + LABEL_RECIPE_ID + ".json";
   private static final String OUTPUT = "harness-output";
   private static final String EDITS = "draft-edits.json";
   public static final int MAX_NOTES_BYTES = 4096;
@@ -45,13 +50,14 @@ public final class AppForgeSkillComposer {
     private static final Edits EMPTY = new Edits("", "");
   }
 
-  public record Draft(String skill, String recipe, RuntimeResult manualObservation, Edits edits) {
+  public record Draft(String skill, String recipe, RuntimeResult manualObservation, Edits edits,
+      AppForgeHarnessJob.Change change) {
     public Draft(String skill, String recipe) {
-      this(skill, recipe, null, Edits.EMPTY);
+      this(skill, recipe, null);
     }
 
     public Draft(String skill, String recipe, RuntimeResult manualObservation) {
-      this(skill, recipe, manualObservation, Edits.EMPTY);
+      this(skill, recipe, manualObservation, Edits.EMPTY, AppForgeHarnessJob.Change.AD);
     }
 
     Draft withEdits(Edits value) throws IOException {
@@ -69,7 +75,8 @@ public final class AppForgeSkillComposer {
         fields.put("title", title);
         content = recipeJson(fields);
       }
-      var draft = new Draft(skill, content, manualObservation, new Edits(AppForgeText.isBlank(text) ? "" : text, title));
+      var draft = new Draft(skill, content, manualObservation,
+          new Edits(AppForgeText.isBlank(text) ? "" : text, title), change);
       scan(draft.files(Format.COMBINED));
       return draft;
     }
@@ -78,7 +85,8 @@ public final class AppForgeSkillComposer {
       var files = new LinkedHashMap<String, String>();
       if (format != Format.RECIPE)
         files.put(SKILL, edits.notes().isEmpty() ? skill : skill + "\n## User notes\n\n" + edits.notes() + "\n");
-      if (format != Format.SKILL) files.put(RECIPE, recipe);
+      if (format != Format.SKILL)
+        files.put(change == AppForgeHarnessJob.Change.LABEL ? LABEL_RECIPE : AD_RECIPE, recipe);
       return java.util.Collections.unmodifiableMap(files);
     }
 
@@ -114,13 +122,6 @@ public final class AppForgeSkillComposer {
             || !Files.isRegularFile(path.resolve(OUTPUT).resolve(AppForgeHarnessJob.APPROVED_PLAN), LinkOption.NOFOLLOW_LINKS))
           continue;
         String name = path.getFileName().toString();
-        try {
-          var plan = BackupJson.read(read(path.resolve(OUTPUT).resolve(AppForgeHarnessJob.APPROVED_PLAN), RECORD_LIMIT),
-              RECORD_LIMIT);
-          if (AppForgeHarnessJob.LABEL_TARGET.equals(plan.get("targetPackage"))) continue;
-        } catch (IOException invalid) {
-          // 保留已有任务入口，由草稿生成页报告证据缺失或失配。
-        }
         if (name.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")) result.add(UUID.fromString(name));
         if (result.size() == 128) break;
       }
@@ -147,23 +148,22 @@ public final class AppForgeSkillComposer {
     Path original = task.resolve("input/base.apk"), signed = result.resolve("signed.apk");
     Path unsigned = result.resolve("unsigned.apk");
     String outputSha = new String(read(result.resolve("signed.sha256"), 64), StandardCharsets.UTF_8);
+    String recipe = BackupJson.string(plan, "recipe"), target = BackupJson.string(plan, "targetPackage");
+    var change = AppForgeHarnessJob.LABEL_TARGET.equals(target)
+        ? AppForgeHarnessJob.Change.LABEL : AppForgeHarnessJob.Change.AD;
     if (!id.toString().equals(metadata.get("taskId"))
         || !AppForgeHarnessJob.SOURCE.equals(metadata.get("packageName"))
         || !Long.valueOf(1).equals(metadata.get("versionCode"))
         || !"EXTRACTED".equals(metadata.get("state"))
         || !AppForgeHarnessJob.SOURCE.equals(plan.get("sourcePackage"))
-        || !AppForgeHarnessJob.supportedAdTarget(plan.get("targetPackage"))
-        || !"appforge-fixture-ad-v1".equals(plan.get("recipe"))
-        || !AppForgeHarnessJob.AD_RESOURCE.equals(plan.get("resource"))
-        || !Boolean.TRUE.equals(plan.get("before")) || !Boolean.FALSE.equals(plan.get("after"))
+        || !change.matches(recipe, target, plan.get("resource"), plan.get("before"), plan.get("after"))
         || !inputSha.equals(plan.get("inputSha"))
         || !decision.equals("APPROVED\n" + AppForgeFixturePatch.digest(planBytes))
         || !inputSha.equals(AppForgeFixturePatch.digest(read(original, APK_LIMIT)))
         || !outputSha.equals(AppForgeFixturePatch.digest(read(signed, APK_LIMIT))))
       throw new IOException("APPFORGE_DRAFT_EVIDENCE_MISMATCH");
-    String target = BackupJson.string(plan, "targetPackage");
     AppForgeSigning.verifyHarnessDraftSource(original, signer, unsigned, signed, target);
-    return render(signer, inputSha, observationForArtifact(install.currentForRuntime(id), target, outputSha));
+    return render(signer, inputSha, observationForArtifact(install.currentForRuntime(id), target, outputSha), change);
   }
 
   public Draft saveEdits(UUID id, Edits expected, Edits value) throws Exception {
@@ -207,44 +207,52 @@ public final class AppForgeSkillComposer {
   }
 
   static Draft render(String signer, String inputSha, RuntimeResult observation) throws IOException {
+    return render(signer, inputSha, observation, AppForgeHarnessJob.Change.AD);
+  }
+
+  static Draft render(String signer, String inputSha, RuntimeResult observation, AppForgeHarnessJob.Change change)
+      throws IOException {
     if (!signer.matches("[a-f0-9]{64}") || !inputSha.matches("[a-f0-9]{64}"))
       throw new IOException("APPFORGE_DRAFT_EVIDENCE_MISMATCH");
+    boolean label = change == AppForgeHarnessJob.Change.LABEL;
     String skill = """
         ---
-        name: appforge-owned-ad-recipe
+        name: %s
         description: Review and apply an authorized AppForge fixture recipe through the managed APK tools.
         ---
 
-        Executor: appforge-fixture-ad-v1
+        Executor: %s
 
         Use the AppForge app detail to match an enabled Recipe to the installed app.
         Run appforge_analyze_apk on the staged copy and check its identity and resource preconditions.
         Show the plan and wait for explicit approval before appforge_build_apk.
         Use the host signer and Android installer. Keep the original app installed.
-        Confirm launch and compare the article and banner on the device before claiming an effect.
-        """;
+        %s
+        """.formatted(label ? LABEL_SKILL : AD_SKILL, change.recipe, label
+            ? "Confirm launch and check the new launcher label on the device before claiming an effect."
+            : "Confirm launch and compare the article and banner on the device before claiming an effect.");
     var target = fields(Map.of("packageName", AppForgeHarnessJob.SOURCE, "versionCodes", List.of(1),
         "originalSignerSha256", signer, "apkSha256", inputSha, "apkStructure", "single-apk"));
     var recipe = new LinkedHashMap<String, Object>();
     recipe.put("schemaVersion", 1);
-    recipe.put("id", "owned-fixture-ad-off");
-    recipe.put("title", "Disable the owned fixture banner");
+    recipe.put("id", label ? LABEL_RECIPE_ID : AD_RECIPE_ID);
+    recipe.put("title", label ? "Rename the owned fixture" : "Disable the owned fixture banner");
     recipe.put("target", target);
     recipe.put("requiredTools", List.of("jadx", "apktool", "aapt2", "apksig"));
     recipe.put("toolVersions", fields(Map.of("jadx", "1.5.6", "apktool", "3.0.3", "aapt2", "ReVanced v1.1.0")));
-    recipe.put("preconditions", List.of(fields(Map.of("type", "bool-resource-equals",
-        "resource", AppForgeHarnessJob.AD_RESOURCE, "value", true))));
-    recipe.put("operations", List.of(fields(Map.of("type", AppForgeRecipe.AD_FLAG,
-        "resource", AppForgeHarnessJob.AD_RESOURCE, "from", true, "to", false))));
+    recipe.put("preconditions", List.of(fields(Map.of("type", label ? "manifest-label-equals" : "bool-resource-equals",
+        "resource", change.resource, "value", change.before))));
+    recipe.put("operations", List.of(fields(Map.of("type", label ? AppForgeRecipe.LABEL : AppForgeRecipe.AD_FLAG,
+        "resource", change.resource, "from", change.before, "to", change.after))));
     recipe.put("postconditions", List.of(Map.of("type", "apk-signature-valid"),
         fields(Map.of("type", "launch-smoke-test", "manualAllowed", true))));
     var validation = new java.util.TreeMap<String, Object>();
     validation.put("buildSigned", true);
     validation.put("testedDevices", observation == null ? 0 : 1);
-    validation.put("adGoneVerified", observation == RuntimeResult.EFFECT_PASSED);
+    validation.put(label ? "labelVerified" : "adGoneVerified", observation == RuntimeResult.EFFECT_PASSED);
     if (observation != null) validation.put("manualObservation", observation.name());
     recipe.put("validation", validation);
-    var draft = new Draft(skill, recipeJson(recipe), observation);
+    var draft = new Draft(skill, recipeJson(recipe), observation, Edits.EMPTY, change);
     scan(draft.files(Format.COMBINED));
     return draft;
   }
@@ -261,7 +269,7 @@ public final class AppForgeSkillComposer {
 
   static void scan(Map<String, String> files) throws IOException {
     for (var entry : files.entrySet()) {
-      if (!SKILL.equals(entry.getKey()) && !RECIPE.equals(entry.getKey()))
+      if (!SKILL.equals(entry.getKey()) && !AD_RECIPE.equals(entry.getKey()) && !LABEL_RECIPE.equals(entry.getKey()))
         throw new IOException("APPFORGE_DRAFT_SENSITIVE");
       scanText(entry.getValue());
     }

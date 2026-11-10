@@ -278,7 +278,7 @@ final class AppForgeHarnessDialog {
         .setPositiveButton(label ? UiText.choose("安装改名共存版", "Install renamed variant")
             : UiText.choose("安装去广告共存版", "Install side-by-side variant"),
             (ignored, which) -> AppForgeHarnessInstallActivity.open(activity, artifact.taskId()));
-    if (!label) dialog.setNegativeButton(UiText.choose("生成 Skill 草稿", "Compose Skill draft"),
+    dialog.setNegativeButton(UiText.choose("生成 Skill 草稿", "Compose Skill draft"),
         (ignored, which) -> AppForgeDraftActivity.open(activity, artifact.taskId()));
     dialog.show();
   }

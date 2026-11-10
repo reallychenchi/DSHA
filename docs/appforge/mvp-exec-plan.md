@@ -93,7 +93,7 @@
 ## Sprint 2 应用详情与 Recipe
 
 - 「应用详情 → 发现适用 Skill」读取已启用且目录仍与批准 ZIP 逐文件一致的 Skill。识别 `recipes/<id>.json`，对本机单 APK 比较包名、版本、签名证书 SHA-256 和完整 APK SHA-256。版本变化提示重新分析，签名、字节或受管操作不匹配时停在详情。拆分 APK 继续沿用单 APK 入口的拦截。
-- Recipe v1 当前执行器接受 `target.apkStructure=single-apk`、`target.apkSha256`、版本列表、原证书摘要，以及自有夹具的单个 `fixture-ad-flag-off` 操作。该操作只允许将 `fixture_ad_enabled` 从 `true` 改为 `false`。其余操作显示不支持。Harness 分析阶段还会在解包副本核对资源和 DEX 特征。
+- Recipe v1 当前执行器接受 `target.apkStructure=single-apk`、`target.apkSha256`、版本列表和原证书摘要。自有夹具支持单个 `fixture-ad-flag-off` 或 `fixture-app-label` 操作。前者将 `fixture_ad_enabled` 从 `true` 改为 `false`，后者将 `android:label` 从 `AppForge Ad Fixture` 改为 `AppForge Renamed Fixture`。已知操作的参数与受管改动不符时拒绝，其他操作显示不支持。Harness 分析阶段还会在解包副本核对对应的资源或清单值以及 DEX 特征。
 - 计划摘要绑定所选 Skill ZIP、Recipe 和 `SKILL.md` 的摘要。Android 从已启用版本取经过核验的 `SKILL.md`，交给该任务的 Harness Provider。构建前重新核对当前启用版本和 APK 原件。ZIP 中的脚本不会被这个执行器调用，重建、签名和系统安装沿用受管 APK 流程。
 - OPPO `3bf35552` 上的 `AppForge-Sprint2-Recipe.apk` SHA-256 为 `971a19bba3aae9c5a1f78d5928b39446409e127405b4dfde82c49efd6b0b3029`。通过系统文件选择器导入并启用自有 Skill ZIP。错误摘要的 Recipe 显示不匹配，详情没有分析按钮。精确匹配项经用户界面批准后，Harness 加载导入的 Skill 并完成改造。独立核对了审批绑定、签名、对齐、资源修改和 DEX 保持一致。
 - ColorOS 安装器确认共存版同版本更新，安装 APK SHA-256 与该任务签名产物一致，为 `d6eafeaa421aedc1b3350ec36ef1c828abd4ef506d54263039711cb38dff1aa0`。双包冷启动均显示文章，仅原版显示广告横幅。原版 APK 摘要仍为 `1f99c78a2ba3d627e41b17f484c00f9efd3f3646d9e930ebfac8fea5795d2dae`。回执在本地 `build/appforge/sprint2-recipe/`。
@@ -110,7 +110,7 @@
 ## Sprint 3 草稿与本地导出
 
 - 签名流程在成功回执前保存经批准的计划。草稿从这份记录、原 APK 快照及签名产物生成，重新核对审批摘要、输入与输出摘要、包名、版本和证书。仅支持当前受管自有夹具。旧任务缺少本地批准计划时，草稿页不会将其列为可生成任务。
-- 生成器以固定模板输出 `SKILL.md` 和 `recipes/owned-fixture-ad-off.json`。使用允许的字段和文件名，再检查敏感值与私有路径。Recipe 区分已签名构建和待验证的运行效果，设置 `adGoneVerified=false`。
+- 已签名去广告和改名任务均可生成 `SKILL.md` 及各自的 Recipe。生成器只使用允许的字段和文件名，再检查敏感值与私有路径。Recipe 区分已签名构建和待验证的运行效果。去广告使用 `adGoneVerified`，改名使用 `labelVerified`，均依据与同一安装产物绑定的人工回执。改名草稿使用独立 ClawHub 名称 `appforge-owned-label-recipe`，不与已有去广告草稿的版本冲突。
 - App 逐文件展示生成内容，支持单独或组合导出 ZIP。用户确认清单和 SHA-256 后打开 Android 保存选择器，写入后读回核验。组合 ZIP 可通过 Sprint 2 的 Skill ZIP 导入流程复用。
 - OPPO `3bf35552` 先在首个候选批准并生成已签名任务。首个候选误将改造包的 v2 要求用于有效 v3 原包，草稿校验拒绝。修复后同签名安装 `AppForge-Sprint3-Composer-v2.apk`，设备 SHA-256 为 `8f8e1b32952ab426bd9e9c084423d995a03404da84c7e23ca180d0da21376e22`，从受限页重开原任务，分别预览两份文件。47 项定向 JVM 测试通过。
 - 组合导出先取消，再确认并通过 Android 系统选择器保存。App 的读回检查通过，宿主拉取的 ZIP SHA-256 为 `b75b900ee175217349fe5b98fdf12b676858a761f73ac63947c833aab67252a0`，与审核页一致。宿主独立确认 ZIP 只有两个允许文件，证书和 APK 摘要与原包一致，运行效果仍标为未验证。
@@ -127,6 +127,13 @@
 - 接收端导出的脱敏任务 JSON SHA-256 为 `0da64d26a7534fd82c3428bacec06a3b0ec33c80647bf6c77b54fb5233b802af`。核对技能名、原版摘要、四个构建阶段、安装产物和 `EFFECT_PASSED` 均属于接收端新任务。导入至验收期间记录的 60 次默认网络检查均为 `none`。正式 E07 仍需 ClawHub 作者授权、公开发布及第二台真机在线获取与执行。
 - 2026-11-10，OPPO `3bf35552` 从 E01 任务 `c75f899b-e212-4bf7-bbcc-b339a2b5ce61` 生成组合草稿。该任务的已安装产物 SHA-256 为 `a81af61cf00aa2288d6bc3b5572fb34fbdd16fba5934202c4b73ea14fc891cb3`，效果回执为 `EFFECT_PASSED`。在 Android 系统选择器保存并通过 App 读回校验后，将新文件命名为 `Download/AppForge-E01-verified-recipe.zip`。宿主拉取后逐字节比较，确认与上面独立模拟器实际复用的归档相同。原版、既有改造包、本次并存包和 AppForge 候选的已安装 APK 摘要均与导出前一致。[同一任务的安装与效果记录](standard-candidate.md#oppo-e01-同一产物首次安装)
 - 同一 OPPO 任务的 `appforge-owned-ad-recipe@1.0.0` 组合发布预检显示 MIT-0，ZIP SHA-256 为 `34241c7091a7a63fc457f59e6871fd38480ebdaec9995861963de0ad7a1dc71d`，`SKILL.md` 为 `929058737edc0509cd55ff4b45ccba66a246868b429d00aa6bcfd432ddf10e6b`，Recipe 为 `f87b6f1d87239b40a79312d46027b51c0d20419a9f3f096479d10339c0bcf04f`。三项均与归档实测摘要一致。宿主逐字段核对 Recipe 的原包身份、审批资源改动及安装效果回执。此次停在本地预检，账号和公开发布步骤仍待执行。本地证据在 `build/appforge/split-snapshot/oppo-e01/device-install/`。
+
+### 改名 Recipe 的离线复用
+
+- 同一个非调试候选 `AppForge-Standard-LabelRecipe-QA.apk` 安装到两个独立的 Android 15 arm64 模拟器，宿主及两端 SHA-256 均为 `835162fec1baad48870f1e0548757a75a488b109fbab10ff2bb0e9e7c5385845`。原先的改名验收环境使用另一张 QA 证书，系统拒绝覆盖，保留该环境。改用签名一致的现有环境作为源端，另建环境作为接收端。定向 JVM 回归 89 项通过、6 项跳过，候选通过构建、Lint Vital、签名和 16 KiB 对齐检查。
+- 源端从应用列表选择自有原版，审批任务 `3bf8cbb2-968d-4a7e-9454-068926c5fabe`，改名共存包经系统安装并记录效果。通过「已签名任务草稿」审阅 `labelVerified=true` 后导出组合 ZIP。导出、读回、接收端文件与 ClawHub 本地预检摘要均为 `2668d3cb3ba850d732a1c09bf6c9d3f90dbb1bbabc59fe7c743c867b005f1256`，预检中的两份文件摘要也与 ZIP 内容一致。
+- 接收端通过系统文件选择器导入 ZIP，审核、以停用状态保存、显式启用，再由 Harness 读取。应用列表的精确匹配项生成新任务 `87eb2c19-6635-48be-af65-3713112b9167`。用户审批后构建、签名，由 Android 安装器首次安装，安装件和签名产物 SHA-256 均为 `3d583ede920cbe4ddd311df8dff23da0eb129b8c0c1713288e29ffa943b238fc`。核对新名称、广告开关、DEX 和两包启动效果。正文和横幅均保留，记录运行效果通过，两端原版 APK 摘要保持一致。
+- 两端均无默认网络。记录位于 `build/appforge/label-recipe/`。此项覆盖本地生成和跨环境复用，正式 E07 的作者账号、公开发布及第二台真机获取仍按下文验收。
 
 ## Sprint 3 ClawHub 发布预检
 

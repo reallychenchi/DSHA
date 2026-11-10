@@ -217,7 +217,9 @@ public final class AppForgeHarnessJob {
 
   public Plan analyze(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
       AppForgeRecipeDiscovery.Choice choice, Cancellation cancellation) throws Exception {
-    return analyzeInstalled(inventory, selected, choice, null, Change.AD, cancellation);
+    Change change = choice == null ? Change.AD : choice.recipe().change();
+    if (change == null) throw new IOException("APPFORGE_RECIPE_INPUT_CHANGED");
+    return analyzeInstalled(inventory, selected, choice, null, change, cancellation);
   }
 
   public Plan analyzeLabel(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,

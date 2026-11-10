@@ -11,6 +11,7 @@ import java.util.Map;
 public record AppForgeRecipe(String id, String title, String packageName, List<Long> versions,
     String signer, String apkSha, String operation) {
   static final String AD_FLAG = "fixture-ad-flag-off";
+  static final String LABEL = "fixture-app-label";
   private static final long FIXTURE_VERSION = 1;
   static final int MAX_BYTES = 16 * 1024;
 
@@ -37,18 +38,31 @@ public record AppForgeRecipe(String id, String title, String packageName, List<L
     }
     var op = object(ops.get(0));
     String type = BackupJson.string(op, "type");
-    if (AD_FLAG.equals(type) && (!op.keySet().equals(java.util.Set.of("type", "resource", "from", "to"))
-        || !"fixture_ad_enabled".equals(op.get("resource"))
-        || !Boolean.TRUE.equals(op.get("from")) || !Boolean.FALSE.equals(op.get("to")))) throw invalid();
+    var change = change(type);
+    if (change != null && (!op.keySet().equals(java.util.Set.of("type", "resource", "from", "to"))
+        || !change.resource.equals(op.get("resource"))
+        || !change.before.equals(op.get("from")) || !change.after.equals(op.get("to")))) throw invalid();
     return new AppForgeRecipe(id, title, pkg, List.copyOf(versions), signer, apkSha, type);
   }
 
   Match match(String installedPackage, long version, List<String> signers, String digest) {
-    if (!packageName.equals(installedPackage) || !AD_FLAG.equals(operation)
+    if (!packageName.equals(installedPackage) || change() == null
         || !AppForgeHarnessJob.SOURCE.equals(installedPackage)) return Match.UNSUPPORTED;
     if (!signers.equals(List.of(signer))) return Match.SIGNER_MISMATCH;
     if (version != FIXTURE_VERSION || !versions.contains(version)) return Match.VERSION_REVIEW;
     return apkSha.equals(digest) ? Match.EXACT : Match.INPUT_MISMATCH;
+  }
+
+  AppForgeHarnessJob.Change change() {
+    return change(operation);
+  }
+
+  private static AppForgeHarnessJob.Change change(String operation) {
+    return switch (operation) {
+      case AD_FLAG -> AppForgeHarnessJob.Change.AD;
+      case LABEL -> AppForgeHarnessJob.Change.LABEL;
+      default -> null;
+    };
   }
 
   @SuppressWarnings("unchecked")

@@ -68,6 +68,28 @@ public class AppForgeSkillComposerTest {
   }
 
   @Test
+  public void renameDraftMatchesOnlyItsApprovedOperationAndPublishesSeparateEvidence() throws Exception {
+    String signer = "a".repeat(64), input = "b".repeat(64);
+    var change = AppForgeHarnessJob.Change.LABEL;
+    var draft = AppForgeSkillComposer.render(signer, input, RuntimeResult.EFFECT_PASSED, change);
+    var format = AppForgeSkillComposer.Format.COMBINED;
+    var files = List.of("SKILL.md", "recipes/owned-fixture-label.json");
+    assertEquals(files, SkillZip.inspect(draft.zip(format)).files());
+    var plan = AppForgePublishPlan.dryRun(draft, format, "1.0.0");
+    assertEquals("appforge-owned-label-recipe", plan.slug());
+    assertEquals(files, List.copyOf(plan.digests().keySet()));
+    var recipe = AppForgeRecipe.parse(draft.recipe().getBytes(StandardCharsets.UTF_8));
+    assertEquals(change, recipe.change());
+    assertEquals(AppForgeRecipe.Match.EXACT, recipe.match(AppForgeHarnessJob.SOURCE, 1, List.of(signer), input));
+    assertEquals(AppForgeRecipe.Match.INPUT_MISMATCH,
+        recipe.match(AppForgeHarnessJob.SOURCE, 1, List.of(signer), "c".repeat(64)));
+    assertThrows(IOException.class, () -> AppForgeRecipe.parse(
+        draft.recipe().replace(change.after.toString(), "Unapproved label").getBytes(StandardCharsets.UTF_8)));
+    assertTrue(draft.recipe().contains("\"labelVerified\": true"));
+    assertFalse(draft.recipe().contains("adGoneVerified"));
+  }
+
+  @Test
   public void exportsOnlyManualEvidenceForTheExactSignedArtifact() throws Exception {
     String signer = "a".repeat(64), input = "b".repeat(64), output = "c".repeat(64);
     UUID task = UUID.randomUUID(), attempt = UUID.randomUUID();

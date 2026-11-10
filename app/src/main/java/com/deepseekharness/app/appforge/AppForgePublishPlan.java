@@ -31,7 +31,9 @@ public final class AppForgePublishPlan {
     String skill = files.get("SKILL.md");
     if (skill == null) throw new IOException("APPFORGE_PUBLISH_SKILL_REQUIRED");
     var document = SkillDocument.parse(skill.getBytes(StandardCharsets.UTF_8));
-    if (!document.name.equals("appforge-owned-ad-recipe")) throw new IOException("APPFORGE_PUBLISH_SKILL_REQUIRED");
+    if (!document.name.equals(AppForgeSkillComposer.AD_SKILL)
+        && !document.name.equals(AppForgeSkillComposer.LABEL_SKILL))
+      throw new IOException("APPFORGE_PUBLISH_SKILL_REQUIRED");
     byte[] zip = draft.zip(format);
     return new AppForgePublishPlan(document.name, version, AppForgeFixturePatch.digest(zip), files);
   }
