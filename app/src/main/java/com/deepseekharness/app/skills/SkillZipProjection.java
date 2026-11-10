@@ -54,7 +54,8 @@ public final class SkillZipProjection {
 
   public record Declaration(String name, String before, String after) {}
   public record Review(List<String> added, List<String> removed, List<String> changed,
-      List<String> executable, List<Declaration> declarations) {}
+      List<String> executable, List<String> changedExecutable, List<String> removedExecutable,
+      List<Declaration> declarations) {}
 
   public Review review(SkillZipInbox.Version current, SkillZipInbox.Version candidate) throws IOException {
     requirePair(current, candidate);
@@ -75,6 +76,11 @@ public final class SkillZipProjection {
     var after = SkillZip.inspect(newZip);
     var executable = new ArrayList<>(after.codeFiles());
     executable.removeAll(before.codeFiles());
+    var changedExecutable = new ArrayList<>(after.codeFiles());
+    changedExecutable.retainAll(before.codeFiles());
+    changedExecutable.retainAll(changed);
+    var removedExecutable = new ArrayList<>(before.codeFiles());
+    removedExecutable.removeAll(after.codeFiles());
     var declarations = new ArrayList<Declaration>();
     var keys = new TreeSet<>(before.document().declarations.keySet());
     keys.addAll(after.document().declarations.keySet());
@@ -90,7 +96,8 @@ public final class SkillZipProjection {
       declarations.add(new Declaration("user-invocable", String.valueOf(before.document().userInvocable),
           String.valueOf(after.document().userInvocable)));
     return new Review(List.copyOf(added), List.copyOf(removed), List.copyOf(changed),
-        List.copyOf(executable), List.copyOf(declarations));
+        List.copyOf(executable), List.copyOf(changedExecutable), List.copyOf(removedExecutable),
+        List.copyOf(declarations));
   }
 
   public void switchVersion(SkillZipInbox.Version current, SkillZipInbox.Version candidate)

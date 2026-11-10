@@ -126,6 +126,8 @@ final class AppForgeSkillZipDialog {
       section(text, UiText.choose("删除文件", "Removed files"), diff.removed());
       section(text, UiText.choose("变更文件", "Changed files"), diff.changed());
       section(text, UiText.choose("新增脚本或可执行文件", "New scripts or executables"), diff.executable());
+      section(text, UiText.choose("已修改的脚本或可执行文件", "Modified scripts or executables"), diff.changedExecutable());
+      section(text, UiText.choose("已移除的脚本或可执行文件", "Removed scripts or executables"), diff.removedExecutable());
       if (!diff.declarations().isEmpty()) {
         text.append("\n\n").append(UiText.choose("权限、依赖及调用声明变化", "Permission, dependency and invocation changes"));
         for (var item : diff.declarations()) {

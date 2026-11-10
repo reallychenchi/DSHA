@@ -97,6 +97,31 @@ public class SkillZipProjectionTest {
   }
 
   @Test
+  public void separatesScriptReplacementsFromOrdinaryFileChanges() throws Exception {
+    var before = SkillZipInbox.prepare(SkillZipTest.archive("SKILL.md", DOCUMENT,
+        "scripts/run.sh", "echo old", "scripts/helper.sh", "echo helper",
+        "scripts/retired.sh", "echo retired", "references/sample.md", "old note"));
+    var after = SkillZipInbox.prepare(SkillZipTest.archive("SKILL.md", DOCUMENT,
+        "scripts/run.sh", "echo new", "scripts/helper.sh", "echo helper",
+        "scripts/new.sh", "echo added", "references/sample.md", "new note"));
+    inbox.retain(before);
+    inbox.retain(after);
+    var oldVersion = inbox.version(fs, before.sha);
+    var newVersion = inbox.version(fs, after.sha);
+    projection.setEnabled(oldVersion, true);
+    var review = projection.review(oldVersion, newVersion);
+    assertEquals(List.of("references/sample.md", "scripts/run.sh"), review.changed());
+    assertEquals(List.of("scripts/new.sh"), review.executable());
+    assertEquals(List.of("scripts/run.sh"), review.changedExecutable());
+    assertEquals(List.of("scripts/retired.sh"), review.removedExecutable());
+    projection.switchVersion(oldVersion, newVersion);
+    var rollback = projection.review(newVersion, oldVersion);
+    assertEquals(List.of("scripts/retired.sh"), rollback.executable());
+    assertEquals(List.of("scripts/run.sh"), rollback.changedExecutable());
+    assertEquals(List.of("scripts/new.sh"), rollback.removedExecutable());
+  }
+
+  @Test
   public void restoresCurrentVersionWhenSecondMoveFails() throws Exception {
     var second = second();
     projection.setEnabled(version, true);
