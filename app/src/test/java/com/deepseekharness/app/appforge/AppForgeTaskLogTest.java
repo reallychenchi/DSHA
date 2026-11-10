@@ -166,15 +166,17 @@ public class AppForgeTaskLogTest {
     var dir = temp.newFolder(task.toString());
     var fs = new JvmBackupFileSystem();
     var history = new AppForgeHarnessHistory(fs, temp.getRoot());
+    byte[] original = {1, 2, 3, 4};
+    String inputSha = AppForgeFixturePatch.digest(original);
     byte[] plan = BackupJson.write(Map.of(
-        "inputSha", INPUT, "skill", "apk-ad-removal", "recipe", AppForgeHarnessJob.RECIPE,
+        "inputSha", inputSha, "skill", "apk-ad-removal", "recipe", AppForgeHarnessJob.RECIPE,
         "sourcePackage", AppForgeHarnessJob.SOURCE, "targetPackage", AppForgeHarnessJob.STANDARD_TARGET,
         "resource", AppForgeHarnessJob.AD_RESOURCE, "before", true, "after", false,
         "debug", "/data/user/private"), 4096);
     String digest = AppForgeFixturePatch.digest(plan);
     var output = Files.createDirectory(dir.toPath().resolve(AppForgeHarnessJob.OUTPUT_DIR));
     var planFile = Files.write(output.resolve(AppForgeHarnessJob.APPROVED_PLAN), plan);
-    history.begin(task, INPUT, "apk-ad-removal", VERSION);
+    history.begin(task, inputSha, "apk-ad-removal", VERSION);
     history.advance(task, Phase.REVIEW, "", digest);
     history.advance(task, Phase.BUILDING, "", "");
     assertTrue(AppForgeTaskLog.approvedPlan(fs, dir, history.read(task)).isEmpty());
@@ -189,9 +191,24 @@ public class AppForgeTaskLogTest {
     assertFalse(fields.containsKey(AppForgeHarnessHistory.OUTPUT));
     assertEquals(List.of(), fields.get("installationAttempts"));
     assertFalse(new String(report.bytes(), StandardCharsets.UTF_8).contains("/data/user"));
+    var recovery = AppForgeTaskLog.recovery(report, original);
+    assertEquals(recovery.sha(), AppForgeTaskLog.recovery(report, original).sha());
+    assertEquals(inputSha, recovery.inputSha());
+    try (var zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(recovery.bytes()))) {
+      assertEquals("original.apk", zip.getNextEntry().getName());
+      assertArrayEquals(original, zip.readAllBytes());
+      assertEquals("task-log.json", zip.getNextEntry().getName());
+      assertArrayEquals(report.bytes(), zip.readAllBytes());
+      assertNull(zip.getNextEntry());
+    }
+    assertEquals("APPFORGE_RECOVERY_INPUT_CHANGED", assertThrows(IOException.class,
+        () -> AppForgeTaskLog.recovery(report, new byte[] {1, 2, 3, 5})).getMessage());
     Files.writeString(planFile, "{}");
-    assertEquals(Map.of("errorCode", "APPFORGE_LOG_PLAN_UNVERIFIED"),
-        AppForgeTaskLog.approvedPlan(fs, dir, failed));
+    var rejected = AppForgeTaskLog.approvedPlan(fs, dir, failed);
+    assertEquals(Map.of("errorCode", "APPFORGE_LOG_PLAN_UNVERIFIED"), rejected);
+    var unverified = AppForgeTaskLog.encode(failed, List.of(), SOURCE, rejected);
+    assertEquals("APPFORGE_RECOVERY_UNAVAILABLE", assertThrows(IOException.class,
+        () -> AppForgeTaskLog.recovery(unverified, original)).getMessage());
   }
 
   @Test

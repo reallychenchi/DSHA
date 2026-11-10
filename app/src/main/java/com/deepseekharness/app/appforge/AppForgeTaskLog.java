@@ -7,6 +7,7 @@ import com.deepseekharness.app.backup.AndroidBackupFileSystem;
 import com.deepseekharness.app.backup.BackupFileSystem;
 import com.deepseekharness.app.backup.BackupJson;
 import com.deepseekharness.app.util.AppForgeFixturePatch;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /** 按字段重建分享报告，原始诊断、工具输出和私有路径不进入导出。 */
 @RequiresApi(30)
@@ -31,7 +34,9 @@ public final class AppForgeTaskLog {
     noBackup = context.getNoBackupFilesDir();
   }
 
-  public record Report(byte[] bytes, String sha, String phase, int stages, int attempts) {}
+  public record Report(byte[] bytes, String sha, String phase, int stages, int attempts,
+      String inputSha, boolean canExportRecovery) {}
+  public record Recovery(byte[] bytes, String sha, String inputSha) {}
 
   public Report read(UUID task) throws IOException {
     var history = job.readHistory(task);
@@ -42,6 +47,36 @@ public final class AppForgeTaskLog {
     var source = AppForgeApkStore.boundMetadata(directory.toPath(), task, history.inputSha());
     var plan = approvedPlan(fs, directory, history);
     return encode(history, attempts, source, plan);
+  }
+
+  public Recovery recovery(UUID task) throws IOException {
+    var report = read(task);
+    if (!report.canExportRecovery()) throw new IOException("APPFORGE_RECOVERY_UNAVAILABLE");
+    var fs = new AndroidBackupFileSystem();
+    var directory = fs.child(noBackup.getCanonicalFile(), "appforge/tasks/" + task);
+    byte[] input = fs.small(fs.child(directory, "input/base.apk"), AppForgeHarnessJob.MAX_APK_BYTES);
+    return recovery(report, input);
+  }
+
+  static Recovery recovery(Report report, byte[] input) throws IOException {
+    if (!report.canExportRecovery()) throw new IOException("APPFORGE_RECOVERY_UNAVAILABLE");
+    if (!report.inputSha().equals(AppForgeFixturePatch.digest(input)))
+      throw new IOException("APPFORGE_RECOVERY_INPUT_CHANGED");
+    var bytes = new ByteArrayOutputStream();
+    try (var zip = new ZipOutputStream(bytes)) {
+      addRecoveryEntry(zip, "original.apk", input);
+      addRecoveryEntry(zip, "task-log.json", report.bytes());
+    }
+    byte[] archive = bytes.toByteArray();
+    return new Recovery(archive, AppForgeFixturePatch.digest(archive), report.inputSha());
+  }
+
+  private static void addRecoveryEntry(ZipOutputStream zip, String name, byte[] bytes) throws IOException {
+    var entry = new ZipEntry(name);
+    entry.setTime(0);
+    zip.putNextEntry(entry);
+    zip.write(bytes);
+    zip.closeEntry();
   }
 
   static Report encode(AppForgeHarnessHistory.Task task,
@@ -99,7 +134,10 @@ public final class AppForgeTaskLog {
     if (!approvedPlan.isEmpty()) report.put("approvedPlan", approvedPlan);
     report.put("input", input(source));
     byte[] bytes = BackupJson.write(report, LIMIT);
-    return new Report(bytes, AppForgeFixturePatch.digest(bytes), phase, stages.size(), installs.size());
+    boolean recovery = (task.latest().phase() == Phase.FAILED || task.latest().phase() == Phase.INTERRUPTED)
+        && AppForgeHarnessJob.SOURCE.equals(source.get("packageName")) && approvedPlan.containsKey("sha256");
+    return new Report(bytes, AppForgeFixturePatch.digest(bytes), phase, stages.size(), installs.size(),
+        task.inputSha(), recovery);
   }
 
   static Map<String, ?> approvedPlan(BackupFileSystem fs, File taskDir,

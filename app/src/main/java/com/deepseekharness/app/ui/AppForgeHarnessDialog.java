@@ -55,8 +55,10 @@ final class AppForgeHarnessDialog {
         + "\n\n" + UiText.choose("输入 SHA-256 ", "Input SHA-256 ") + task.inputSha()
         + (task.outputSha().isEmpty() ? "" : "\n" + UiText.choose("产物 SHA-256 ", "Output SHA-256 ") + task.outputSha())
         + (task.error().isEmpty() ? "" : "\n" + task.error()) + restart);
-    dialog.setNegativeButton(UiText.choose("导出任务日志", "Export task log"),
-        (ignored, which) -> AppForgeTaskLogActivity.open(activity, task.taskId()));
+    boolean offerRecovery = "FAILED".equals(task.phase()) || "INTERRUPTED".equals(task.phase());
+    dialog.setNegativeButton(offerRecovery ? UiText.choose("导出日志或重建资料", "Export log or rebuild material")
+        : UiText.choose("导出任务日志", "Export task log"),
+        (ignored, which) -> AppForgeTaskLogActivity.open(activity, task.taskId(), offerRecovery));
     if ("READY_TO_INSTALL".equals(task.phase())) {
       dialog.setPositiveButton(UiText.choose("查看安装回执", "View installation receipts"),
           (ignored, which) -> AppForgeHarnessInstallActivity.open(activity, task.taskId()));

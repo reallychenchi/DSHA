@@ -66,7 +66,7 @@ public final class AppForgeHarnessJob {
   static final String DECISION = "harness-decision";
   static final String APPROVED_PLAN = "approved-plan.json";
   static final String OUTPUT_DIR = "harness-output";
-  private static final int MAX_APK_BYTES = 8 * 1024 * 1024;
+  static final int MAX_APK_BYTES = 8 * 1024 * 1024;
   private static boolean running;
   private final Context context;
 

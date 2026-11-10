@@ -25,24 +25,28 @@ import java.util.UUID;
 public final class AppForgeTaskLogActivity extends AppCompatActivity {
   private static final String TASK = "task";
   private static final String OPERATIONS = "operations";
+  private static final String OFFER_RECOVERY = "offer-recovery";
   private static final String APPROVED_SHA = "approved-sha";
+  private static final String APPROVED_RECOVERY = "approved-recovery";
   private UUID task;
   private String approved;
+  private boolean approvedRecovery;
   private Button exportButton;
+  private Button recoveryButton;
   private Button clearButton;
   private TextView details;
   private record Snapshot(byte[] bytes, String sha, String summary) {}
 
   private final androidx.activity.result.ActivityResultLauncher<String> exporter =
-      registerForActivityResult(new ActivityResultContracts.CreateDocument("application/json"), uri -> {
-        String expected = approved;
-        approved = null;
-        if (uri != null && expected != null) export(uri, expected);
-        else if (exportButton != null) setActionsEnabled(true);
-      });
+      registerForActivityResult(new ActivityResultContracts.CreateDocument("application/json"),
+          uri -> destination(uri, false));
+  private final androidx.activity.result.ActivityResultLauncher<String> recoveryExporter =
+      registerForActivityResult(new ActivityResultContracts.CreateDocument("application/zip"),
+          uri -> destination(uri, true));
 
-  static void open(AppCompatActivity activity, UUID task) {
-    activity.startActivity(new Intent(activity, AppForgeTaskLogActivity.class).putExtra(TASK, task.toString()));
+  static void open(AppCompatActivity activity, UUID task, boolean offerRecovery) {
+    activity.startActivity(new Intent(activity, AppForgeTaskLogActivity.class)
+        .putExtra(TASK, task.toString()).putExtra(OFFER_RECOVERY, offerRecovery));
   }
 
   static void openOperations(AppCompatActivity activity) {
@@ -63,6 +67,7 @@ public final class AppForgeTaskLogActivity extends AppCompatActivity {
     }
     task = operations ? null : UUID.fromString(id);
     approved = saved == null ? null : saved.getString(APPROVED_SHA);
+    approvedRecovery = saved != null && saved.getBoolean(APPROVED_RECOVERY);
     var body = new LinearLayout(this);
     body.setOrientation(LinearLayout.VERTICAL);
     int pad = Math.round(24 * getResources().getDisplayMetrics().density);
@@ -79,8 +84,15 @@ public final class AppForgeTaskLogActivity extends AppCompatActivity {
     exportButton = new Button(this);
     exportButton.setText(UiText.choose("审核并保存 JSON", "Review and save JSON"));
     exportButton.setEnabled(approved == null);
-    exportButton.setOnClickListener(view -> review());
+    exportButton.setOnClickListener(view -> review(false));
     body.addView(exportButton);
+    if (!operations && getIntent().getBooleanExtra(OFFER_RECOVERY, false)) {
+      recoveryButton = new Button(this);
+      recoveryButton.setText(UiText.choose("审核重建资料 ZIP", "Review rebuild ZIP"));
+      recoveryButton.setEnabled(approved == null);
+      recoveryButton.setOnClickListener(view -> review(true));
+      body.addView(recoveryButton);
+    }
     if (operations) {
       clearButton = new Button(this);
       clearButton.setText(UiText.choose("清理当前操作日志", "Clear current operation log"));
@@ -93,32 +105,44 @@ public final class AppForgeTaskLogActivity extends AppCompatActivity {
   @Override protected void onSaveInstanceState(Bundle state) {
     super.onSaveInstanceState(state);
     if (approved != null) state.putString(APPROVED_SHA, approved);
+    state.putBoolean(APPROVED_RECOVERY, approvedRecovery);
   }
 
-  private void review() {
+  private void destination(Uri uri, boolean recovery) {
+    if (approved == null || approvedRecovery != recovery) return;
+    String expected = approved;
+    approved = null;
+    if (uri != null) export(uri, expected, recovery);
+    else if (exportButton != null) setActionsEnabled(true);
+  }
+
+  private void review(boolean recovery) {
     var context = getApplicationContext();
     UUID selected = task;
-    AppForgeSkillZipDialog.work(this, () -> snapshot(context, selected), report ->
+    AppForgeSkillZipDialog.work(this, () -> snapshot(context, selected, recovery), report ->
         new DshaDialogBuilder(this)
-            .setTitle(task == null ? UiText.choose("审核脱敏操作日志", "Review redacted operation log")
+            .setTitle(recovery ? UiText.choose("审核重建资料", "Review rebuild material")
+                : task == null ? UiText.choose("审核脱敏操作日志", "Review redacted operation log")
                 : UiText.choose("审核脱敏任务日志", "Review redacted task log"))
             .setMessage(report.summary() + "\nSHA-256 " + report.sha())
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(UiText.choose("确认导出", "Confirm export"), (dialog, which) -> {
               if (approved != null || !exportButton.isEnabled()) return;
               approved = report.sha();
+              approvedRecovery = recovery;
               setActionsEnabled(false);
-              exporter.launch(task == null ? "AppForge-operations.json" : "AppForge-task-" + task + ".json");
+              if (recovery) recoveryExporter.launch("AppForge-rebuild-" + task + ".zip");
+              else exporter.launch(task == null ? "AppForge-operations.json" : "AppForge-task-" + task + ".json");
             }).show());
   }
 
-  private void export(Uri uri, String expected) {
+  private void export(Uri uri, String expected, boolean recovery) {
     var context = getApplicationContext();
     UUID selected = task;
     setActionsEnabled(false);
     AppForgeSkillZipDialog.work(this, () -> {
       try {
-        var report = snapshot(context, selected);
+        var report = snapshot(context, selected, recovery);
         if (!expected.equals(report.sha())) throw new IOException("APPFORGE_LOG_CHANGED");
         var control = new BackupControl(null);
         var resolver = context.getContentResolver();
@@ -144,14 +168,24 @@ public final class AppForgeTaskLogActivity extends AppCompatActivity {
         });
       }
     }, sha -> {
-      details.setText(UiText.choose("已读回核对日志", "Log readback verified") + "\nSHA-256 " + sha);
-      AppForgeSkillZipDialog.message(this, task == null
+      details.setText((recovery ? UiText.choose("已读回核对重建资料", "Rebuild archive readback verified")
+          : UiText.choose("已读回核对日志", "Log readback verified")) + "\nSHA-256 " + sha);
+      AppForgeSkillZipDialog.message(this, recovery ? UiText.choose("重建资料已导出", "Rebuild material exported")
+          : task == null
           ? UiText.choose("操作日志已导出", "Operation log exported")
           : UiText.choose("任务日志已导出", "Task log exported"), "SHA-256 " + sha);
     });
   }
 
-  private static Snapshot snapshot(android.content.Context context, UUID task) throws IOException {
+  private static Snapshot snapshot(android.content.Context context, UUID task, boolean recovery) throws IOException {
+    if (recovery) {
+      if (task == null) throw new IOException("APPFORGE_RECOVERY_UNAVAILABLE");
+      var archive = new AppForgeTaskLog(context).recovery(task);
+      return new Snapshot(archive.bytes(), archive.sha(), UiText.choose(
+          "ZIP 包含原始 APK 快照和脱敏任务日志，可在有授权的环境中用于重建。",
+          "This ZIP contains the original APK snapshot and redacted task log for rebuilding in an authorized environment.")
+          + "\n" + UiText.choose("原始 APK SHA-256 ", "Original APK SHA-256 ") + archive.inputSha());
+    }
     if (task == null) {
       var report = DiagnosticLog.appForgeReport(context);
       return new Snapshot(report.bytes(), report.sha(),
@@ -191,6 +225,7 @@ public final class AppForgeTaskLogActivity extends AppCompatActivity {
 
   private void setActionsEnabled(boolean enabled) {
     exportButton.setEnabled(enabled);
+    if (recoveryButton != null) recoveryButton.setEnabled(enabled);
     if (clearButton != null) clearButton.setEnabled(enabled);
   }
 }
