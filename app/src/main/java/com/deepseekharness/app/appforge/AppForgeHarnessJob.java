@@ -144,10 +144,19 @@ public final class AppForgeHarnessJob {
     private Cancelled() { super("APPFORGE_HARNESS_CANCELLED"); }
   }
 
+  public enum Step {
+    READ_INPUT, ANALYZE, PLAN_WITH_MODEL, VERIFY_PLAN, VERIFY_APPROVAL, REBUILD, SIGN_AND_VERIFY
+  }
+
   /** 只中断本次任务的 guest 等待。进入结果提交后，取消不再改变结果。 */
   public static final class Cancellation {
     private boolean requested, sealed;
     private Thread guestWaiter;
+    private volatile Step step;
+
+    public Step step() {
+      return step;
+    }
 
     public synchronized boolean request() {
       if (sealed || requested) return false;
@@ -258,6 +267,7 @@ public final class AppForgeHarnessJob {
     try (RuntimeTasks ignored = RuntimeTasks.begin("分析 APK")) {
       requireHarness();
       cancellation.check();
+      cancellation.step = Step.READ_INPUT;
       byte[] builtin = choice == null ? builtinSkill(change) : null;
       String name = choice == null ? change.skill : choice.version().name();
       String version = choice == null ? AppForgeHarnessHistory.documentVersion(AppForgeFixturePatch.digest(builtin))
@@ -285,8 +295,10 @@ public final class AppForgeHarnessJob {
       JSONObject result;
       ModelPlan continuation = null;
       if (model == null) {
+        cancellation.step = Step.ANALYZE;
         result = invoke("analyze", run, receipt.sha256(), null, choice, null, null, change, cancellation);
       } else {
+        cancellation.step = Step.PLAN_WITH_MODEL;
         var key = new ConfigStore(context).readApiKey();
         if (!key.usable()) throw new IOException("APPFORGE_MODEL_KEY_UNAVAILABLE");
         if (key.requireValue().isEmpty()) throw new IOException("APPFORGE_MODEL_KEY_REQUIRED");
@@ -299,6 +311,7 @@ public final class AppForgeHarnessJob {
       }
       String digest = result.getString("digest");
       var plan = new Plan(receipt.taskId(), run, receipt.sha256(), digest, choice, change, continuation);
+      cancellation.step = Step.VERIFY_PLAN;
       verifyPlan(plan);
       cancellation.seal();
       record(tracked, Phase.REVIEW, "", digest);
@@ -354,6 +367,7 @@ public final class AppForgeHarnessJob {
       record(plan.taskId(), Phase.BUILDING, "", "");
       tracked = plan.taskId();
       cancellation.check();
+      cancellation.step = Step.VERIFY_APPROVAL;
       byte[] approvedPlan = verifyPlan(plan);
       requireHarness();
       verifySource(plan.taskId(), plan.inputSha());
@@ -361,6 +375,7 @@ public final class AppForgeHarnessJob {
       Path dir = Files.createDirectory(task(plan.taskId()).resolve(OUTPUT_DIR));
       Files.write(dir.resolve(APPROVED_PLAN), approvedPlan, StandardOpenOption.CREATE_NEW);
       decide(plan, "APPROVED");
+      cancellation.step = Step.REBUILD;
       JSONObject result = invoke("build", plan.runId(), plan.inputSha(), plan.digest(), plan.choice(), null,
           plan.replannedFrom(), plan.change(), cancellation);
       Path unsigned = work(plan.runId()).resolve("rebuilt.apk");
@@ -368,6 +383,7 @@ public final class AppForgeHarnessJob {
           || !hash(unsigned).equals(result.getString("unsignedSha")))
         throw new IOException("APPFORGE_HARNESS_ARTIFACT_MISMATCH");
       cancellation.seal();
+      cancellation.step = Step.SIGN_AND_VERIFY;
       Path staged = dir.resolve("unsigned.apk");
       Files.copy(unsigned, staged);
       if (!hash(staged).equals(result.getString("unsignedSha")))

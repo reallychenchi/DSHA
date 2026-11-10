@@ -295,16 +295,50 @@ final class AppForgeHarnessDialog {
   private static <T> void runTask(AppCompatActivity activity, String title, TaskAction<T> action, Consumer<T> done) {
     var cancellation = new AppForgeHarnessJob.Cancellation();
     var progress = new DshaDialogBuilder(activity).setTitle(title)
-        .setMessage(UiText.choose("请等待当前阶段完成。", "Wait for the current stage to finish."))
+        .setMessage(UiText.choose("正在检查任务能否开始。", "Checking whether the task can start."))
         .setCancelable(false)
         .setNegativeButton(UiText.choose("取消运行", "Cancel running task"), null).show();
-    progress.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).setOnClickListener(button -> {
-      button.setEnabled(false);
+    var cancel = progress.getButton(android.content.DialogInterface.BUTTON_NEGATIVE);
+    var update = new Runnable() {
+      private AppForgeHarnessJob.Step displayed;
+
+      @Override public void run() {
+        if (!progress.isShowing() || !cancel.isEnabled() || activity.isFinishing() || activity.isDestroyed()) return;
+        var step = cancellation.step();
+        if (step != null && step != displayed) {
+          progress.setMessage(progressText(step));
+          displayed = step;
+        }
+        cancel.postDelayed(this, 200);
+      }
+    };
+    progress.setOnDismissListener(ignored -> cancel.removeCallbacks(update));
+    cancel.setOnClickListener(button -> {
+      cancel.setEnabled(false);
+      cancel.removeCallbacks(update);
       progress.setMessage(cancellation.request()
           ? UiText.choose("正在停止任务。", "Stopping the task.")
           : UiText.choose("任务正在提交结果。", "The task is saving its result."));
     });
+    update.run();
     work(activity, () -> action.run(cancellation), done, progress::dismiss);
+  }
+
+  private static String progressText(AppForgeHarnessJob.Step step) {
+    return switch (step) {
+      case READ_INPUT -> UiText.choose("正在保存原 APK 的只读副本并准备分析。", "Saving a read-only APK copy and preparing analysis.");
+      case ANALYZE -> UiText.choose("Harness 正在分析 APK。接下来会核对计划，再交给你审批。",
+          "Harness is analyzing the APK. The plan will be checked before you review it.");
+      case PLAN_WITH_MODEL -> UiText.choose("Harness 正在分析 APK 并请求 DeepSeek 生成计划。接下来会核对计划。",
+          "Harness is analyzing the APK and requesting a DeepSeek plan. The plan will be checked next.");
+      case VERIFY_PLAN -> UiText.choose("正在核对并保存待审批计划。", "Checking and saving the plan for review.");
+      case VERIFY_APPROVAL -> UiText.choose("正在核对已批准的计划、原 APK 和 Skill 版本。通过后重建 APK。",
+          "Checking the approved plan, source APK and Skill version before rebuilding.");
+      case REBUILD -> UiText.choose("Harness 正在按批准的计划重建 APK。通过后对齐、签名并校验。",
+          "Harness is rebuilding the APK from the approved plan. Alignment, signing and verification follow.");
+      case SIGN_AND_VERIFY -> UiText.choose("正在对齐、签名并校验 APK。校验通过后保存结果。",
+          "Aligning, signing and verifying the APK before saving the result.");
+    };
   }
 
   private static <T> void work(AppCompatActivity activity, Callable<T> action, Consumer<T> done, Runnable finished) {
