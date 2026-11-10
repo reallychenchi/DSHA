@@ -73,7 +73,10 @@ final class AppForgeClawHubPublisher {
       case "published" -> "PUBLISHED";
       case "failed", "blocked", "expired" -> "REJECTED";
       case "pending_checks", "ready_to_finalize", "finalizing" -> "PENDING";
-      case "checks_failed", "checks_incomplete" -> "CHECKS_INCOMPLETE";
+      case "checks_failed" -> Boolean.TRUE.equals(publication.get("retrying"))
+          ? "CHECKS_RETRYING" : "CHECKS_FAILED";
+      case "checks_incomplete" -> "CHECKS_EVIDENCE_MISSING";
+      case "unavailable" -> "UNAVAILABLE";
       default -> "UNCERTAIN";
     };
   }

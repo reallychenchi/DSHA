@@ -131,6 +131,9 @@
 - 「ClawHub 发布预检」支持仅 Skill 或 Skill 和 Recipe，当前接受 `X.Y.Z` 形式的稳定版本。预检在本机执行敏感数据扫描，显示版本、文件清单、逐文件 SHA-256、ZIP 摘要和 MIT-0 许可。Recipe 可以单独本地导出，ClawHub 发布要求根目录包含 `SKILL.md`。[Skill 格式和许可](https://docs.openclaw.ai/clawhub/skill-format)
 - 当前提供手工 API Token 入口。通过 ClawHub `whoami` 校验作者身份后，将 Token 用独立 Android Keystore 密钥加密保存在应用私有、排除备份的目录。正式提交需要再确认作者、版本、文件范围和 MIT-0 条款。上传范围为预检中的 Skill 文件，回执与账号凭据分开保存。[账号授权](https://docs.openclaw.ai/clawhub/auth)
 - 提交前记录作者、技能名、版本和 ZIP SHA-256。请求得到受理后，另行查询对应版本的公开状态。传输结果不确定时保留回执并只允许查询，避免重复提交。[ClawHub HTTP API](https://docs.openclaw.ai/clawhub/http-api)
+- 公开确认页说明 MIT-0 和已传播副本无法收回。回执按对应版本区分平台将重试检查、检查失败、检查缺少证据，以及查不到可核对的发布尝试。旧回执沿用通用状态，重新查询后显示平台实际结果。状态查询保留提交时的文件与 ZIP 摘要，复开后仍使用同一回执，查询不会重发上传。[ClawHub 发布状态接口](https://docs.openclaw.ai/clawhub/http-api)
+- 新增模拟接口回归先复现旧版将重试误报为检查未完成，再覆盖重试、失败、证据不足、不可用和公开五种返回。每次查询后重开回执均保留原摘要，整条用例只发出一次上传。最终离线构建、Lint Vital 通过，定向 JVM 测试 86 项通过、6 项跳过。真实作者确认及平台回执仍待验收。
+- 本地非调试候选 `AppForge-Standard-PublicationState-QA.apk` 通过签名和 16 KiB 对齐校验，SHA-256 为 `734187d4b8cb6ad98216126af2bba21f8ecdee62cc7c1c37222ffa22d2ecf5b0`。证据在 `build/appforge/publication-state/`。OPPO 正保留 E02 的 ColorOS 安装确认，本轮未覆盖手机上的候选。
 - 50 项定向 JVM 测试通过。模拟接口覆盖未同意许可时不提交、multipart 文件范围、受理与公开状态分离，以及连接断开后恢复回执且不重复提交。
 - 首次 OPPO 测试中，Android 密码管理器遮挡了 Token 输入。禁用该字段的自动填充和输入法个性化学习后，同签名安装 `AppForge-Sprint3-Publish-v2.apk`。设备和候选 SHA-256 均为 `929a5d7f654dce496af5de1619fabad19d9ff3a26023b903a1dd990f1b960cfe`。组合预检与上轮导出 ZIP 摘要一致，空 Token 返回 `APPFORGE_PUBLISH_TOKEN`，未产生本机账号或发布文件。设备回到受限模式，原 APK 摘要保持不变。证据位于本地 `build/appforge/sprint3-publish/`。
 - OPPO `3bf35552` 对 `clawhub.ai:443` 的直连探测超时。真实账号授权、公开提交、匿名下载和第二台设备复用仍待验收。

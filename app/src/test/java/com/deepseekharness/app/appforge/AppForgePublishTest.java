@@ -167,6 +167,44 @@ public class AppForgePublishTest {
   }
 
   @Test
+  public void publicationCheckResultsSurviveReopenWithoutResubmitting() throws Exception {
+    var home = temp.newFolder();
+    var plan = plan();
+    var stages = List.of("checks_failed", "checks_failed", "checks_incomplete", "unavailable", "published");
+    var expected = List.of("CHECKS_RETRYING", "CHECKS_FAILED", "CHECKS_EVIDENCE_MISSING", "UNAVAILABLE", "PUBLISHED");
+    int[] queries = {0};
+    int[] submissions = {0};
+    var publisher = new AppForgeClawHubPublisher((method, uri, token, type, body) -> {
+      if (uri.getPath().endsWith("/whoami")) return json("{\"user\":{\"handle\":\"fixture-owner\"}}");
+      if (method.equals("POST")) {
+        submissions[0]++;
+        return json("{\"ok\":true}");
+      }
+      assertEquals("GET", method);
+      assertEquals("ownerHandle=fixture-owner", uri.getRawQuery());
+      int index = queries[0]++;
+      return json("{\"skill\":{\"slug\":\"appforge-owned-ad-recipe\"},"
+          + "\"publication\":{\"version\":\"1.0.0\",\"stage\":\"" + stages.get(index) + "\""
+          + (index == 0 ? ",\"retrying\":true" : "") + "}}");
+    });
+    var store = store(home, publisher);
+    store.connect(TOKEN);
+    assertEquals("ACCEPTED", store.submit(OWNER, plan, true).state());
+    for (var state : expected) {
+      assertEquals(state, store.refresh(OWNER, plan).state());
+      var reopened = store(home, publisher);
+      var receipt = reopened.inspect(OWNER, plan);
+      assertEquals(state, receipt.state());
+      assertEquals(plan.zipSha(), receipt.zipSha());
+      assertEquals(plan.digests(), receipt.digests());
+      assertEquals("APPFORGE_PUBLISH_ALREADY_ATTEMPTED",
+          assertThrows(IOException.class, () -> reopened.submit(OWNER, plan, true)).getMessage());
+    }
+    assertEquals(stages.size(), queries[0]);
+    assertEquals(1, submissions[0]);
+  }
+
+  @Test
   public void legacyReceiptKeepsStatusWithoutAssumingSubmittedDigests() throws Exception {
     var home = temp.newFolder();
     var plan = plan();

@@ -162,7 +162,8 @@ final class AppForgePublishDialog {
     new DshaDialogBuilder(activity).setTitle(t("确认公开发布到 ClawHub？", "Publish publicly to ClawHub?"))
         .setMessage(owner + "/" + plan.slug() + "@" + plan.version() + "\n\n"
             + String.join("\n", plan.digests().keySet()) + "\n\nZIP SHA-256 " + plan.zipSha() + "\n\n"
-            + t("MIT-0 允许他人使用、修改和再分发。提交后需等平台审核。", "MIT-0 permits use, modification and redistribution. Submission is subject to platform review."))
+            + t("MIT-0 允许他人使用、修改和再分发。提交后需等平台审核。一旦公开，即使下架，已被下载或再分发的副本也无法收回。",
+                "MIT-0 permits use, modification and redistribution. Submission is subject to platform review. Once public, downloaded or redistributed copies cannot be recalled by removing the listing."))
         .setNegativeButton(android.R.string.cancel, null)
         .setNeutralButton(t("逐文件审核", "Review files"), (dialog, which) ->
             reviewFiles(plan, () -> confirm(plan, owner)))
@@ -177,7 +178,11 @@ final class AppForgePublishDialog {
       case "REJECTED" -> t("平台拒绝或发布失效", "Rejected or expired");
       case "ACCEPTED" -> t("已受理，公开状态待查询", "Accepted; public status needs verification");
       case "PENDING" -> t("平台审核中", "Platform checks pending");
+      case "CHECKS_RETRYING" -> t("平台将重试检查，请稍后查询同一版本", "Platform will retry checks. Check this version again later.");
+      case "CHECKS_FAILED" -> t("平台检查未能成功完成", "Platform checks failed to complete");
       case "CHECKS_INCOMPLETE" -> t("平台检查未完成", "Platform checks incomplete");
+      case "CHECKS_EVIDENCE_MISSING" -> t("平台缺少完成检查所需的证据", "Platform checks are missing required evidence");
+      case "UNAVAILABLE" -> t("平台找不到可核对的发布尝试", "Platform found no verifiable publication attempt");
       default -> t("提交结果待确认", "Submission outcome uncertain");
     };
     var dialog = new DshaDialogBuilder(activity).setTitle(t("ClawHub 发布回执", "ClawHub publish receipt"))
