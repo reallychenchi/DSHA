@@ -155,6 +155,10 @@
 
 ## Sprint 3 ClawHub 设备码授权
 
+- 在 320×480 dp、1.3 倍字体的离线 Android 15 arm64 模拟器复现旧设备码页隐藏「打开授权网页」，作者页的「断开本机账号」也只有部分点击区域可见。两页改用可滚动正文与固定操作区，短屏仍显示设备码、检查状态和作者名。打开授权网页时保留当前设备码页。
+- 同一模拟器的非调试候选 `AppForge-Standard-DeviceAuthLayout-QA.apk`，设备和宿主 SHA-256 均为 `75bd4b508c734202481a4c345bd09616d2c6c1fe08c264a1b6b82ec6d26f5be7`。使用合成设备码和本机账号夹具复验中英文、日夜四组。打开授权网页时测试工具拦截浏览器跳转并核对目标 URI，应用保留原码。间隔未到时点击检查，原码、等待提示和三个按钮均保持可见。作者页的完整按钮区域不重叠，点击断开后核对合成本机账号已删除。验证前后均无默认网络。测试工具首轮未显示合成页面，改用页面恢复回调后复跑，应用候选未变。
+- 最终候选 `AppForge-Standard-DeviceAuthLongAuthor-QA.apk` 的设备和宿主 SHA-256 均为 `3a0fbceb230829db36343e09257abf95923ccba12474e00467569599ecfc11bc`。在同一短屏下用 128 字符作者名复验，固定区只占一行，完整名称可滚动查看，断开、继续及取消保持可见。通过界面断开后核对夹具账号已删除。两轮离线构建、Lint Vital、签名和 16 KiB 对齐通过，87 项定向 JVM 测试通过、6 项跳过。真机设备码领取、网页授权及平台返回待联测。本地证据在 `build/appforge/device-auth-layout/`。
+
 - 「查看作者与发布状态」新增设备码授权，保留手工 Token 入口。App 请求一次性代码，展示校验过的 ClawHub 授权页与用户码。用户可在本机浏览器或另一浏览器完成授权，再回 App 主动检查。检查间隔遵守服务端响应，离开流程后需要重新申请。一次性凭据只在当前流程内存中保留，换到的 API Token 经过 `whoami` 校验后才进入原有加密存储。[ClawHub 授权](https://docs.openclaw.ai/clawhub/auth) · [官方设备码实现](https://github.com/openclaw/clawhub/blob/main/packages/clawhub/src/deviceAuth.ts)
 - 52 项定向 JVM 测试通过。模拟接口覆盖未授权等待、检查频率、服务端降频、过期、拒绝、非官方授权页、成功校验作者及加密写入。
 - OPPO `3bf35552` 同签名安装 `AppForge-Sprint3-DeviceLogin-v2.apk`，设备与候选 SHA-256 均为 `b5181585c00b14774bd7ceb41afc5406d589c86e93aa8e8a1cf677578c1f4529`。预检后显示设备码和手工 Token 两个入口。空 Token 被拒绝，未写入本机账号或发布记录。设备回到受限模式，原版 APK 摘要保持不变。官方授权页的 HTTPS 探测仍超时。证据位于本地 `build/appforge/sprint3-device-login/`。

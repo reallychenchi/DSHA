@@ -1,7 +1,6 @@
 package com.deepseekharness.app.ui;
 
 import android.content.ActivityNotFoundException;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.net.Uri;
 import android.text.InputFilter;
@@ -109,25 +108,16 @@ final class AppForgePublishDialog {
 
   private void deviceCode(AppForgePublishPlan plan, AppForgeClawHubDeviceLogin.Challenge challenge,
       String status) {
-    var dialog = new DshaDialogBuilder(activity)
-        .setTitle(t("ClawHub 设备码授权", "ClawHub device authorization"))
-        .setMessage(challenge.userCode() + "\n" + challenge.verification() + "\n\n"
-            + t("在 ClawHub 网页登录，核对上方代码并授权。返回后点击「检查授权」。",
-                "Sign in on the ClawHub website, verify the code above, then authorize. Return here to check approval.")
-            + (status.isEmpty() ? "" : "\n\n" + status))
-        .setNegativeButton(android.R.string.cancel, null)
-        .setNeutralButton(t("打开授权网页", "Open authorization page"), null)
-        .setPositiveButton(t("检查授权", "Check approval"), (ignored, which) ->
-            AppForgeSkillZipDialog.work(activity, () -> deviceLogin.check(challenge, store()), result -> {
-              switch (result.state()) {
-                case AUTHORIZED -> author(plan, result.owner());
-                case PENDING -> deviceCode(plan, challenge,
-                    t("等待网页授权。", "Waiting for website approval."));
-                case TOO_SOON -> deviceCode(plan, challenge,
-                    t("请稍等几秒再检查。", "Wait a few seconds before checking again."));
-              }
-            })).show();
-    dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(view -> {
+    var page = publicationPage(activity, t("ClawHub 设备码授权", "ClawHub device authorization"),
+        challenge.verification() + "\n\n"
+            + t("在 ClawHub 网页登录，核对授权码并授权。返回后点击「检查授权」。",
+                "Sign in on the ClawHub website, verify the code, then authorize. Return here to check approval."));
+    var dialog = CardSheet.create(activity, page);
+    var code = page.text(challenge.userCode(), 16, com.deepseekharness.app.R.color.text);
+    code.setTextIsSelectable(true);
+    page.footer.addView(code);
+    if (!status.isEmpty()) page.footer.addView(page.text(status, 13, com.deepseekharness.app.R.color.text_secondary));
+    page.button(page.footer, t("打开授权网页", "Open authorization page"), false, () -> {
       try {
         activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(challenge.verification().toString()))
             .addCategory(Intent.CATEGORY_BROWSABLE));
@@ -136,6 +126,17 @@ final class AppForgePublishDialog {
             t("可在其他设备打开授权网址。", "Open the authorization URL on another device."));
       }
     });
+    action(page, dialog, t("检查授权", "Check approval"), true,
+        () -> AppForgeSkillZipDialog.work(activity, () -> deviceLogin.check(challenge, store()), result -> {
+          switch (result.state()) {
+            case AUTHORIZED -> author(plan, result.owner());
+            case PENDING -> deviceCode(plan, challenge,
+                t("等待网页授权。", "Waiting for website approval."));
+            case TOO_SOON -> deviceCode(plan, challenge,
+                t("请等待后再检查。", "Wait before checking again."));
+          }
+        }));
+    showSheet(activity, page, dialog);
   }
 
   private void connect(AppForgePublishPlan plan) {
@@ -158,19 +159,24 @@ final class AppForgePublishDialog {
   }
 
   private void author(AppForgePublishPlan plan, String owner) {
-    new DshaDialogBuilder(activity).setTitle(t("ClawHub 作者", "ClawHub author"))
-        .setMessage(owner + "\n" + plan.slug() + "@" + plan.version())
-        .setNegativeButton(android.R.string.cancel, null)
-        .setNeutralButton(t("断开本机账号", "Disconnect local account"), (dialog, which) ->
-            AppForgeSkillZipDialog.work(activity, () -> {
-              store().disconnect();
-              return "";
-            }, ignored -> AppForgeSkillZipDialog.message(activity, t("已断开账号", "Account disconnected"), owner)))
-        .setPositiveButton(t("继续", "Continue"), (dialog, which) ->
-            AppForgeSkillZipDialog.work(activity, () -> store().inspect(owner, plan), receipt -> {
-              if (receipt == null) confirm(plan, owner);
-              else result(activity, receipt);
-            })).show();
+    var page = publicationPage(activity, t("ClawHub 作者", "ClawHub author"),
+        owner + "\n" + plan.slug() + "@" + plan.version());
+    var dialog = CardSheet.create(activity, page);
+    var author = page.text(owner, 14, com.deepseekharness.app.R.color.text);
+    author.setMaxLines(1);
+    author.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    page.footer.addView(author);
+    action(page, dialog, t("断开本机账号", "Disconnect local account"), false,
+        () -> AppForgeSkillZipDialog.work(activity, () -> {
+          store().disconnect();
+          return "";
+        }, ignored -> AppForgeSkillZipDialog.message(activity, t("已断开账号", "Account disconnected"), owner)));
+    action(page, dialog, t("继续", "Continue"), true,
+        () -> AppForgeSkillZipDialog.work(activity, () -> store().inspect(owner, plan), receipt -> {
+          if (receipt == null) confirm(plan, owner);
+          else result(activity, receipt);
+        }));
+    showSheet(activity, page, dialog);
   }
 
   private void confirm(AppForgePublishPlan plan, String owner) {
