@@ -22,6 +22,7 @@ public class AppForgeTaskLogTest {
   @Rule public TemporaryFolder temp = new TemporaryFolder();
   private static final String INPUT = "a".repeat(64);
   private static final String ARTIFACT = "b".repeat(64);
+  private static final String VERSION = AppForgeHarnessHistory.documentVersion("e".repeat(64));
   private static final Map<String, ?> SOURCE = Map.of(
       "packageName", AppForgeHarnessJob.SOURCE, "versionCode", 1L,
       "signerSha256", List.of("d".repeat(64)), "origin", AppForgeApkStore.INSTALLED,
@@ -33,7 +34,7 @@ public class AppForgeTaskLogTest {
     var dir = temp.newFolder(task.toString());
     var fs = new JvmBackupFileSystem();
     var history = new AppForgeHarnessHistory(fs, temp.getRoot());
-    history.begin(task, INPUT, "apk-ad-removal");
+    history.begin(task, INPUT, "apk-ad-removal", VERSION);
     history.advance(task, Phase.REVIEW, "", "c".repeat(64));
     history.advance(task, Phase.BUILDING, "", "");
     history.advance(task, Phase.READY_TO_INSTALL, "", ARTIFACT);
@@ -56,6 +57,7 @@ public class AppForgeTaskLogTest {
     var attempts = (List<?>) json.get("installationAttempts");
     assertEquals(4, stages.size());
     assertEquals(2, attempts.size());
+    assertEquals(VERSION, json.get("skillVersion"));
     assertEquals(Map.of("packageName", AppForgeHarnessJob.SOURCE, "versionCode", 1L,
         "origin", "installed", "signerSha256", List.of("d".repeat(64))), json.get("input"));
     assertEquals("REVIEW", ((Map<?, ?>) stages.get(1)).get("phase"));
@@ -80,7 +82,7 @@ public class AppForgeTaskLogTest {
     UUID task = UUID.randomUUID();
     temp.newFolder(task.toString());
     var history = new AppForgeHarnessHistory(new JvmBackupFileSystem(), temp.getRoot());
-    history.begin(task, INPUT, "apk-ad-removal");
+    history.begin(task, INPUT, "apk-ad-removal", VERSION);
     history.advance(task, Phase.FAILED, "APPFORGE_HARNESS_FAILED", "");
     var report = AppForgeTaskLog.encode(history.read(task), List.of(), SOURCE);
     assertEquals("FAILED", report.phase());
@@ -91,13 +93,14 @@ public class AppForgeTaskLogTest {
 
   @Test
   public void reportsKnownStageIntervalsAndOmitsClockRollbackAndInterruption() throws Exception {
-    var task = new Task(UUID.randomUUID(), INPUT, "apk-ad-removal", List.of(
+    var task = new Task(UUID.randomUUID(), INPUT, "apk-ad-removal", "", List.of(
         new Event(Phase.ANALYZING, 100, "", ""), new Event(Phase.REVIEW, 160, "", "c".repeat(64)),
         new Event(Phase.BUILDING, 150, "", ""), new Event(Phase.INTERRUPTED, 400, "", "")));
     var legacySource = new java.util.HashMap<>(SOURCE);
     legacySource.remove("origin");
     var report = AppForgeTaskLog.encode(task, List.of(), legacySource);
     var json = BackupJson.read(report.bytes(), 16384);
+    assertFalse(json.containsKey("skillVersion"));
     assertFalse(((Map<?, ?>) json.get("input")).containsKey("origin"));
     var stages = (List<?>) json.get("stages");
     assertEquals(60L, ((Map<?, ?>) stages.get(0)).get("durationToNextMs"));

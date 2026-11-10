@@ -49,6 +49,7 @@ final class AppForgeHarnessDialog {
     String restart = "INTERRUPTED".equals(task.phase()) || "REVIEW".equals(task.phase())
         ? "\n\n" + UiText.choose("可从应用清单重新分析并审批。", "Analyze again from the app list and approve a new plan.") : "";
     var dialog = new DshaDialogBuilder(activity).setTitle(state(task)).setMessage(task.taskId() + "\n" + task.skill()
+        + (task.skillVersion().isEmpty() ? "" : "\n" + UiText.choose("Skill 版本 ", "Skill version ") + task.skillVersion())
         + "\n\n" + String.join("\n", task.timeline())
         + "\n\n" + UiText.choose("输入 SHA-256 ", "Input SHA-256 ") + task.inputSha()
         + (task.outputSha().isEmpty() ? "" : "\n" + UiText.choose("产物 SHA-256 ", "Output SHA-256 ") + task.outputSha())

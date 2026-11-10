@@ -15,6 +15,9 @@ import java.util.UUID;
 final class AppForgeHarnessHistory {
   private static final int LIMIT = 16 * 1024;
   private static final String RECORD = "harness-history.json";
+  static final String SKILL_VERSION = "skillVersion";
+  private static final String DOCUMENT_VERSION = "skill-md-sha256:";
+  private static final String ARCHIVE_VERSION = "zip-sha256:";
   private final BackupFileSystem fs;
   private final File tasks;
 
@@ -34,7 +37,7 @@ final class AppForgeHarnessHistory {
   }
 
   record Event(Phase phase, long time, String code, String sha) {}
-  record Task(UUID id, String inputSha, String skill, List<Event> events) {
+  record Task(UUID id, String inputSha, String skill, String skillVersion, List<Event> events) {
     Event latest() { return events.get(events.size() - 1); }
   }
 
@@ -43,10 +46,14 @@ final class AppForgeHarnessHistory {
     this.tasks = tasks;
   }
 
-  void begin(UUID id, String inputSha, String skill) throws IOException {
-    if (read(id) != null || !validSha(inputSha) || !skill.matches("[a-z0-9][a-z0-9-]{0,63}"))
+  static String documentVersion(String sha) { return DOCUMENT_VERSION + sha; }
+  static String archiveVersion(String sha) { return ARCHIVE_VERSION + sha; }
+
+  void begin(UUID id, String inputSha, String skill, String skillVersion) throws IOException {
+    if (read(id) != null || !validSha(inputSha) || !skill.matches("[a-z0-9][a-z0-9-]{0,63}")
+        || !validVersion(skillVersion))
       throw new IOException("APPFORGE_HARNESS_HISTORY");
-    write(new Task(id, inputSha, skill, List.of(event(Phase.ANALYZING, "", ""))));
+    write(new Task(id, inputSha, skill, skillVersion, List.of(event(Phase.ANALYZING, "", ""))));
   }
 
   void advance(UUID id, Phase phase, String code, String sha) throws IOException {
@@ -55,7 +62,7 @@ final class AppForgeHarnessHistory {
       throw new IOException("APPFORGE_HARNESS_HISTORY");
     var events = new ArrayList<>(current.events());
     events.add(event(phase, code, sha));
-    write(new Task(id, current.inputSha(), current.skill(), events));
+    write(new Task(id, current.inputSha(), current.skill(), current.skillVersion(), events));
   }
 
   Task read(UUID id) throws IOException {
@@ -70,6 +77,11 @@ final class AppForgeHarnessHistory {
     if (!id.toString().equals(json.get("task")) || !validSha(sha)
         || !skill.matches("[a-z0-9][a-z0-9-]{0,63}"))
       throw new IOException("APPFORGE_HARNESS_HISTORY");
+    String version = "";
+    if (json.containsKey(SKILL_VERSION)) {
+      version = BackupJson.string(json, SKILL_VERSION);
+      if (!validVersion(version)) throw new IOException("APPFORGE_HARNESS_HISTORY");
+    }
     var events = new ArrayList<Event>();
     Phase previous = null;
     if (!(json.get("events") instanceof List<?> rows)) throw new IOException("APPFORGE_HARNESS_HISTORY");
@@ -91,14 +103,16 @@ final class AppForgeHarnessHistory {
       previous = phase;
     }
     if (events.isEmpty()) throw new IOException("APPFORGE_HARNESS_HISTORY");
-    return new Task(id, sha, skill, List.copyOf(events));
+    return new Task(id, sha, skill, version, List.copyOf(events));
   }
 
   private void write(Task task) throws IOException {
     var events = task.events().stream().map(e -> Map.of(
         "phase", e.phase().name(), "time", e.time(), "code", e.code(), "sha", e.sha())).toList();
-    fs.atomic(fs.child(tasks, task.id().toString()), RECORD, BackupJson.write(Map.of(
-        "task", task.id().toString(), "inputSha", task.inputSha(), "skill", task.skill(), "events", events), LIMIT));
+    var fields = new java.util.TreeMap<String, Object>(Map.of(
+        "task", task.id().toString(), "inputSha", task.inputSha(), "skill", task.skill(), "events", events));
+    if (!task.skillVersion().isEmpty()) fields.put(SKILL_VERSION, task.skillVersion());
+    fs.atomic(fs.child(tasks, task.id().toString()), RECORD, BackupJson.write(fields, LIMIT));
   }
 
   private static Event event(Phase phase, String code, String sha) throws IOException {
@@ -113,5 +127,10 @@ final class AppForgeHarnessHistory {
 
   private static boolean validSha(String sha) {
     return sha.matches("[a-f0-9]{64}");
+  }
+
+  private static boolean validVersion(String version) {
+    if (version.startsWith(DOCUMENT_VERSION)) return validSha(version.substring(DOCUMENT_VERSION.length()));
+    return version.startsWith(ARCHIVE_VERSION) && validSha(version.substring(ARCHIVE_VERSION.length()));
   }
 }

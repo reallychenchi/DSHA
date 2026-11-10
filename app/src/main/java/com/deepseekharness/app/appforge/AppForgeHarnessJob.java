@@ -2,6 +2,7 @@ package com.deepseekharness.app.appforge;
 
 import android.content.Context;
 import android.net.Uri;
+import android.os.FileUtils;
 import androidx.annotation.RequiresApi;
 import com.deepseekharness.app.BuildConfig;
 import com.deepseekharness.app.appforge.AppForgeHarnessHistory.Phase;
@@ -15,6 +16,7 @@ import com.deepseekharness.app.util.AppForgeFixturePatch;
 import com.deepseekharness.app.util.BoundedProcessRunner;
 import com.deepseekharness.app.util.GuestCommandOutcome;
 import com.deepseekharness.app.util.ShellQuote;
+import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -39,6 +41,7 @@ public final class AppForgeHarnessJob {
   static final String STANDARD_TARGET = LEGACY_TARGET + ".standard";
   private static final String RECIPE = "appforge-fixture-ad-v1";
   private static final String SKILL = "apk-ad-removal";
+  private static final String BUILTIN_SKILL = "appforge-apk-ad-removal.SKILL.md";
   private static final String RUNNER = "appforge-harness.mjs";
   private static final String MARKER = "APPFORGE_HARNESS ";
   private static final String RESOURCE_MISMATCH = "APPFORGE_HARNESS_RECIPE_MISMATCH ";
@@ -102,7 +105,7 @@ public final class AppForgeHarnessJob {
     }
   }
 
-  public record TaskStatus(UUID taskId, String skill, String inputSha, String phase,
+  public record TaskStatus(UUID taskId, String skill, String skillVersion, String inputSha, String phase,
       String error, String outputSha, long updatedAt, List<String> timeline) {}
 
   public AppForgeHarnessJob(Context context) {
@@ -160,24 +163,27 @@ public final class AppForgeHarnessJob {
     UUID tracked = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("分析 APK")) {
       requireHarness();
+      byte[] builtin = choice == null ? builtinSkill() : null;
+      String name = choice == null ? SKILL : choice.version().name();
+      String version = choice == null ? AppForgeHarnessHistory.documentVersion(AppForgeFixturePatch.digest(builtin))
+          : AppForgeHarnessHistory.archiveVersion(choice.version().sha());
       var receipt = snapshot.call();
       synchronized (AppForgeHarnessJob.class) {
-        history().begin(receipt.taskId(), receipt.sha256(), choice == null ? SKILL : choice.version().name());
+        history().begin(receipt.taskId(), receipt.sha256(), name, version);
       }
       tracked = receipt.taskId();
       cancellation.check();
       if (!SOURCE.equals(receipt.packageName())) throw new IOException("APPFORGE_HARNESS_FIXTURE_UNSUPPORTED");
-      byte[] imported = choice == null ? null : loader.load(receipt);
+      byte[] skill = choice == null ? builtin : loader.load(receipt);
       UUID run = UUID.randomUUID();
       Path work = work(run);
       Files.createDirectories(work.getParent());
       Files.createDirectory(work);
       Files.copy(task(receipt.taskId()).resolve("input/base.apk"), work.resolve("input.apk"));
       copyAsset(RUNNER, work.resolve(RUNNER));
-      Path skills = work.resolve("skill-home/skills").resolve(choice == null ? SKILL : choice.version().name());
-      Files.createDirectories(skills);
-      if (imported == null) copyAsset("appforge-apk-ad-removal.SKILL.md", skills.resolve("SKILL.md"));
-      else Files.write(skills.resolve("SKILL.md"), imported, StandardOpenOption.CREATE_NEW);
+      Path document = skillDocument(work, name);
+      Files.createDirectories(document.getParent());
+      Files.write(document, skill, StandardOpenOption.CREATE_NEW);
       JSONObject result = invoke("analyze", run, receipt.sha256(), null, choice, cancellation);
       String digest = result.getString("digest");
       var plan = new Plan(receipt.taskId(), run, receipt.sha256(), digest, choice);
@@ -206,14 +212,14 @@ public final class AppForgeHarnessJob {
     begin();
     UUID tracked = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("按已批准计划重建 APK")) {
-      requireReview(plan);
+      var current = requireReview(plan);
       record(plan.taskId(), Phase.BUILDING, "", "");
       tracked = plan.taskId();
       cancellation.check();
       byte[] approvedPlan = verifyPlan(plan);
       requireHarness();
       verifySource(plan.taskId(), plan.inputSha());
-      if (plan.choice() != null) new AppForgeRecipeDiscovery(context).verifySkill(plan.choice());
+      verifySkillVersion(plan, current.skillVersion());
       decide(plan, "APPROVED");
       JSONObject result = invoke("build", plan.runId(), plan.inputSha(), plan.digest(), plan.choice(), cancellation);
       Path unsigned = work(plan.runId()).resolve("rebuilt.apk");
@@ -266,12 +272,13 @@ public final class AppForgeHarnessJob {
     }
   }
 
-  private void requireReview(Plan plan) throws IOException {
+  private AppForgeHarnessHistory.Task requireReview(Plan plan) throws IOException {
     var current = history().read(plan.taskId());
     if (current == null || current.latest().phase() != Phase.REVIEW
         || !current.latest().sha().equals(plan.digest()) || !current.inputSha().equals(plan.inputSha())
         || !current.skill().equals(plan.skillName()))
       throw new IOException("APPFORGE_HARNESS_APPROVAL_MISMATCH");
+    return current;
   }
 
   public List<TaskStatus> listHistory() throws IOException {
@@ -297,7 +304,7 @@ public final class AppForgeHarnessJob {
           }
           var timeline = task.events().stream().map(e -> e.phase().name()
               + " · " + java.time.Instant.ofEpochMilli(e.time())).toList();
-          result.add(new TaskStatus(id, task.skill(), task.inputSha(), last.phase().name(), last.code(),
+          result.add(new TaskStatus(id, task.skill(), task.skillVersion(), task.inputSha(), last.phase().name(), last.code(),
               last.phase() == Phase.READY_TO_INSTALL ? last.sha() : "", last.time(), timeline));
         }
       }
@@ -509,6 +516,29 @@ public final class AppForgeHarnessJob {
     try (var input = context.getAssets().open(asset)) {
       Files.copy(input, to);
     }
+  }
+
+  private byte[] builtinSkill() throws IOException {
+    try (var input = context.getAssets().open(BUILTIN_SKILL); var output = new ByteArrayOutputStream()) {
+      FileUtils.copy(input, output);
+      return output.toByteArray();
+    }
+  }
+
+  private static Path skillDocument(Path work, String name) {
+    return work.resolve("skill-home/skills").resolve(name).resolve("SKILL.md");
+  }
+
+  private void verifySkillVersion(Plan plan, String expected) throws IOException {
+    var choice = plan.choice();
+    String version;
+    if (choice == null) {
+      version = AppForgeHarnessHistory.documentVersion(hash(skillDocument(work(plan.runId()), SKILL)));
+    } else {
+      new AppForgeRecipeDiscovery(context).verifySkill(choice);
+      version = AppForgeHarnessHistory.archiveVersion(choice.version().sha());
+    }
+    if (!expected.equals(version)) throw new IOException("APPFORGE_HARNESS_SKILL_MISMATCH");
   }
 
   private Path task(UUID id) {
