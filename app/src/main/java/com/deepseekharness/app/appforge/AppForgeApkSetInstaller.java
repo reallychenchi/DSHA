@@ -11,6 +11,7 @@ import androidx.annotation.RequiresApi;
 import com.deepseekharness.app.backup.AndroidBackupFileSystem;
 import com.deepseekharness.app.backup.BackupJson;
 import com.deepseekharness.app.core.AppForgeAccess;
+import com.deepseekharness.app.core.DiagnosticLog;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -113,11 +114,12 @@ public final class AppForgeApkSetInstaller {
       write(receipt);
       session.commit(pending.getIntentSender());
       submitted = true;
+      audit("APPFORGE_APKSET_SUBMITTED");
     } catch (IOException | RuntimeException failure) {
       if (!submitted) {
         try {
           if (installer.getSessionInfo(id) != null) installer.abandonSession(id);
-          if (receipt != null) write(new Receipt(id, receipt.callback(), target, receipt.members(), UNKNOWN));
+          if (receipt != null) recordStatus(receipt, UNKNOWN);
         } catch (IOException | RuntimeException cleanup) {
           failure.addSuppressed(cleanup);
         }
@@ -149,7 +151,7 @@ public final class AppForgeApkSetInstaller {
       } else {
         confirmation = null;
       }
-      write(new Receipt(receipt.session(), receipt.callback(), receipt.target(), receipt.members(), status));
+      recordStatus(receipt, status);
     }
   }
 
@@ -175,7 +177,7 @@ public final class AppForgeApkSetInstaller {
       var installed = installedMembers(receipt.target());
       int status = installed.isEmpty() ? ABANDONED : installed.equals(receipt.members()) ? OBSERVED : UNKNOWN;
       confirmation = null;
-      write(new Receipt(receipt.session(), receipt.callback(), receipt.target(), receipt.members(), status));
+      recordStatus(receipt, status);
     }
   }
 
@@ -291,5 +293,26 @@ public final class AppForgeApkSetInstaller {
     fs.atomic(context.getNoBackupFilesDir().getCanonicalFile(), RECEIPT, BackupJson.write(Map.of(
         "session", receipt.session(), "callback", receipt.callback(), "target", receipt.target(),
         "members", receipt.members(), "status", receipt.status()), LIMIT));
+  }
+
+  private void recordStatus(Receipt receipt, int status) throws IOException {
+    write(new Receipt(receipt.session(), receipt.callback(), receipt.target(), receipt.members(), status));
+    if (receipt.status() != status) audit(statusEvent(status));
+  }
+
+  static String statusEvent(int status) {
+    return switch (status) {
+      case PackageInstaller.STATUS_PENDING_USER_ACTION -> "APPFORGE_APKSET_CONFIRMATION_REQUIRED";
+      case PackageInstaller.STATUS_SUCCESS -> "APPFORGE_APKSET_SYSTEM_SUCCESS_REPORTED";
+      case PackageInstaller.STATUS_FAILURE_ABORTED -> "APPFORGE_APKSET_SYSTEM_ABORT_REPORTED";
+      case ABANDONED -> "APPFORGE_APKSET_SESSION_ABANDONED";
+      case OBSERVED -> "APPFORGE_APKSET_INSTALLED_MEMBERS_VERIFIED";
+      case UNKNOWN -> "APPFORGE_APKSET_RESULT_UNCONFIRMED";
+      default -> "APPFORGE_APKSET_SYSTEM_FAILURE_REPORTED";
+    };
+  }
+
+  private void audit(String code) {
+    DiagnosticLog.record(context, code, "");
   }
 }

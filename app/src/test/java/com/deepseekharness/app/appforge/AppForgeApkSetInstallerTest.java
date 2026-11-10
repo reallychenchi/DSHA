@@ -27,6 +27,19 @@ public class AppForgeApkSetInstallerTest {
   }
 
   @Test
+  public void auditDistinguishesAndroidCallbackFromVerifiedInstalledMembers() {
+    assertEquals("APPFORGE_APKSET_CONFIRMATION_REQUIRED",
+        AppForgeApkSetInstaller.statusEvent(PackageInstaller.STATUS_PENDING_USER_ACTION));
+    assertEquals("APPFORGE_APKSET_SYSTEM_SUCCESS_REPORTED",
+        AppForgeApkSetInstaller.statusEvent(PackageInstaller.STATUS_SUCCESS));
+    assertEquals("APPFORGE_APKSET_SYSTEM_ABORT_REPORTED",
+        AppForgeApkSetInstaller.statusEvent(PackageInstaller.STATUS_FAILURE_ABORTED));
+    assertEquals("APPFORGE_APKSET_SYSTEM_FAILURE_REPORTED",
+        AppForgeApkSetInstaller.statusEvent(PackageInstaller.STATUS_FAILURE_CONFLICT));
+    assertEquals("APPFORGE_APKSET_SYSTEM_FAILURE_REPORTED", AppForgeApkSetInstaller.statusEvent(99));
+  }
+
+  @Test
   public void rejectsUnboundCallbackAndMalformedMemberDigests() {
     var invalid = new HashMap<>(PENDING);
     invalid.put("callback", "appforge-set://install/unbound");
