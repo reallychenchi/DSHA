@@ -123,6 +123,8 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 启动重建前，将已核验计划和批准回执写入任务目录。用户可从失败任务导出经过摘要和审批核验的改动摘要，与输入、失败阶段及错误码放在同一份脱敏 JSON。缺少批准回执的计划不作为已批准导出，失配显示 `APPFORGE_LOG_PLAN_UNVERIFIED`。安装仍要求签名完成和摘要匹配。Standard AppForge 离线构建通过，JVM 回归 57 项通过、6 项跳过，证据位于本地 `build/appforge/failed-build-approval/`。失败任务的系统文件选择器导出仍待真机复验。
 - 对带有可复核审批的失败或中断夹具任务，在「任务记录 → 导出日志或重建资料 → 审核重建资料 ZIP」可导出 `original.apk` 和含批准改动摘要及失败原因的 `task-log.json`。界面展示输入与 ZIP 摘要，确认后进入系统文件选择器。写入前重算并比对获批 ZIP 摘要，写入后读回逐字节比对。导出的原始 APK 供授权环境重建。临时解包目录、改造产物与签名材料均不打包。普通 JSON 日志保持单独入口。
 - 重建资料候选的 Standard 离线构建通过。JVM 回归 57 项通过、6 项跳过，任务日志 6 项全部通过，覆盖 ZIP 内容及重复生成的摘要一致、原始 APK 摘要失配和审批证据失配。构建和测试记录位于本地 `build/appforge/rebuild-export/`。真机系统文件选择器保存及读回仍待验证。
+- 2026-11-10 在断网 Android 15 arm64 模拟器使用非调试候选 `46ec622674c414575cabfd2fa61c752f900db4e50ca7faa6da494072f7a982a2`。从已安装应用列表选中自有原版，任务 `f02ab20d-0104-4101-a2f0-24f42343648a` 进入计划审核。仅在隔离模拟器中占用临时 `rebuilt.apk` 输出路径，批准前恢复普通 ADB shell。原版、输入快照和计划字节保持原值。批准后 Apktool 返回 `APPFORGE_HARNESS_BUILD_REBUILD_FAILED`，任务记录 `ANALYZING → REVIEW → BUILDING → FAILED`，未生成签名包，目标未安装。
+- 从受限模式经 Android 系统文件选择器保存 JSON 与重建 ZIP。计划摘要 `75578b6c26747f5ef1dd5a2425adfde1f01648c3c5bffda913ff49cdc30fae88` 与审核阶段及归档一致。预览、App 读回和宿主核对的 JSON 摘要均为 `9270471068073f5aeb0ee43034cf88dfab64bb2513539a40f7ff6929a8405d5a`，ZIP 摘要均为 `8d792f3c53658877f45553942d62355a08b5e0ec4eb5c94608d79295ce452521`。ZIP 仅含 `original.apk` 和 `task-log.json`，分别与原始输入和独立导出的脱敏 JSON 逐字节一致。证据位于本地 `build/appforge/post-approval-failure/`。
 
 ## F04 自有夹具名称替换
 
@@ -222,7 +224,7 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 新的签名任务在提交 `READY_TO_INSTALL` 时一并持久化经签名校验的目标包名和证书摘要。导出 `output` 包含目标包名、APK SHA-256 和签名证书 SHA-256，可与独立导出的签名 APK 核对。报告省略私有产物路径，旧任务继续保留既有 APK 摘要和安装回执。
 - 非调试候选 `AppForge-Standard-TaskLogSignature-QA.apk`（SHA-256 `80a846324388f11ce4d426bf2e07b278f48c1dcab39388aa62ff5d740c18d622`）通过构建、Lint Vital、签名、16 KiB 对齐和 29 项 AppForge 定向 JVM 测试。Android 15 模拟器在无默认网络时从应用列表选择原版，审批、改造及签名后，从受限模式分别导出任务 `25c0cb8f-a58a-41f9-acd7-abc3d9a82669` 的报告与签名 APK。报告摘要为 `4fdba9db8bd289e086d5ae6c62b14a834eab651dfb577c6ffe40a2caa9a65e4d`。独立读取 APK 的包名、文件摘要和 `apksigner` 证书摘要均与报告一致。上一轮任务的重新导出逐字节一致，原版 APK 摘要保持原值。证据位于本地 `build/appforge/task-log-signature/`。
 - 2026-11-10 在断网 Android 15 arm64 模拟器用当前非调试候选（SHA-256 `46ec622674c414575cabfd2fa61c752f900db4e50ca7faa6da494072f7a982a2`）从系统选择器导入自有 E04 资源失配夹具。任务 `7a74535a-6875-4f94-85b7-a94565b5e498` 停在 `ANALYZING → FAILED`，错误码 `APPFORGE_HARNESS_ANALYZE_RECIPE_MISMATCH`。回到受限模式后，取消保存未产生文件。重新批准并保存后，导出预览、App 读回和宿主计算的 SHA-256 均为 `93bb17f08e0e21bcccb92af8e62154839593ad9cc0506b607db157df5e08c223`。
-- 宿主逐项校验报告字段、输入 APK 与证书摘要、包身份、ABI 空清单、Skill 正文摘要和阶段间隔。报告只含两条阶段记录、零安装回执，省略产物、审批计划、原始工具输出与私有路径。此任务从未获批，申请导出重建资料返回 `APPFORGE_RECOVERY_UNAVAILABLE`，未创建 ZIP。已安装原版的前后摘要一致，共存目标仍未安装。证据位于本地 `build/appforge/failed-log-current/`。审批后重建失败的导出仍待同候选运行验证。
+- 宿主逐项校验报告字段、输入 APK 与证书摘要、包身份、ABI 空清单、Skill 正文摘要和阶段间隔。报告只含两条阶段记录、零安装回执，省略产物、审批计划、原始工具输出与私有路径。此任务从未获批，申请导出重建资料返回 `APPFORGE_RECOVERY_UNAVAILABLE`，未创建 ZIP。已安装原版的前后摘要一致，共存目标仍未安装。证据位于本地 `build/appforge/failed-log-current/`。审批后重建失败的导出见 [F04 重建阶段错误](#f04-重建阶段错误)。
 
 ## F11 脱敏操作日志导出和清理
 
