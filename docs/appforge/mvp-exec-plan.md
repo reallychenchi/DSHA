@@ -131,7 +131,7 @@
 - 对照 ClawHub 固定源码，multipart 上传使用重复的 `files` 字段，提交成功返回 HTTP 200，作者通过版本级接口另查平台状态。[上传处理](https://github.com/openclaw/clawhub/blob/caa95b71eca725a99833e8a46f2e97e5a5e0dec6/convex/httpApiV1/skillsV1.ts#L2569-L2626) · [multipart 字段](https://github.com/openclaw/clawhub/blob/caa95b71eca725a99833e8a46f2e97e5a5e0dec6/convex/httpApiV1/shared.ts#L438-L457)
 - 提交前回执保存审核文件的摘要。平台报告已公开后，用户可在回执页点「核验公开下载」。App 匿名按作者和版本读取公开清单，再校验下载的实际文件，并单独记录平台 ZIP 的 SHA-256。检查使用提交时的文件范围和摘要，支持提交后编辑草稿或断开账号。旧回执仍可查平台状态，其中缺失的文件摘要保留为空。
 - AppForge 与 Skills 共 56 项定向 JVM 测试及 AppForge Lint Vital 通过。模拟接口覆盖提交后修改草稿、旧回执、未公开时拦截、断开账号、公开下载不可用及文件清单失配。现有 ZIP 字节完整性测试继续覆盖缺失、修改和多余文件。实际作者提交和公开下载留待 E07 真机联测。
-- 本地 QA 候选 `AppForge-Standard-PublicArchive-QA.apk` 通过离线构建、签名、16 KiB 对齐和包身份检查，SHA-256 为 `300ec68ba10c8e4a101725c237ca53db768336aaabab5f516091e5c091e06cb8`，签名证书与既有独立候选一致。证据位于本地 `build/appforge/public-archive-verification/`。本轮检查 OPPO 的安装来源授权仍为默认状态，广告原版摘要仍匹配既有基线。新候选待真机安装和联测。
+- 本地 QA 候选 `AppForge-Standard-PublicArchive-QA.apk` 通过离线构建、签名、16 KiB 对齐和包身份检查，SHA-256 为 `300ec68ba10c8e4a101725c237ca53db768336aaabab5f516091e5c091e06cb8`，签名证书与既有独立候选一致。证据位于本地 `build/appforge/public-archive-verification/`。已在 OPPO 同签名覆盖并核对摘要，公开发布及下载核验仍待账号和联网联测。[同一候选的 E01 预检](standard-candidate.md#公开下载核验候选的-oppo-预检)
 
 ## Sprint 3 ClawHub 设备码授权
 

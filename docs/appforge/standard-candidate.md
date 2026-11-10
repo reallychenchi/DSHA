@@ -175,6 +175,11 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 - 退出到受限模式，通过 Android 文件选择器导出同一任务的 JSON 并读回校验。报告包含 `CANCELLED`、`INSTALLED` 和 `EFFECT_PASSED`，报告中的签名证书及 APK 摘要与系统安装 APK 独立校验一致。报告 SHA-256 为 `3cb59c58fca57ac59343e254f2872626744c647f40dc67c2c8e7176556084bab`。
 - 两份正式运行时归档均为 15,645 个条目，逐条比较文件摘要、类型、权限位和链接目标，仅前端入口字节有变化。独立应急归档的锁和原始字节保持一致。macOS 用 npm 锁文件重建 Linux arm64 输入时，离线缓存漏装 12 个可选依赖，联网补齐后移除临时安装树中的 `@emnapi/runtime` 与 `@img/sharp-wasm32`，再生成同成员归档。
 
+## 公开下载核验候选的 OPPO 预检
+
+- 在 OPPO `3bf35552` 通过 ADB 同签名覆盖 `AppForge-Standard-PublicArchive-QA.apk`。设备和宿主 APK SHA-256 均为 `300ec68ba10c8e4a101725c237ca53db768336aaabab5f516091e5c091e06cb8`。原版 `cn.appforge.sprint1.adfixture` 覆盖前后均为 `1f99c78a2ba3d627e41b17f484c00f9efd3f3646d9e930ebfac8fea5795d2dae`。新共存目标在覆盖前未安装。
+- Android 拒绝从 ADB 直接启动非导出的工作台。随后从公开启动入口冷启动，新候选进入默认受限模式。点「已安装应用」显示「没有可见的其他应用」，权限设置显示 AppForge 的「读取应用列表」为「不允许」，安装来源 AppOp 为 `default`。设备停在「读取应用列表权限」页，等待用户授权。证据位于本地 `build/appforge/public-archive-verification/oppo-e01-preflight/`。
+
 ## 后续验收
 
 - 在 OPPO 的 AppForge 页面点「已安装应用 → 应用权限设置 → 权限管理 → 读取应用列表 → 允许」。返回 AppForge，确认应用列表出现自有广告夹具。ColorOS 若直接弹出「AppForge 需要读取应用列表」，可从弹窗授权。
