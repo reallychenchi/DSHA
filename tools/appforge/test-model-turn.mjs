@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import test, { after } from 'node:test';
 import { testRuntime } from '../test-runtime-fixture.mjs';
 import { runModelTurn } from '../../app/src/appforge/assets/appforge-model-turn.mjs';
+import { proposeFixturePatch } from '../../app/src/appforge/assets/appforge-patch-planner.mjs';
 
 const require = createRequire(join(testRuntime('managed'), 'package.json'));
 const load = name => import(pathToFileURL(require.resolve('@deepseek-ai/' + name)));
@@ -118,6 +119,52 @@ for (const scenario of ['approve', 'deny', 'repeat', 'text', 'no-consent', 'canc
         assert.match(JSON.stringify(response.content), scenario === 'deny' ? /APPFORGE_COMMAND_DENIED/
           : scenario === 'no-consent' ? /DSHA_NATIVE_CONSENT_UNAVAILABLE/ : /owned tool result/);
       }
+    } finally {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+}
+
+for (const scenario of ['valid', 'unsupported', 'extra-field', 'wrong-resource', 'tool-attempt']) {
+  test('APK 模型计划只接收受管资源操作：' + scenario, { timeout: 12_000 }, async () => {
+    const requests = [];
+    const resource = 'fixture_ad_enabled';
+    const request = 'Hide the fixture banner';
+    const change = { resource, before: true, after: false };
+    const reply = {
+      valid: change, unsupported: { unsupported: true },
+      'extra-field': { ...change, command: 'printf owned' },
+      'wrong-resource': { ...change, resource: 'unknown' },
+    };
+    const server = createServer(async (req, res) => {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      requests.push({ path: req.url, body: JSON.parse(Buffer.concat(chunks)) });
+      if (scenario === 'tool-attempt') {
+        stream(res, [{ type: 'tool_use', id: 'toolu_owned_patch', name: toolName,
+          input: { command: 'printf owned' } }], 'tool_use');
+      } else {
+        stream(res, [{ type: 'text', text: JSON.stringify(reply[scenario]) }], 'end_turn');
+      }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const pending = proposeFixturePatch(load, {
+        id: randomUUID(), directory: '/owned-appforge-job', request, resource, model: 'owned-local',
+        baseURL: 'http://127.0.0.1:' + server.address().port, apiKey: 'owned-fixture',
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (scenario === 'valid') assert.deepEqual(await pending, change);
+      else await assert.rejects(pending, scenario === 'unsupported' ? /APPFORGE_MODEL_PLAN_UNSUPPORTED/
+        : scenario === 'tool-attempt' ? /APPFORGE_MODEL_INCOMPLETE/ : /APPFORGE_MODEL_PLAN_INVALID/);
+      assert.equal(requests.length, 1);
+      assert.equal(requests[0].path, '/v1/messages');
+      assert.equal(requests[0].body.tools?.length ?? 0, 0);
+      const messages = JSON.stringify(requests[0].body.messages);
+      assert.ok(messages.includes(request) && messages.includes(resource));
+      const body = JSON.stringify(requests[0].body);
+      assert.ok(!body.includes('/owned-appforge-job') && !body.includes('input.apk'));
     } finally {
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));

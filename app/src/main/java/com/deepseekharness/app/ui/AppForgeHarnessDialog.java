@@ -117,6 +117,34 @@ final class AppForgeHarnessDialog {
     });
   }
 
+  static void requestModelPlan(AppCompatActivity activity, AppForgeAppInventory inventory,
+      AppForgeAppInventory.Entry selected) {
+    if (!AppForgeHarnessJob.SOURCE.equals(selected.packageName())) {
+      message(activity, selected.label(), UiText.choose("模型规划当前仅支持自有广告夹具。",
+          "Model planning currently supports the self-owned ad fixture only."));
+      return;
+    }
+    var builder = new DshaDialogBuilder(activity);
+    var request = new android.widget.EditText(builder.getContext());
+    request.setHint(UiText.choose("例如：隐藏广告横幅", "For example, hide the ad banner"));
+    request.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+        | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+    request.setMaxLines(4);
+    builder.setTitle(UiText.choose("用 DeepSeek 生成 APK 计划", "Plan APK changes with DeepSeek"))
+        .setMessage(UiText.choose("发送以下需求及夹具资源名称、当前值和预期效果到 DeepSeek。原始 APK 和反编译内容保留在本机。生成的计划须另行批准。",
+            "Send the request below and the fixture’s resource name, current value and expected effect to DeepSeek. The APK and decompiled files stay on this device. The resulting plan requires separate approval."))
+        .setView(request)
+        .setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton(UiText.choose("发送并生成计划", "Send and generate plan"), (dialog, which) -> {
+          if (!AppForgeAccess.allowsWorkbench()) return;
+          var job = new AppForgeHarnessJob(activity);
+          String text = request.getText().toString();
+          runTask(activity, UiText.choose("正在分析并生成计划", "Analyzing and generating a plan"),
+              cancellation -> job.analyzeWithModel(inventory, selected, text, cancellation),
+              plan -> review(activity, job, plan));
+        }).show();
+  }
+
   private static void recipeDetails(AppCompatActivity activity, AppForgeAppInventory inventory,
       AppForgeAppInventory.Entry selected, AppForgeRecipeDiscovery.Choice choice) {
     boolean exact = choice.status() == AppForgeRecipe.Match.EXACT;
@@ -164,6 +192,7 @@ final class AppForgeHarnessDialog {
 
   private static String planSummary(AppForgeHarnessJob.Plan plan) {
     return plan.skillName() + "\n"
+        + (plan.modelPlanned() ? UiText.choose("计划来源：DeepSeek\n", "Plan source: DeepSeek\n") : "")
         + (plan.choice() == null ? "" : plan.choice().recipe().id() + "\n")
         + AppForgeHarnessJob.SOURCE + "\n→ " + AppForgeHarnessJob.targetPackage() + "\n\n"
         + UiText.choose("修改范围\n", "Changes\n")
@@ -171,9 +200,9 @@ final class AppForgeHarnessDialog {
         + UiText.choose("AndroidManifest.xml · 改为共存包名。只改工作副本，原版保留。\n\n",
             "AndroidManifest.xml · Set a side-by-side package name. Changes are limited to the working copy.\n\n")
         + UiText.choose("工具与权限\n已用 JADX、Apktool 和 AAPT2 分析。批准后本机用 Apktool 和 AAPT2 重建，再由 AppForge 对齐、签名并校验。"
-                + "此配方无需联网或 Root，安装需要另行授权和系统确认。\n\n",
+                + "构建无需联网或 Root，安装需要另行授权和系统确认。\n\n",
             "Tools and permissions\nJADX, Apktool, and AAPT2 checked the input. After approval, Apktool and AAPT2 rebuild it locally, "
-                + "then AppForge aligns, signs, and verifies it. This recipe needs no network or root. Installation requires separate authorization and Android confirmation.\n\n")
+                + "then AppForge aligns, signs, and verifies it. Building needs no network or root. Installation requires separate authorization and Android confirmation.\n\n")
         + UiText.choose("预期与失败处理\n改造包应保留正文并隐藏广告横幅，效果需安装后对照。资源或包身份不匹配时停止，未通过校验的产物不能安装。\n\n",
             "Expected result and failures\nThe variant should keep the article and hide the ad banner. Compare both apps after installation. "
                 + "A resource or package mismatch stops the task. An unverified APK cannot be installed.\n\n")
@@ -252,6 +281,16 @@ final class AppForgeHarnessDialog {
       case "APPFORGE_HARNESS_TOOLCHAIN_INVALID" ->
           UiText.choose("包内 APK 工具链未通过校验，任务已停止。",
               "The bundled APK tools failed verification. The task stopped.");
+      case "APPFORGE_MODEL_KEY_REQUIRED", "APPFORGE_MODEL_KEY_UNAVAILABLE" ->
+          UiText.choose("请检查 DeepSeek API Key 后重新生成计划。",
+              "Check the DeepSeek API key and try generating the plan again.");
+      case "APPFORGE_MODEL_PLAN_INPUT" ->
+          UiText.choose("请输入简短的改造需求。", "Enter a short description of the change.");
+      case "APPFORGE_MODEL_PLAN_UNSUPPORTED" ->
+          UiText.choose("模型没有找到当前夹具支持的改造操作。", "The model found no supported change for this fixture.");
+      case "APPFORGE_MODEL_PLAN_INVALID", "APPFORGE_MODEL_PLAN_FAILED", "APPFORGE_MODEL_INCOMPLETE" ->
+          UiText.choose("模型计划未通过校验或生成失败，可重新发起请求。",
+              "The model plan failed generation or validation. You can try again.");
       case "APPFORGE_HARNESS_TARGET_CONFLICT" ->
           UiText.choose("共存包名已被不同签名或版本占用，已停止安装。",
               "The variant package has a different signer or version. Installation was blocked.");

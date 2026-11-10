@@ -25,6 +25,19 @@ public class AppForgeHarnessOutcomeTest {
         .getMessage().startsWith("APPFORGE_HARNESS_EXIT_1"));
   }
 
+  @Test
+  public void modelFailureReceiptIsAcceptedOnlyForAnalysisWithoutFreeText() throws Exception {
+    String marker = "APPFORGE_HARNESS_MODEL_ERROR ";
+    var invalid = failure(marker + "APPFORGE_MODEL_PLAN_INVALID\n");
+    assertEquals("APPFORGE_MODEL_PLAN_INVALID",
+        assertThrows(IOException.class, () -> AppForgeHarnessJob.requireGuestOutput(invalid, "analyze")).getMessage());
+    assertTrue(assertThrows(IOException.class, () -> AppForgeHarnessJob.requireGuestOutput(invalid, "build"))
+        .getMessage().startsWith("APPFORGE_HARNESS_EXIT_1"));
+    var untrusted = failure(marker + "APPFORGE_MODEL_PLAN_INVALID arbitrary text\n");
+    assertTrue(assertThrows(IOException.class, () -> AppForgeHarnessJob.requireGuestOutput(untrusted, "analyze"))
+        .getMessage().startsWith("APPFORGE_HARNESS_EXIT_1"));
+  }
+
   private static BoundedProcessRunner.Result failure(String receipt) throws Exception {
     var child = new ProcessBuilder("sh", "-c", "printf '%s' \"$1\"; exit 1", "fixture", receipt)
         .redirectErrorStream(true).start();

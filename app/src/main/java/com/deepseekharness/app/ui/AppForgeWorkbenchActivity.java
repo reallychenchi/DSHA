@@ -105,14 +105,21 @@ public final class AppForgeWorkbenchActivity extends AppCompatActivity {
     var installed = button(t("已安装应用", "Installed apps"));
     installed.setOnClickListener(v -> AppForgeInstalledApkDialog.open(this, installed));
     var modify = button(t("Harness APK 改造", "Harness APK modification"));
+    var plan = button(t("用 DeepSeek 生成 APK 计划", "Plan APK changes with DeepSeek"));
     var local = button(t("导入本地 APK", "Import local APK"));
     boolean full = AppForgeAccess.allowsWorkbench();
     modify.setEnabled(full);
+    plan.setEnabled(full);
     local.setEnabled(full);
     modify.setOnClickListener(v -> {
       if (AppForgeAccess.allowsWorkbench())
         AppForgeInstalledApkDialog.select(this, modify, (inventory, entry) ->
             AppForgeHarnessDialog.open(this, inventory, entry));
+    });
+    plan.setOnClickListener(v -> {
+      if (AppForgeAccess.allowsWorkbench())
+        AppForgeInstalledApkDialog.select(this, plan, (inventory, entry) ->
+            AppForgeHarnessDialog.requestModelPlan(this, inventory, entry));
     });
     local.setOnClickListener(v -> {
       if (AppForgeAccess.allowsWorkbench()) AppForgeHarnessImportActivity.open(this);

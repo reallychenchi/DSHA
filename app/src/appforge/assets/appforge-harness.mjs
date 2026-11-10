@@ -42,6 +42,10 @@ if (binding && sha(await readFile(join(home, 'skills', skillName, 'SKILL.md'))) 
   throw Error('APPFORGE_HARNESS_SKILL_MISMATCH');
 const input = join(directory, 'input.apk');
 const planFile = join(directory, 'plan.json');
+const modelKey = process.env.APPFORGE_PATCH_MODEL_KEY;
+const modelRequest = process.env.APPFORGE_PATCH_MODEL_REQUEST;
+delete process.env.APPFORGE_PATCH_MODEL_KEY;
+delete process.env.APPFORGE_PATCH_MODEL_REQUEST;
 const maxInputBytes = 8 * 1024 * 1024;
 const toolDigests = {
   'jre/bin/java': '7ef33df66f5d7cc1f5c9b2984b3d62eecc67e42fd4347066e106b5b3734c5477',
@@ -97,6 +101,7 @@ async function decode(name, signal) {
 }
 
 let resourceMismatch = false;
+let modelFailure;
 function rejectAdFlag() {
   resourceMismatch = true;
   throw Error(mismatchReceipt);
@@ -169,8 +174,26 @@ try {
           if (!source.includes('Sponsored fixture banner') || !source.includes('AppForge article'))
             throw Error('APPFORGE_HARNESS_FIXTURE_CODE_MISMATCH');
           await inputDigest();
-          const plan = { recipe, skill: skillName, sourcePackage, targetPackage, inputSha, resource,
-            before: true, after: false, ...(binding ? { binding } : {}) };
+          let change = { resource, before: true, after: false };
+          if (modelKey) {
+            try {
+              if (!modelRequest?.trim() || Buffer.byteLength(modelRequest) > 1024)
+                throw Error('APPFORGE_MODEL_PLAN_INVALID');
+              const { PUBLIC_BASE_URL } = await load('dsh-llm-deepseek');
+              const { proposeFixturePatch } = await import('./appforge-patch-planner.mjs');
+              change = await proposeFixturePatch(load, {
+                id: directory.split('/').pop(), directory, request: modelRequest, resource, model: 'deepseek-flash',
+                baseURL: PUBLIC_BASE_URL, apiKey: modelKey,
+                signal: AbortSignal.any([signal, AbortSignal.timeout(45_000)]),
+              });
+            } catch (error) {
+              modelFailure = /^APPFORGE_MODEL_[A-Z_]+$/.test(error?.message ?? '')
+                ? error.message : 'APPFORGE_MODEL_PLAN_FAILED';
+              throw error;
+            }
+          }
+          const plan = { recipe, skill: skillName, sourcePackage, targetPackage, inputSha, ...change,
+            ...(modelKey ? { planner: 'deepseek' } : {}), ...(binding ? { binding } : {}) };
           await writeFile(planFile, JSON.stringify(plan), { flag: 'wx' });
           return plan;
         });
@@ -183,7 +206,8 @@ try {
   } else {
     const bytes = await readFile(planFile);
     const expectedPlan = { recipe, skill: skillName, sourcePackage, targetPackage, inputSha: expected, resource,
-      before: true, after: false, ...(binding ? { binding } : {}) };
+      before: true, after: false, ...(JSON.parse(bytes).planner === 'deepseek' ? { planner: 'deepseek' } : {}),
+      ...(binding ? { binding } : {}) };
     if (sha(bytes) !== approval || bytes.toString() !== JSON.stringify(expectedPlan))
       throw Error('APPFORGE_HARNESS_APPROVAL_MISMATCH');
     register('appforge_build_apk', 'Apply the approved fixture recipe and rebuild a side-by-side APK.',
@@ -210,8 +234,9 @@ try {
     console.log('APPFORGE_HARNESS ' + JSON.stringify({ phase, ...result }));
   }
 } catch (error) {
-  if (!resourceMismatch) throw error;
-  console.log(`${mismatchReceipt} ${phase}`);
+  if (resourceMismatch) console.log(`${mismatchReceipt} ${phase}`);
+  else if (modelFailure) console.log('APPFORGE_HARNESS_MODEL_ERROR ' + modelFailure);
+  else throw error;
   process.exitCode = 1;
 } finally {
   await ctx.fiber.dispose();

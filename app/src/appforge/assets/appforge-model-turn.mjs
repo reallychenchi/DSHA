@@ -18,7 +18,7 @@ export async function runModelTurn(load, { id, directory, prompt, model, baseURL
     class AppForgeAdapter extends DeepSeekAdapter {
       generate(request, connection) {
         // 一个模型回合最多发送原请求和携带工具结果的后续请求。
-        if (++modelRequests > 2) throw Error('APPFORGE_MODEL_REQUEST_LIMIT');
+        if (++modelRequests > (tool ? 2 : 1)) throw Error('APPFORGE_MODEL_REQUEST_LIMIT');
         return super.generate(request, connection);
       }
     }
@@ -31,7 +31,7 @@ export async function runModelTurn(load, { id, directory, prompt, model, baseURL
     // 签名版 ToolRuntime 核验 Agent 的固定工作目录身份。工具本身不接收文件路径。
     context.provide('workingDirectory', { get: () => directory, ensure: async () => directory });
     let dispatched = false;
-    context.tools.register({
+    if (tool) context.tools.register({
       ...tool,
       async execute(args, execution) {
         if (dispatched || modelRequests !== 1) throw Error('APPFORGE_MODEL_TOOL_LIMIT');

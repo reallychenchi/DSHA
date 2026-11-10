@@ -98,6 +98,14 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 任务 `b96c10dd-872f-478b-ac4b-65b8859ba4ab` 断网后继续展示计划。显式批准后达到 `READY_TO_INSTALL`，顺序为 `ANALYZING → REVIEW → BUILDING → READY_TO_INSTALL`。签名产物 SHA-256 为 `fe96bcf1b5989a01952b18917c8cfb48b9ee1c7b8d18a2095f0b61325457577f`，宿主独立通过 apksigner 和 zipalign 校验。输入快照与原版摘要一致，已安装原版和共存包前后摘要均一致。该任务停在签名阶段，退出后回到受限模式。
 - 本次验证覆盖本地确定性配方。原联网设置已恢复，回执位于本地 `build/appforge/sprint1-offline/`。
 
+## F03 自有夹具的模型规划
+
+- AppForge 工作台的「用 DeepSeek 生成 APK 计划」入口从已安装列表选择自有广告夹具。原生界面在提交前说明发送范围，用户主动确认后才读取已配置的 DeepSeek API Key。Harness 先本地核对 APK、资源值和夹具代码，再发送需求、资源名、当前值和预期效果。模型会话只发送一次请求，无工具可用；APK、反编译文件和任务路径不进入模型请求。
+- 模型回复只接受对 `fixture_ad_enabled` 的 `true → false` 结构化操作，或明确不支持。校验后的操作与本机 APK 摘要、源包、目标包和 Skill 绑定，计划带 `planner=deepseek`。原生审核绑定计划摘要，构建继续校验计划的精确内容。失败不推进到审批，原有离线预设保持独立。
+- 宿主用当前锁定的 Harness 运行时和回环服务复验 11 项用例，包含既有监督模型工具的六项回归，以及模型计划正向、不支持、额外命令字段、错误资源、试图调用工具五项。测试核对请求内容、单次请求和工具为空。36 项 Android 定向 JVM 测试、Lint Vital、离线构建、签名和 16 KiB 对齐通过。真实 DeepSeek 服务和模型正向 Android 联测仍待授权与联网。无自动重新规划。
+- 非调试候选 `AppForge-Standard-ModelPlan-QA.apk` 的宿主和 Android 15 arm64 模拟器安装摘要均为 `982b84bbd8062d6433e46bb4cc4a58dd7491bae8364e69eba2899188404f7796`。模拟器无默认网络，先打开数据范围提示并取消，再从同一入口选自有夹具、输入需求并确认。无密钥时界面提示检查配置，任务 `ddc78aa0-7127-4cd9-8de1-f63d05c4eaf8` 的历史为 `ANALYZING → FAILED`，错误码 `APPFORGE_MODEL_KEY_REQUIRED`。未进入审批，原版 APK 摘要保持一致。初次构建因新增共享启动入口触发运行时证明门禁，复用既有入口后通过。证据位于本地 `build/appforge/model-plan/`。
+- 同一断网候选从原有「Harness APK 改造」入口选择同一夹具，生成离线确定性计划并取消。审核页显示 `fixture_ad_enabled: true → false`，取消后原版摘要仍一致。
+
 ## F11 模型不可达后的会话恢复
 
 - 在同一 OPPO 和同一 `AppForge-Sprint1-LocalApk-v2.apk` 上，通过候选的简易终端启动包内 DSH Web。测试使用独立的 `HOME`、`DSH_HOME` 和空工作区，使用测试凭据，将 DeepSeek Messages 请求指向设备回环上的自有端点。通过 ADB 转发在桌面浏览器操作该 DSH Web 页面。设备 Chrome 切到前台时，候选回环服务出现超时，因此本轮让候选保持前台。

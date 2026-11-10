@@ -10,6 +10,7 @@ import com.deepseekharness.app.backup.AndroidBackupFileSystem;
 import com.deepseekharness.app.backup.BackupControl;
 import com.deepseekharness.app.backup.DocumentStreams;
 import com.deepseekharness.app.core.AppForgeAccess;
+import com.deepseekharness.app.core.ConfigStore;
 import com.deepseekharness.app.core.HarnessController;
 import com.deepseekharness.app.core.RuntimeTasks;
 import com.deepseekharness.app.util.AppForgeFixturePatch;
@@ -30,6 +31,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.json.JSONObject;
@@ -46,6 +48,10 @@ public final class AppForgeHarnessJob {
   private static final String BUILTIN_SKILL = "appforge-apk-ad-removal.SKILL.md";
   private static final String RUNNER = "appforge-harness.mjs";
   private static final String MARKER = "APPFORGE_HARNESS ";
+  private static final String MODEL_ERROR = "APPFORGE_HARNESS_MODEL_ERROR ";
+  private static final String MODEL_KEY = "APPFORGE_PATCH_MODEL_KEY";
+  private static final String MODEL_REQUEST = "APPFORGE_PATCH_MODEL_REQUEST";
+  private static final String MODEL_SDK = "appforge-command-consent.cjs";
   private static final String RESOURCE_MISMATCH = "APPFORGE_HARNESS_RECIPE_MISMATCH ";
   public static final String ANALYZE_RESOURCE_MISMATCH = "APPFORGE_HARNESS_ANALYZE_RECIPE_MISMATCH";
   public static final String BUILD_RESOURCE_MISMATCH = "APPFORGE_HARNESS_BUILD_RECIPE_MISMATCH";
@@ -58,7 +64,7 @@ public final class AppForgeHarnessJob {
   private final Context context;
 
   public record Plan(UUID taskId, UUID runId, String inputSha, String digest,
-      AppForgeRecipeDiscovery.Choice choice) {
+      AppForgeRecipeDiscovery.Choice choice, boolean modelPlanned) {
     public String skillName() {
       return choice == null ? SKILL : choice.version().name();
     }
@@ -140,6 +146,19 @@ public final class AppForgeHarnessJob {
 
   public Plan analyze(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
       AppForgeRecipeDiscovery.Choice choice, Cancellation cancellation) throws Exception {
+    return analyzeInstalled(inventory, selected, choice, null, cancellation);
+  }
+
+  public Plan analyzeWithModel(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
+      String request, Cancellation cancellation) throws Exception {
+    if (request == null || AppForgeText.isBlank(request) || request.indexOf(0) >= 0
+        || request.getBytes(StandardCharsets.UTF_8).length > 1024)
+      throw new IOException("APPFORGE_MODEL_PLAN_INPUT");
+    return analyzeInstalled(inventory, selected, null, request, cancellation);
+  }
+
+  private Plan analyzeInstalled(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
+      AppForgeRecipeDiscovery.Choice choice, String request, Cancellation cancellation) throws Exception {
     return analyze(() -> {
       if (!SOURCE.equals(selected.packageName()))
         throw new IOException("APPFORGE_HARNESS_FIXTURE_UNSUPPORTED");
@@ -148,12 +167,12 @@ public final class AppForgeHarnessJob {
       var discovery = new AppForgeRecipeDiscovery(context);
       discovery.requireMatch(inventory, selected, choice, receipt.sha256());
       return discovery.verifySkill(choice);
-    }, cancellation);
+    }, request, cancellation);
   }
 
   public Plan analyzeDocument(Uri uri, Cancellation cancellation) throws Exception {
     return analyze(() -> new AppForgeApkStore(context).importDocument(context, uri, MAX_APK_BYTES),
-        null, null, cancellation);
+        null, null, null, cancellation);
   }
 
   private interface SkillLoader {
@@ -161,7 +180,8 @@ public final class AppForgeHarnessJob {
   }
 
   private Plan analyze(java.util.concurrent.Callable<AppForgeApkStore.Receipt> snapshot,
-      AppForgeRecipeDiscovery.Choice choice, SkillLoader loader, Cancellation cancellation) throws Exception {
+      AppForgeRecipeDiscovery.Choice choice, SkillLoader loader, String request, Cancellation cancellation)
+      throws Exception {
     begin();
     UUID tracked = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("分析 APK")) {
@@ -187,9 +207,21 @@ public final class AppForgeHarnessJob {
       Path document = skillDocument(work, name);
       Files.createDirectories(document.getParent());
       Files.write(document, skill, StandardOpenOption.CREATE_NEW);
-      JSONObject result = invoke("analyze", run, receipt.sha256(), null, choice, cancellation);
+      JSONObject result;
+      if (request == null) {
+        result = invoke("analyze", run, receipt.sha256(), null, choice, null, cancellation);
+      } else {
+        var key = new ConfigStore(context).readApiKey();
+        if (!key.usable()) throw new IOException("APPFORGE_MODEL_KEY_UNAVAILABLE");
+        if (key.requireValue().isEmpty()) throw new IOException("APPFORGE_MODEL_KEY_REQUIRED");
+        copyAsset("appforge-model-turn.mjs", work.resolve("appforge-model-turn.mjs"));
+        copyAsset("appforge-patch-planner.mjs", work.resolve("appforge-patch-planner.mjs"));
+        copyAsset(MODEL_SDK, work.resolve(MODEL_SDK));
+        result = invoke("analyze", run, receipt.sha256(), null, choice,
+            new ModelInput(request, key.requireValue()), cancellation);
+      }
       String digest = result.getString("digest");
-      var plan = new Plan(receipt.taskId(), run, receipt.sha256(), digest, choice);
+      var plan = new Plan(receipt.taskId(), run, receipt.sha256(), digest, choice, request != null);
       verifyPlan(plan);
       cancellation.seal();
       record(tracked, Phase.REVIEW, "", digest);
@@ -224,7 +256,7 @@ public final class AppForgeHarnessJob {
       verifySource(plan.taskId(), plan.inputSha());
       verifySkillVersion(plan, current.skillVersion());
       decide(plan, "APPROVED");
-      JSONObject result = invoke("build", plan.runId(), plan.inputSha(), plan.digest(), plan.choice(), cancellation);
+      JSONObject result = invoke("build", plan.runId(), plan.inputSha(), plan.digest(), plan.choice(), null, cancellation);
       Path unsigned = work(plan.runId()).resolve("rebuilt.apk");
       if (!plan.digest().equals(result.getString("approval"))
           || !hash(unsigned).equals(result.getString("unsignedSha")))
@@ -467,14 +499,17 @@ public final class AppForgeHarnessJob {
         || !(plan.choice() == null ? "" : plan.choice().binding()).equals(decoded.optString("binding"))
         || !SOURCE.equals(decoded.optString("sourcePackage")) || !targetPackage().equals(decoded.optString("targetPackage"))
         || !plan.inputSha().equals(decoded.optString("inputSha"))
+        || !(plan.modelPlanned() ? "deepseek" : "").equals(decoded.optString("planner"))
         || !AD_RESOURCE.equals(decoded.optString("resource"))
         || !Boolean.TRUE.equals(decoded.opt("before")) || !Boolean.FALSE.equals(decoded.opt("after")))
       throw new IOException("APPFORGE_HARNESS_APPROVAL_MISMATCH");
     return bytes;
   }
 
+  private record ModelInput(String request, String apiKey) {}
+
   private JSONObject invoke(String phase, UUID id, String inputSha, String digest,
-      AppForgeRecipeDiscovery.Choice choice, Cancellation cancellation) throws Exception {
+      AppForgeRecipeDiscovery.Choice choice, ModelInput model, Cancellation cancellation) throws Exception {
     String directory = "/root/" + JOBS + "/" + id;
     String command = "APPFORGE_TARGET_PACKAGE=" + ShellQuote.arg(targetPackage())
         + " node " + ShellQuote.arg(directory + "/" + RUNNER) + " " + ShellQuote.arg(phase)
@@ -492,7 +527,11 @@ public final class AppForgeHarnessJob {
     BoundedProcessRunner.Result process;
     cancellation.enterGuest();
     try {
-      process = proot.execAndReadWithProotResult(command, 150_000);
+      process = model == null ? proot.execAndReadWithProotResult(command, 150_000)
+          : proot.collectAppForgeCommand(MODEL_KEY + "=\"$" + MODEL_KEY + "\" "
+                  + MODEL_REQUEST + "=\"$" + MODEL_REQUEST + "\" " + command,
+              150_000, work(id).resolve(MODEL_SDK).toFile(),
+              Map.of(MODEL_KEY, model.apiKey(), MODEL_REQUEST, model.request()));
     } catch (InterruptedException interrupted) {
       cancellation.check();
       throw interrupted;
@@ -515,6 +554,12 @@ public final class AppForgeHarnessJob {
       if (receipts.equals(List.of(RESOURCE_MISMATCH + phase))) {
         if ("analyze".equals(phase)) throw new IOException(ANALYZE_RESOURCE_MISMATCH);
         if ("build".equals(phase)) throw new IOException(BUILD_RESOURCE_MISMATCH);
+      }
+      var modelErrors = AppForgeText.lines(result.output)
+          .filter(line -> line.startsWith(MODEL_ERROR)).collect(Collectors.toList());
+      if ("analyze".equals(phase) && modelErrors.size() == 1) {
+        String code = modelErrors.get(0).substring(MODEL_ERROR.length());
+        if (code.matches("APPFORGE_MODEL_[A-Z_]{1,60}")) throw new IOException(code);
       }
     }
     return GuestCommandOutcome.requireCompleted(result, "APPFORGE_HARNESS");
