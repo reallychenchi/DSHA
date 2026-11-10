@@ -192,6 +192,11 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 - 原版和旧共存版 APK 摘要保持不变，新目标尚未安装。安装回执显示「尚无安装回执」，打开系统安装器时要求授予安装来源权限。手机已停在 AppForge 的「安装未知应用」页，等待用户开启。此前步骤由 ADB 驱动。证据位于本地 `build/appforge/split-snapshot/oppo-e01/`。
 - 从同一任务选择「仅保存 APK」，通过系统文件选择器保存并读回。导出文件 SHA-256 与签名产物一致。宿主独立核对了共存包名、v2 签名、与原版不同的证书及 16 KiB 对齐。夹具原版的 `fixture_ad_enabled` 为 `true`，导出包为 `false`，两者的 `classes.dex` 摘要一致。新目标仍未安装，任务仍无安装回执。完成核对后返回 AppForge 的系统安装来源页。
 
+### OPPO E01 系统安装取消
+
+- 2026-11-10 复查 AppForge 的安装来源已授权，保留同一候选、任务 `c75f899b-e212-4bf7-bbcc-b339a2b5ce61` 与签名产物 `a81af61cf00aa2288d6bc3b5572fb34fbdd16fba5934202c4b73ea14fc891cb3`。从任务打开 ColorOS 系统安装器，在「安装信息收集提醒」选择「取消安装」。AppForge 显示「已取消安装」，目标包仍不存在，原版与旧共存版摘要分别与安装前及既有证据一致。
+- 再次打开同一产物，停在 ColorOS 的「安装信息收集提醒」，由用户处理隐私确认。首次安装、双包效果和安装成功回执待完成。ADB 仅用于 UI 操作及取证。脱敏证据位于本地 `build/appforge/split-snapshot/oppo-e01/device-install/`。
+
 ## 后续验收
 
 - 在 OPPO 的 AppForge 页面点「已安装应用 → 应用权限设置 → 权限管理 → 读取应用列表 → 允许」。返回 AppForge，确认应用列表出现自有广告夹具。ColorOS 若直接弹出「AppForge 需要读取应用列表」，可从弹窗授权。
