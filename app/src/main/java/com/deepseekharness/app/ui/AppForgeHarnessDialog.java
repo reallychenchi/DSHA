@@ -47,7 +47,7 @@ final class AppForgeHarnessDialog {
   }
 
   private static void showHistory(AppCompatActivity activity, AppForgeHarnessJob.TaskStatus task) {
-    String restart = "INTERRUPTED".equals(task.phase()) || "REVIEW".equals(task.phase())
+    String restart = "INTERRUPTED".equals(task.phase())
         ? "\n\n" + UiText.choose("可从应用清单重新分析并审批。", "Analyze again from the app list and approve a new plan.") : "";
     var dialog = new DshaDialogBuilder(activity).setTitle(state(task)).setMessage(task.taskId() + "\n" + task.skill()
         + (task.skillVersion().isEmpty() ? "" : "\n" + UiText.choose("Skill 版本 ", "Skill version ") + task.skillVersion())
@@ -55,7 +55,8 @@ final class AppForgeHarnessDialog {
         + "\n\n" + UiText.choose("输入 SHA-256 ", "Input SHA-256 ") + task.inputSha()
         + (task.outputSha().isEmpty() ? "" : "\n" + UiText.choose("产物 SHA-256 ", "Output SHA-256 ") + task.outputSha())
         + (task.error().isEmpty() ? "" : "\n" + task.error()) + restart);
-    boolean offerRecovery = "FAILED".equals(task.phase()) || "INTERRUPTED".equals(task.phase());
+    boolean offerRecovery = task.buildStarted()
+        && ("FAILED".equals(task.phase()) || "INTERRUPTED".equals(task.phase()));
     dialog.setNegativeButton(offerRecovery ? UiText.choose("导出日志或重建资料", "Export log or rebuild material")
         : UiText.choose("导出任务日志", "Export task log"),
         (ignored, which) -> AppForgeTaskLogActivity.open(activity, task.taskId(), offerRecovery));

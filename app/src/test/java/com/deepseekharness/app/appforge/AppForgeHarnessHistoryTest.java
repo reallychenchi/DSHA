@@ -43,6 +43,29 @@ public class AppForgeHarnessHistoryTest {
   }
 
   @Test
+  public void coldReviewBecomesInterruptedAndKeepsTheUnapprovedPlanDigest() throws Exception {
+    UUID id = UUID.randomUUID();
+    var dir = temp.newFolder(id.toString()).toPath();
+    var store = new AppForgeHarnessHistory(new JvmBackupFileSystem(), temp.getRoot());
+    store.begin(id, INPUT, "apk-ad-removal", VERSION);
+    store.advance(id, Phase.REVIEW, "", PLAN);
+    var review = store.read(id).latest();
+    assertNull(AppForgeHarnessJob.recoverPhase(dir, review, true));
+    var decision = dir.resolve(AppForgeHarnessJob.DECISION);
+    Files.writeString(decision, "CANCELLED\n" + PLAN);
+    assertEquals(Phase.CANCELLED, AppForgeHarnessJob.recoverPhase(dir, review, false));
+    Files.writeString(decision, "CANCELLED\n" + INPUT);
+    var recovered = AppForgeHarnessJob.recoverPhase(dir, review, false);
+    assertEquals(Phase.INTERRUPTED, recovered);
+    store.advance(id, recovered, "", "");
+    assertNull(AppForgeHarnessJob.recoverPhase(dir, store.read(id).latest(), false));
+    assertEquals(INPUT, store.read(id).inputSha());
+    assertEquals(PLAN, store.read(id).events().get(1).sha());
+    assertNull(store.read(id).output());
+    assertThrows(IOException.class, () -> store.advance(id, Phase.BUILDING, "", ""));
+  }
+
+  @Test
   public void legacyTaskKeepsVersionUnknownOnRecoveryAndRejectsInvalidVersion() throws Exception {
     UUID id = UUID.randomUUID();
     var dir = temp.newFolder(id.toString());

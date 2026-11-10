@@ -57,7 +57,8 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 同一候选重开分析，点「取消运行」后收到「任务已取消」，再次核对原版和共存版摘要均不变。该轮进度回归止于签名及取消，安装和效果沿用独立 E01 验收记录。
 
 - 「受限模式 → Harness 任务记录」读取新任务的本地阶段记录，显示输入摘要、Skill、时间、错误码与签名产物摘要。旧签名任务仍可从草稿入口打开。历史页仅显示引入阶段记录后的 Harness 任务。
-- 分析和构建在实际执行前先落盘。进程终止后，打开历史页会将未结束的分析或构建标为 `INTERRUPTED`。重新执行需要从应用列表分析并重新批准。审批取消、失败和签名就绪各有独立记录。
+- 分析和构建在实际执行前先落盘。进程终止后，打开历史页会将未结束的分析、待审批计划或构建标为 `INTERRUPTED`，原输入与审批页计划摘要继续保留。当前进程的审批仍可操作，已绑定计划摘要的取消决定保持为 `CANCELLED`。审批前中断只提供任务日志，不提供重建资料。重新执行需要从应用列表分析并重新批准。
+- Android 15 arm64 离线模拟器使用非调试候选 `AppForge-Standard-ReviewRecovery-QA.apk`，宿主与设备 SHA-256 均为 `7224325f7506224147b68d268ff7d47a4ddeb1b8ceb421ee17ee63298f174d4e`。从应用列表对同一自有夹具依次创建三个独立任务。第一条经批准后正常签名，第二条从审批页明确取消，第三条到达审批页时终止 App 进程。冷启动回到受限模式，历史分别显示已签名、已取消、已中断。第三条任务 `5a29d77f-d1ed-4e46-809f-7806d5592b6d` 的导出阶段为 `ANALYZING → REVIEW → INTERRUPTED`，保留输入和计划摘要，无已批准计划、产物或安装尝试。导出 JSON 与预览一致，SHA-256 为 `bb7d96147da694f46bc2b81f487d97dc3d7acd47dc7c861bf0d80491e7520b9e`。原版和共存版 APK 摘要保持一致。99 项定向测试、构建、Lint Vital、签名及 16 KiB 对齐通过。证据在 `build/appforge/review-recovery/`。
 - 初次 OPPO 构建的 JVM 测试通过，但原生文件系统拒绝 Android 私有目录的别名。修正使用系统私有根目录的真实路径，任务子目录仍逐级校验。首次失败回执保存在本地 `build/appforge/sprint1-harness-history/v1-error.txt`。
 - OPPO `3bf35552` 同签名安装 `AppForge-Sprint1-HarnessHistory-v2.apk`，设备与候选 SHA-256 均为 `957c93f8827654dcf2b70cf681c12a5da35a471166602056ed1a355d7fa5ee8e`。53 项定向 JVM 测试通过。
 - 从应用列表选中自有广告夹具并批准改造。观察到 `BUILDING` 后终止候选进程，保留原审批记录。冷启动打开受限模式中的任务记录，显示 `ANALYZING → REVIEW → BUILDING → INTERRUPTED`。未生成签名回执，输入快照与原版 APK 的 SHA-256 均保持原值。回执位于本地 `build/appforge/sprint1-harness-history/`。

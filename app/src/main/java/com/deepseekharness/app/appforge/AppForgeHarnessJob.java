@@ -30,8 +30,10 @@ import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.json.JSONObject;
@@ -74,6 +76,8 @@ public final class AppForgeHarnessJob {
   static final String OUTPUT_DIR = "harness-output";
   static final int MAX_APK_BYTES = 8 * 1024 * 1024;
   private static boolean running;
+  // 与任务历史共用类锁。审批只在生成该计划的进程内有效。
+  private static final Set<UUID> pendingReviews = new HashSet<>();
   private final Context context;
 
   public enum Change {
@@ -190,7 +194,7 @@ public final class AppForgeHarnessJob {
   }
 
   public record TaskStatus(UUID taskId, String skill, String skillVersion, String inputSha, String phase,
-      String error, String outputSha, long updatedAt, List<String> timeline) {}
+      String error, String outputSha, long updatedAt, List<String> timeline, boolean buildStarted) {}
 
   public AppForgeHarnessJob(Context context) {
     this.context = context.getApplicationContext();
@@ -205,6 +209,7 @@ public final class AppForgeHarnessJob {
   public static synchronized boolean exitIfIdle(Context context) {
     if (running) return false;
     AppForgeAccess.restrict(context);
+    pendingReviews.clear();
     return true;
   }
 
@@ -321,7 +326,10 @@ public final class AppForgeHarnessJob {
       cancellation.step = Step.VERIFY_PLAN;
       verifyPlan(plan);
       cancellation.seal();
-      record(tracked, Phase.REVIEW, "", digest);
+      synchronized (AppForgeHarnessJob.class) {
+        record(tracked, Phase.REVIEW, "", digest);
+        pendingReviews.add(tracked);
+      }
       return plan;
     } catch (Exception failure) {
       recordFailure(tracked, failure);
@@ -335,8 +343,12 @@ public final class AppForgeHarnessJob {
     synchronized (AppForgeHarnessJob.class) {
       if (running) throw new IOException("APPFORGE_HARNESS_BUSY");
       requireReview(plan);
-      decide(plan, "CANCELLED");
-      record(plan.taskId(), Phase.CANCELLED, "", "");
+      try {
+        decide(plan, "CANCELLED");
+        record(plan.taskId(), Phase.CANCELLED, "", "");
+      } finally {
+        pendingReviews.remove(plan.taskId());
+      }
     }
   }
 
@@ -370,8 +382,12 @@ public final class AppForgeHarnessJob {
     begin();
     UUID tracked = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("按已批准计划重建 APK")) {
-      var current = requireReview(plan);
-      record(plan.taskId(), Phase.BUILDING, "", "");
+      AppForgeHarnessHistory.Task current;
+      synchronized (AppForgeHarnessJob.class) {
+        current = requireReview(plan);
+        pendingReviews.remove(plan.taskId());
+        record(plan.taskId(), Phase.BUILDING, "", "");
+      }
       tracked = plan.taskId();
       cancellation.check();
       cancellation.step = Step.VERIFY_APPROVAL;
@@ -439,7 +455,7 @@ public final class AppForgeHarnessJob {
 
   private AppForgeHarnessHistory.Task requireReview(Plan plan) throws IOException {
     var current = history().read(plan.taskId());
-    if (current == null || current.latest().phase() != Phase.REVIEW
+    if (!pendingReviews.contains(plan.taskId()) || current == null || current.latest().phase() != Phase.REVIEW
         || !current.latest().sha().equals(plan.digest()) || !current.inputSha().equals(plan.inputSha())
         || !current.skill().equals(plan.skillName()))
       throw new IOException("APPFORGE_HARNESS_APPROVAL_MISMATCH");
@@ -461,7 +477,7 @@ public final class AppForgeHarnessJob {
           var task = history.read(id);
           if (task == null) continue;
           var last = task.latest();
-          Phase recovered = running ? null : recoverPhase(path, last);
+          Phase recovered = running ? null : recoverPhase(path, last, pendingReviews.contains(id));
           if (recovered != null) {
             record(id, recovered, "", "");
             task = history.read(id);
@@ -470,7 +486,8 @@ public final class AppForgeHarnessJob {
           var timeline = List.copyOf(task.events().stream().map(e -> e.phase().name()
               + " · " + java.time.Instant.ofEpochMilli(e.time())).collect(Collectors.toList()));
           result.add(new TaskStatus(id, task.skill(), task.skillVersion(), task.inputSha(), last.phase().name(), last.code(),
-              last.phase() == Phase.READY_TO_INSTALL ? last.sha() : "", last.time(), timeline));
+              last.phase() == Phase.READY_TO_INSTALL ? last.sha() : "", last.time(), timeline,
+              task.events().stream().anyMatch(event -> event.phase() == Phase.BUILDING)));
         }
       }
       result.sort(java.util.Comparator.comparingLong(TaskStatus::updatedAt).reversed());
@@ -486,13 +503,14 @@ public final class AppForgeHarnessJob {
     }
   }
 
-  private static Phase recoverPhase(Path path, AppForgeHarnessHistory.Event last) throws IOException {
+  static Phase recoverPhase(Path path, AppForgeHarnessHistory.Event last, boolean liveReview) throws IOException {
     if (last.phase() == Phase.ANALYZING || last.phase() == Phase.BUILDING) return Phase.INTERRUPTED;
+    if (last.phase() != Phase.REVIEW) return null;
     Path decision = path.resolve(DECISION);
-    if (last.phase() == Phase.REVIEW && Files.isRegularFile(decision, LinkOption.NOFOLLOW_LINKS)
+    if (Files.isRegularFile(decision, LinkOption.NOFOLLOW_LINKS)
         && Files.size(decision) <= 128 && ("CANCELLED\n" + last.sha()).equals(Files.readString(decision)))
       return Phase.CANCELLED;
-    return null;
+    return liveReview ? null : Phase.INTERRUPTED;
   }
 
   private void decide(Plan plan, String decision) throws IOException {

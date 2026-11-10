@@ -33,7 +33,8 @@ final class AppForgeHarnessHistory {
         case BUILDING -> previous == REVIEW;
         case CANCELLED -> previous == REVIEW || previous == ANALYZING || previous == BUILDING;
         case READY_TO_INSTALL -> previous == BUILDING;
-        case FAILED, INTERRUPTED -> previous == ANALYZING || previous == BUILDING;
+        case FAILED -> previous == ANALYZING || previous == BUILDING;
+        case INTERRUPTED -> previous == ANALYZING || previous == REVIEW || previous == BUILDING;
       };
     }
   }
