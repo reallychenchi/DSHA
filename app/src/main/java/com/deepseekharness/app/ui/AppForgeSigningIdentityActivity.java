@@ -134,7 +134,10 @@ public final class AppForgeSigningIdentityActivity extends AppCompatActivity {
         .setTitle(create ? t("创建可备份签名", "Create backup-capable identity")
             : t("恢复签名身份", "Restore signing identity"))
         .setView(scroll).setNegativeButton(android.R.string.cancel, null)
-        .setPositiveButton(android.R.string.ok, null).show();
+        .setPositiveButton(android.R.string.ok, null).create();
+    var window = dialog.getWindow();
+    if (window != null) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    dialog.show();
     dialog.setOnDismissListener(ignored -> {
       first.setText("");
       if (second != null) second.setText("");
