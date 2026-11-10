@@ -200,7 +200,8 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 ### OPPO E01 同一产物首次安装
 
 - 2026-11-10 17:55:02，OPPO 的 Package Manager 记录 `com.android.packageinstaller` 首次安装 `cn.appforge.sprint1.adpatched.standard`，版本码为 1，首次安装时间与最后更新时间一致。系统 APK SHA-256 为 `a81af61cf00aa2288d6bc3b5572fb34fbdd16fba5934202c4b73ea14fc891cb3`，与任务 `c75f899b-e212-4bf7-bbcc-b339a2b5ce61` 的签名产物一致。AppForge 候选、广告原版和旧共存版的 APK 摘要均与安装前一致。
-- 本次只读取系统安装信息和 APK 摘要。还需返回同一任务核对 AppForge 成功回执、冷启动原版与改造版对照横幅，并保存效果记录。系统安装证据位于本地 `build/appforge/split-snapshot/oppo-e01/device-install/`。
+- 随后回到同一任务，AppForge 显示「已安装，摘要一致」，同时保留此前取消回执。从结果页打开共存版时，ColorOS 显示了额外的跨应用启动确认，之后目标 `FixtureActivity` 正常显示。分别冷启动两版，均显示 `AppForge article`，只有原版显示 `Sponsored fixture banner`。保存观察后，同一回执显示「启动验证：人工确认通过」「目标效果：人工确认通过」。从任务历史重开回执后，两项验证结果仍显示通过。原版、旧共存版和新共存版的 APK 摘要与效果验证前一致。
+- 通过系统文件选择器导出同一任务 JSON。AppForge 预览、App 读回和宿主计算的 SHA-256 均为 `2a455003c824be6098e1fee5c65deca2ecbdd3ed9eec7082deaba8f50b09524f`。报告包含 `ANALYZING → REVIEW → BUILDING → READY_TO_INSTALL`，审核摘要与批准计划一致。`CANCELLED` 和 `INSTALLED` 两条回执均对应原签名产物，安装成功记录的 `manualRuntimeCheck.result` 为 `EFFECT_PASSED`。同一候选的 Sprint 1 应用列表、审批、改造、签名、安装及效果链路通过。ADB 用于 UI 操作和取证，关闭调试后的正式 E01 另验。证据位于本地 `build/appforge/split-snapshot/oppo-e01/device-install/`。
 
 ## 后续验收
 
@@ -211,7 +212,7 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 
 ### E01 无调试验收步骤
 
-1. 在 OPPO 上确认 AppForge 独立候选已安装，系统里有 `AppForge Ad Fixture` 原版。保留原版和旧共存版，记录新共存目标尚未安装。按上面的步骤为 AppForge 授权读取应用列表和请求安装。正式跑验收时关闭 USB 调试及无线调试，使用手机界面操作。
+1. 在 OPPO 上确认 AppForge 独立候选已安装，系统里有 `AppForge Ad Fixture` 原版。保留原版和共存版。若新共存目标已安装，保留该包及本地签名身份，记录这次验收将走同签名更新。按上面的步骤为 AppForge 授权读取应用列表和请求安装。正式跑验收时关闭 USB 调试及无线调试，使用手机界面操作。
 2. 打开 AppForge，从受限页显式进入完全访问，在「启动」页等待「DSH 已就绪」。点「Agent 工具 → Harness APK 改造」，也可经「Agent 工具 → AppForge 工作台 → 应用」打开同一操作。从已安装应用列表选择 `cn.appforge.sprint1.adfixture`，点「分析广告夹具」。
-3. 审核页确认 `fixture_ad_enabled: true → false`、原版包名以及新共存包名 `cn.appforge.sprint1.adpatched.standard`，记录任务 ID 和计划摘要，再点「批准 Harness 构建」。签名完成后记录签名产物摘要，点「安装去广告共存版 → 打开系统安装器」并在系统界面确认。
+3. 审核页确认 `fixture_ad_enabled: true → false`、原版包名以及新共存包名 `cn.appforge.sprint1.adpatched.standard`，记录任务 ID 和计划摘要，再点「批准 Harness 构建」。签名完成后记录签名产物摘要，点「安装去广告共存版 → 打开系统安装器」。已存在同签名共存版时，确认系统提示更新该共存版后再继续。若 AppForge 报告签名冲突或系统要求卸载，停止本次安装并记录提示。
 4. 回到同一任务，确认回执显示「已安装，摘要一致」。从结果页打开改造包，按上面的正文和横幅标准对照原版。保存实际观察，从任务历史导出 JSON。保留任务 ID、签名及安装摘要、人工验证状态和双包界面证据。调试开启时的自动化结果单独记录。

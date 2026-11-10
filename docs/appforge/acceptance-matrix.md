@@ -4,11 +4,11 @@
 
 | 用例 | 已观察到的结果 | 尚需验收 |
 | --- | --- | --- |
-| E01 单 APK 改造 | 早期候选在 OPPO 通过完整链路。Android 15 和 Android 11 arm64 模拟器均有选包、安装取消、首次安装及双包效果证据。OPPO 当前非调试候选已完成选包、审批、改造、签名和 ColorOS 取消安装。随后由系统安装器首次安装同一签名产物，设备 APK 摘要一致，原版和旧共存版摘要不变。[OPPO 当前证据](standard-candidate.md#oppo-e01-同一产物首次安装) · [Android 15](standard-candidate.md#无默认网络的首启回归) · [Android 11](standard-candidate.md#android-11-webview-91-冷启动) | 待核对同一任务的 AppForge 安装回执与双包效果。正式无调试环境验收待补。 |
+| E01 单 APK 改造 | 早期候选在 OPPO 通过完整链路。Android 15 和 Android 11 arm64 模拟器均有选包、安装取消、首次安装及双包效果证据。OPPO 当前非调试候选已完成选包、审批、改造、签名和 ColorOS 取消安装。随后由系统安装器首次安装同一签名产物，设备 APK 摘要一致。回到同一任务确认安装回执，双包冷启动均有正文，广告横幅只在原版出现。已导出绑定 `EFFECT_PASSED` 的脱敏日志，原版和旧共存版摘要不变。[OPPO 当前证据](standard-candidate.md#oppo-e01-同一产物首次安装) · [Android 15](standard-candidate.md#无默认网络的首启回归) · [Android 11](standard-candidate.md#android-11-webview-91-冷启动) | 当前候选的真机完整链路已验，正式无调试环境验收待补。 |
 | E02 Split APK | OPPO 的早期候选识别 base 加两个拆分。非调试候选在 Android 15 模拟器从应用列表保存三份只读快照，摘要与安装件及宿主夹具匹配。单 APK 改造入口明确拦截 Split。独立集合安装入口在 Android 11 和 15 模拟器验证取消、首次安装、三个已安装 APK 摘要一致及拦截重复安装。[只读快照](sprint-1.md#f02-已安装-split-apk-只读快照) · [系统安装](sprint-1.md#已配好-apk-集合的系统安装) | 最新候选待在 OPPO 复验提取和集合安装。 |
 | E03 异签名覆盖 | App 预检拦截，Android Package Manager 的隔离负向返回 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。已安装原版摘要一致。[签名与安装记录](sprint-1.md#续跑记录) | 独立候选已复验同包名、同版本异签名在授权前被拦截，显示数据风险。[真机证据](standard-candidate.md#安装前冲突检查) |
 | E04 资源失配 | OPPO 从系统文件入口导入自有负向夹具，Android 展示分析阶段失配，记录稳定错误码并停止生成签名产物。当前非调试候选在断网 Android 15 模拟器复验，并从受限模式导出同一失败任务。[阶段证据](sprint-1.md#f02-本地-apk-与-e04-android-界面) · [失败日志](sprint-1.md#f11-脱敏任务日志导出) | 后续出包时复跑。 |
-| E05 取消、终止和断网 | 早期 OPPO 候选验证构建期间取消、安装回调中断后的主动核对，以及分析断网后完成审批和签名。非调试候选在 Android 15 模拟器验证未更新和已更新两种回调中断，核对均从受限模式执行。当前 OPPO 候选收到 ColorOS 取消安装回执并保全原版。Android 11 模拟器验证拆分集合确认前强停，重开后可结束原会话并重新安装。[集合恢复](sprint-1.md#已配好-apk-集合的系统安装) · [OPPO 回调记录](sprint-1.md#e05-安装器回调中断后的核对) · [模拟器](standard-candidate.md#系统安装回调中断回归) · [当前 OPPO](standard-candidate.md#oppo-e01-系统安装取消) | 当前 ColorOS 候选的成功和中断回执仍待复验。 |
+| E05 取消、终止和断网 | 早期 OPPO 候选验证构建期间取消、安装回调中断后的主动核对，以及分析断网后完成审批和签名。非调试候选在 Android 15 模拟器验证未更新和已更新两种回调中断，核对均从受限模式执行。当前 OPPO 候选收到 ColorOS 取消安装回执并保全原版。Android 11 模拟器验证拆分集合确认前强停，重开后可结束原会话并重新安装。[集合恢复](sprint-1.md#已配好-apk-集合的系统安装) · [OPPO 回调记录](sprint-1.md#e05-安装器回调中断后的核对) · [模拟器](standard-candidate.md#系统安装回调中断回归) · [当前 OPPO](standard-candidate.md#oppo-e01-系统安装取消) | 当前候选已验证 ColorOS 成功回执。中断后的 ColorOS 回执仍待复验。 |
 | E06 ClawHub 获取 | Android 15 模拟器经实际公开 API 搜索、选版、下载、审核，核对归档摘要。启用后 Harness 读取，冷启动后再次读取，停用后不可见，确认卸载后只移除所选版本。另一个公开归档因 `SKILL_FRONTMATTER` 被拒绝。当前候选从已保存的公开 Skill 进入版本列表，下载另一个版本并保留两份核验归档。[在线证据](mvp-exec-plan.md#sprint-2-clawhub-公开获取) · [版本下载](mvp-exec-plan.md#sprint-2-版本审查回退与卸载) | OPPO 早期在线搜索超时。真机仍待使用自有公开样本复验。 |
 | E07 生成并发布 | 已验收任务通过逐文件发布预检。同一导出 ZIP 转到独立 Android 模拟器，审核、启用、匹配原 APK 后生成新任务，经审批、签名、系统安装和效果对照。模拟接口通过提交摘要与公开归档核验。宿主使用候选编译类复验真实 ClawHub 公共归档和摘要失配。[本地转移与复用](mvp-exec-plan.md#带效果回执的草稿与本地转移) · [公开下载核验](mvp-exec-plan.md#公开下载核验) | 作者授权、公开发布及第二台已授权真机匿名获取和执行。[操作步骤](mvp-exec-plan.md#sprint-3-clawhub-设备码授权) |
 | E08 恶意 ZIP | OPPO 对目录穿越与软链接分别返回路径和条目类型错误，无越界写入。独立非调试候选也已拒绝两个输入，收件箱为空。[ZIP 负向](mvp-exec-plan.md#sprint-2-本地-zip-预检) · [同包回归](standard-candidate.md#同包回归) | 后续出包时复跑。 |
@@ -30,10 +30,10 @@
 
 | 条件 | 当前证据与缺口 |
 | --- | --- |
-| 无 Root、无 ADB 真机完成 E01 | OPPO 独立候选已通过 ADB 操作从应用列表选包、批准、改造及签名。同一产物已由系统安装并完成 APK 摘要核对。仍需核对 AppForge 回执和效果对照，并补齐无调试环境证据。 |
+| 无 Root、无 ADB 真机完成 E01 | OPPO 独立候选已通过 ADB 操作从应用列表选包、批准、改造及签名。同一产物已完成系统安装、APK 摘要和 AppForge 回执核对、双包效果对照。正式无调试环境证据待补。 |
 | 明确 Single APK / Split APK 范围 | 单 APK 改造入口明确拦截 Split。对已配好的已签名集合，预检包名、版本、签名与声明依赖。Android 11 和 15 模拟器通过系统首次安装，验证取消和同包名拦截。设备自动选片尚未接入，OPPO 集合安装待复验。[F02 集合身份预检](sprint-1.md#apk-集合成员身份预检) · [系统安装](sprint-1.md#已配好-apk-集合的系统安装) |
 | 应用、任务、结果、Skills、我的主页面 | 已接入原生工作台四项导航，复用应用、任务结果、Skills 及系统权限入口。按应用名或包名筛选、提取和 Split 拦截已在 Android 15 模拟器复验。OPPO 已从工作台应用列表正向选择自有夹具。[工作台证据](standard-candidate.md#appforge-工作台导航) · [F01 搜索](sprint-1.md#f01-已安装应用搜索) |
-| 原包保全、计划审批、状态分离 | 已验证原包摘要不变、批准与取消、签名和安装回执。独立候选已复验结果分项，并接入与安装回执绑定的人工验证。安装失败状态码与脱敏导出已通过 JVM 验证。E01 已核对真机安装产物，仍需效果对照和成功回执验证，以及 ColorOS 失败回调验证。[结果页与人工验证](standard-candidate.md#人工运行验证) · [F05 失败回执](sprint-1.md#f05-系统安装失败回执) |
+| 原包保全、计划审批、状态分离 | 已验证原包摘要不变、批准与取消、签名和安装回执。独立候选已复验结果分项，并接入与安装回执绑定的人工验证。安装失败状态码与脱敏导出已通过 JVM 验证。E01 已核对真机安装产物、双包效果和成功回执。ColorOS 明确失败回调仍待验证。[结果页与人工验证](standard-candidate.md#人工运行验证) · [F05 失败回执](sprint-1.md#f05-系统安装失败回执) |
 | 异签名覆盖风险提示和原版保全 | 旧候选有系统拒绝及原版摘要对照。独立候选已复验预检拦截、数据风险提示和只保存签名产物。[冲突证据](standard-candidate.md#安装前冲突检查) · [保存证据](standard-candidate.md#仅保存签名-apk) |
 | 受限、监督、完全访问三态 | 当前独立候选已完成三态固定探针、一次性批准与退出回归。完整设备回归仍需结合 E01。[三态记录](standard-candidate.md#三种访问模式回归) |
 | 从 ClawHub 获取、安装、管理并由 Harness 加载 | 模拟器完成真实 E06 在线链路和启用、停用对照。OPPO 已验证本地 Skill 加载，自有公开样本的在线回归待验。[E06 记录](mvp-exec-plan.md#sprint-2-clawhub-公开获取) |

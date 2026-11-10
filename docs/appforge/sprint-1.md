@@ -9,6 +9,8 @@
 3. **签名与结果。** 使用本地改造签名身份，验证 APK、对齐、签名、版本及摘要后才进入 `READY_TO_INSTALL`。结果页展示签名冲突和数据风险。系统确认取消、拒绝和成功分别留回执，由独立测试包验收，用户原应用不被自动卸载。
 4. **Harness 与首个 Skill。** 通过受管任务接口接入模型编排和 `apk-ad-removal`，工作区、工具和高风险动作继续由宿主校验。以自有广告夹具完成原版和改造版对照；资源替换夹具验证流水线，广告效果另用独立夹具验收。
 
+**退出条件。** OPPO `3bf35552` 已用非调试候选从已安装应用列表选择自有广告原版，同一任务完成审批、Harness 改造、签名、系统安装和效果对照。取消时目标未安装，安装和效果验证后原版摘要保持一致。回执和脱敏任务日志可复核。PRD 第 11 节要求的关闭调试复测仍需单独完成。[真机证据](standard-candidate.md#oppo-e01-同一产物首次安装)
+
 ## 存放与边界
 
 Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第一段使用应用私有的 `no_backup/appforge/tasks/<任务 ID>/`，内含 `input/base.apk` 和任务元数据。成功校验后才原子发布任务目录。测试夹具及脱敏结果分别沿用 `tools/appforge/`、`docs/appforge/`，设备回执及构建产物放在 Git 忽略的 `build/appforge/`。
