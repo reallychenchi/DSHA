@@ -2,6 +2,7 @@ package com.deepseekharness.app.appforge;
 
 import android.content.Context;
 import androidx.annotation.RequiresApi;
+import com.deepseekharness.app.appforge.AppForgeHarnessHistory.Phase;
 import com.deepseekharness.app.backup.AndroidBackupFileSystem;
 import com.deepseekharness.app.backup.BackupFileSystem;
 import com.deepseekharness.app.backup.BackupJson;
@@ -34,7 +35,7 @@ public final class AppForgeTaskLog {
 
   public Report read(UUID task) throws IOException {
     var history = job.readHistory(task);
-    var attempts = history.latest().phase() == AppForgeHarnessHistory.Phase.READY_TO_INSTALL
+    var attempts = history.latest().phase() == Phase.READY_TO_INSTALL
         ? install.list(task) : List.<AppForgeHarnessInstall.Receipt>of();
     var fs = new AndroidBackupFileSystem();
     var directory = fs.child(noBackup.getCanonicalFile(), "appforge/tasks/" + task);
@@ -103,20 +104,23 @@ public final class AppForgeTaskLog {
 
   static Map<String, ?> approvedPlan(BackupFileSystem fs, File taskDir,
       AppForgeHarnessHistory.Task task) {
-    if (task.latest().phase() != AppForgeHarnessHistory.Phase.READY_TO_INSTALL) return Map.of();
+    if (task.events().stream().noneMatch(event -> event.phase() == Phase.BUILDING)) return Map.of();
     try {
       File output = fs.child(taskDir, AppForgeHarnessJob.OUTPUT_DIR);
       if (fs.stat(output).type.equals("MISSING")) return Map.of();
       File planFile = fs.child(output, AppForgeHarnessJob.APPROVED_PLAN);
       if (fs.stat(planFile).type.equals("MISSING")) return Map.of();
+      File decisionFile = fs.child(taskDir, AppForgeHarnessJob.DECISION);
+      // 计划先落盘。构建在审批回执写入前中断时，不投影为已批准。
+      if (task.latest().phase() != Phase.READY_TO_INSTALL && fs.stat(decisionFile).type.equals("MISSING"))
+        return Map.of();
       byte[] bytes = fs.small(planFile, PLAN_LIMIT);
       String digest = AppForgeFixturePatch.digest(bytes);
-      String decision = new String(fs.small(fs.child(taskDir, AppForgeHarnessJob.DECISION), 128),
-          StandardCharsets.UTF_8);
+      String decision = new String(fs.small(decisionFile, 128), StandardCharsets.UTF_8);
       var plan = BackupJson.read(bytes, PLAN_LIMIT);
       String target = BackupJson.string(plan, "targetPackage");
       if (!("APPROVED\n" + digest).equals(decision)
-          || task.events().stream().noneMatch(event -> event.phase() == AppForgeHarnessHistory.Phase.REVIEW
+          || task.events().stream().noneMatch(event -> event.phase() == Phase.REVIEW
               && digest.equals(event.sha()))
           || !task.inputSha().equals(plan.get("inputSha")) || !task.skill().equals(plan.get("skill"))
           || !AppForgeHarnessJob.RECIPE.equals(plan.get("recipe"))

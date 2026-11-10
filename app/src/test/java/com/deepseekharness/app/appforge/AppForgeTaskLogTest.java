@@ -161,6 +161,40 @@ public class AppForgeTaskLogTest {
   }
 
   @Test
+  public void failedBuildExportsVerifiedApprovalWithoutAnInstallableArtifact() throws Exception {
+    UUID task = UUID.randomUUID();
+    var dir = temp.newFolder(task.toString());
+    var fs = new JvmBackupFileSystem();
+    var history = new AppForgeHarnessHistory(fs, temp.getRoot());
+    byte[] plan = BackupJson.write(Map.of(
+        "inputSha", INPUT, "skill", "apk-ad-removal", "recipe", AppForgeHarnessJob.RECIPE,
+        "sourcePackage", AppForgeHarnessJob.SOURCE, "targetPackage", AppForgeHarnessJob.STANDARD_TARGET,
+        "resource", AppForgeHarnessJob.AD_RESOURCE, "before", true, "after", false,
+        "debug", "/data/user/private"), 4096);
+    String digest = AppForgeFixturePatch.digest(plan);
+    var output = Files.createDirectory(dir.toPath().resolve(AppForgeHarnessJob.OUTPUT_DIR));
+    var planFile = Files.write(output.resolve(AppForgeHarnessJob.APPROVED_PLAN), plan);
+    history.begin(task, INPUT, "apk-ad-removal", VERSION);
+    history.advance(task, Phase.REVIEW, "", digest);
+    history.advance(task, Phase.BUILDING, "", "");
+    assertTrue(AppForgeTaskLog.approvedPlan(fs, dir, history.read(task)).isEmpty());
+
+    Files.writeString(dir.toPath().resolve(AppForgeHarnessJob.DECISION), "APPROVED\n" + digest);
+    history.advance(task, Phase.FAILED, AppForgeHarnessJob.BUILD_REBUILD_FAILED, "");
+    var failed = history.read(task);
+    var report = AppForgeTaskLog.encode(failed, List.of(), SOURCE, AppForgeTaskLog.approvedPlan(fs, dir, failed));
+    var fields = BackupJson.read(report.bytes(), 16384);
+    assertEquals("FAILED", fields.get("phase"));
+    assertEquals(digest, ((Map<?, ?>) fields.get("approvedPlan")).get("sha256"));
+    assertFalse(fields.containsKey(AppForgeHarnessHistory.OUTPUT));
+    assertEquals(List.of(), fields.get("installationAttempts"));
+    assertFalse(new String(report.bytes(), StandardCharsets.UTF_8).contains("/data/user"));
+    Files.writeString(planFile, "{}");
+    assertEquals(Map.of("errorCode", "APPFORGE_LOG_PLAN_UNVERIFIED"),
+        AppForgeTaskLog.approvedPlan(fs, dir, failed));
+  }
+
+  @Test
   public void reportsKnownStageIntervalsAndOmitsClockRollbackAndInterruption() throws Exception {
     var task = new Task(UUID.randomUUID(), INPUT, "apk-ad-removal", "", List.of(
         new Event(Phase.ANALYZING, 100, "", ""), new Event(Phase.REVIEW, 160, "", "c".repeat(64)),

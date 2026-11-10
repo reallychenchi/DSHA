@@ -108,6 +108,7 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 审批后，Harness 先检查设备能否执行包内 AAPT2，再重新解包、重建并校验新 APK 的包身份与资源。这四处的失败分别报告稳定的错误码。APK 只有通过重建产物校验后才进入签名。失败记录可从任务历史和脱敏日志查询；此前已创建的任务继续使用其随任务保存的 runner。
 - APK 重建失败时保留输入和既有审批记录。当前可导出任务日志，尚未提供未签名重建工作区的导出与构建失败后的重新规划。
 - 2026-11-10，Standard AppForge 离线构建通过。JVM 回归 56 项通过、6 项跳过。进程输出用例覆盖四类错误、未知及重复状态、错误阶段和成功退出。OPPO `3bf35552` 通过 ADB 临时运行了摘要与包内锁定输入相同的 arm64 `aapt2 version`，返回 2.19，临时副本已清理。该验证覆盖工具启动；App 内的新失败回调和界面仍待复验。证据位于本地 `build/appforge/harness-build-status/`。[AAPT2 文档](https://developer.android.com/tools/aapt2)
+- 启动重建前，将已核验计划和批准回执写入任务目录。用户可从失败任务导出经过摘要和审批核验的改动摘要，与输入、失败阶段及错误码放在同一份脱敏 JSON。缺少批准回执的计划不作为已批准导出，失配显示 `APPFORGE_LOG_PLAN_UNVERIFIED`。安装仍要求签名完成和摘要匹配。Standard AppForge 离线构建通过，JVM 回归 57 项通过、6 项跳过，证据位于本地 `build/appforge/failed-build-approval/`。失败任务的系统文件选择器导出仍待真机复验。
 
 ## F03 自有夹具的模型规划
 

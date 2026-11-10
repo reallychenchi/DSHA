@@ -265,6 +265,8 @@ public final class AppForgeHarnessJob {
       requireHarness();
       verifySource(plan.taskId(), plan.inputSha());
       verifySkillVersion(plan, current.skillVersion());
+      Path dir = Files.createDirectory(task(plan.taskId()).resolve(OUTPUT_DIR));
+      Files.write(dir.resolve(APPROVED_PLAN), approvedPlan, StandardOpenOption.CREATE_NEW);
       decide(plan, "APPROVED");
       JSONObject result = invoke("build", plan.runId(), plan.inputSha(), plan.digest(), plan.choice(), null, cancellation);
       Path unsigned = work(plan.runId()).resolve("rebuilt.apk");
@@ -272,8 +274,6 @@ public final class AppForgeHarnessJob {
           || !hash(unsigned).equals(result.getString("unsignedSha")))
         throw new IOException("APPFORGE_HARNESS_ARTIFACT_MISMATCH");
       cancellation.seal();
-      Path dir = task(plan.taskId()).resolve(OUTPUT_DIR);
-      Files.createDirectory(dir);
       Path staged = dir.resolve("unsigned.apk");
       Files.copy(unsigned, staged);
       if (!hash(staged).equals(result.getString("unsignedSha")))
@@ -283,7 +283,6 @@ public final class AppForgeHarnessJob {
       var signature = AppForgeSigning.signHarnessVariant(staged, signed, target);
       String sha = signature.apkSha256();
       verifySource(plan.taskId(), plan.inputSha());
-      Files.write(dir.resolve(APPROVED_PLAN), approvedPlan, StandardOpenOption.CREATE_NEW);
       Files.write(dir.resolve("signed.sha256"), sha.getBytes(StandardCharsets.UTF_8),
           StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
       synchronized (AppForgeHarnessJob.class) {
