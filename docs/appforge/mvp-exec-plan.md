@@ -129,6 +129,9 @@
 ## Sprint 3 ClawHub 发布预检
 
 - 「ClawHub 发布预检」支持仅 Skill 或 Skill 和 Recipe，当前接受 `X.Y.Z` 形式的稳定版本。预检在本机执行敏感数据扫描，显示版本、文件清单、逐文件 SHA-256、ZIP 摘要和 MIT-0 许可。Recipe 可以单独本地导出，ClawHub 发布要求根目录包含 `SKILL.md`。[Skill 格式和许可](https://docs.openclaw.ai/clawhub/skill-format)
+- 在 320×480 dp、1.3 倍字体下复现旧版预检通过后「逐文件审核」按钮不可见。预检、公开确认和发布回执现使用可滚动正文与固定操作区，公开确认将已传播副本无法收回的提示放在正文首段。审核和提交继续使用同一个发布计划，用户仍需明确确认才能公开提交。
+- 离线 Android 15 arm64 模拟器同签名覆盖非调试候选 `AppForge-Standard-PublishShortLayout-QA.apk`，宿主和设备 SHA-256 均为 `c0efb5ff8aa781c2758d877b1f9e65f752be6c4d2a09af9ae4f1f5a2863be3f1`。在相同短屏与字号下，从自有任务 `1942002e-9afa-4302-95de-a042f820535f` 打开组合预检，滚动读取正文后核对两份待发布文件的实际文本，逐文件 SHA-256 与预检一致。在合成的本地作者状态下，从最终确认再次预览 Recipe，文本逐字节一致，返回后 ZIP SHA-256 仍为 `b75b900ee175217349fe5b98fdf12b676858a761f73ac63947c833aab67252a0`。取消后未创建提交记录。合成已公开回执的状态查询和下载核验按钮均在屏内。测试结束移除合成账号与回执，全程无默认网络。本地证据在 `build/appforge/publish-short-layout/`。
+- 预检页在同一短屏与字号下通过中英文、日夜四组测试，逐文件审核和作者入口均在屏内且不重叠。复查最终确认截图时发现，风险正文需要先滚动才能读取。最终候选 `AppForge-Standard-PublishShortWarning-QA.apk` 在固定操作区增加醒目的简短提示，设备和宿主 SHA-256 均为 `2b02439a4cb3e71955e1acae281b6449c2e68998fbaf20472458b0c91761f71a`。英文白天和中文夜间均在滚动前可见提示、逐文件审核、提交和取消，四项区域不重叠。完整标题和说明可滚动查看。两轮均通过离线构建、Lint Vital、签名、16 KiB 对齐和 87 项定向 JVM 测试，6 项跳过。真实设备码授权和平台提交另待验收。
 - 当前提供手工 API Token 入口。通过 ClawHub `whoami` 校验作者身份后，将 Token 用独立 Android Keystore 密钥加密保存在应用私有、排除备份的目录。正式提交需要再确认作者、版本、文件范围和 MIT-0 条款。上传范围为预检中的 Skill 文件，回执与账号凭据分开保存。[账号授权](https://docs.openclaw.ai/clawhub/auth)
 - 提交前记录作者、技能名、版本和 ZIP SHA-256。请求得到受理后，另行查询对应版本的公开状态。传输结果不确定时保留回执并只允许查询，避免重复提交。[ClawHub HTTP API](https://docs.openclaw.ai/clawhub/http-api)
 - 公开确认页说明 MIT-0 和已传播副本无法收回。回执按对应版本区分平台将重试检查、检查失败、检查缺少证据，以及查不到可核对的发布尝试。旧回执沿用通用状态，重新查询后显示平台实际结果。状态查询保留提交时的文件与 ZIP 摘要，复开后仍使用同一回执，查询不会重发上传。[ClawHub 发布状态接口](https://docs.openclaw.ai/clawhub/http-api)

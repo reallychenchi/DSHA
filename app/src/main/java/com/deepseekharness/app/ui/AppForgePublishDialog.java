@@ -75,16 +75,16 @@ final class AppForgePublishDialog {
         .append(t("仅本地检查，未向平台上传。", "Local validation only. Nothing was uploaded."))
         .append("\n\nZIP SHA-256 ").append(plan.zipSha());
     plan.digests().forEach((name, hash) -> details.append("\n\n").append(name).append("\nSHA-256 ").append(hash));
-    new DshaDialogBuilder(activity).setTitle(t("ClawHub 本地预检通过", "ClawHub local dry run passed"))
-        .setMessage(details.toString())
-        .setNegativeButton(android.R.string.cancel, null)
-        .setNeutralButton(t("逐文件审核", "Review files"), (dialog, which) ->
-            reviewFiles(plan, () -> preview(plan)))
-        .setPositiveButton(t("查看作者与发布状态", "View author and publication state"),
-            (dialog, which) -> AppForgeSkillZipDialog.work(activity, () -> store().owner(), owner -> {
-              if (owner.isEmpty()) connectOptions(plan);
-              else author(plan, owner);
-            })).show();
+    var page = publicationPage(activity, t("ClawHub 本地预检通过", "ClawHub local dry run passed"), details.toString());
+    var dialog = CardSheet.create(activity, page);
+    action(page, dialog, t("逐文件审核", "Review files"), false,
+        () -> reviewFiles(plan, () -> preview(plan)));
+    action(page, dialog, t("查看作者与发布状态", "View author and publication state"), true,
+        () -> AppForgeSkillZipDialog.work(activity, () -> store().owner(), owner -> {
+          if (owner.isEmpty()) connectOptions(plan);
+          else author(plan, owner);
+        }));
+    showSheet(activity, page, dialog);
   }
 
   private void reviewFiles(AppForgePublishPlan plan, Runnable goBack) {
@@ -174,17 +174,20 @@ final class AppForgePublishDialog {
   }
 
   private void confirm(AppForgePublishPlan plan, String owner) {
-    new DshaDialogBuilder(activity).setTitle(t("确认公开发布到 ClawHub？", "Publish publicly to ClawHub?"))
-        .setMessage(owner + "/" + plan.slug() + "@" + plan.version() + "\n\n"
-            + String.join("\n", plan.digests().keySet()) + "\n\nZIP SHA-256 " + plan.zipSha() + "\n\n"
-            + t("MIT-0 允许他人使用、修改和再分发。提交后需等平台审核。一旦公开，即使下架，已被下载或再分发的副本也无法收回。",
-                "MIT-0 permits use, modification and redistribution. Submission is subject to platform review. Once public, downloaded or redistributed copies cannot be recalled by removing the listing."))
-        .setNegativeButton(android.R.string.cancel, null)
-        .setNeutralButton(t("逐文件审核", "Review files"), (dialog, which) ->
-            reviewFiles(plan, () -> confirm(plan, owner)))
-        .setPositiveButton(t("接受 MIT-0 并公开提交", "Accept MIT-0 and submit"), (dialog, which) ->
-            AppForgeSkillZipDialog.work(activity, () -> store().submit(owner, plan, true),
-                receipt -> result(activity, receipt))).show();
+    var page = publicationPage(activity, t("确认公开发布到 ClawHub？", "Publish publicly to ClawHub?"),
+        t("一旦公开，即使下架，已被下载或再分发的副本也无法收回。MIT-0 允许他人使用、修改和再分发。提交后需等平台审核。",
+            "Once public, downloaded or redistributed copies cannot be recalled by removing the listing. MIT-0 permits use, modification and redistribution. Submission is subject to platform review.")
+            + "\n\n" + owner + "/" + plan.slug() + "@" + plan.version() + "\n\n"
+            + String.join("\n", plan.digests().keySet()) + "\n\nZIP SHA-256 " + plan.zipSha());
+    var dialog = CardSheet.create(activity, page);
+    page.footer.addView(page.text(t("已传播副本无法收回。", "Shared copies cannot be recalled."),
+        13, com.deepseekharness.app.R.color.text_secondary));
+    action(page, dialog, t("逐文件审核", "Review files"), false,
+        () -> reviewFiles(plan, () -> confirm(plan, owner)));
+    action(page, dialog, t("接受 MIT-0 并公开提交", "Accept MIT-0 and submit"), true,
+        () -> AppForgeSkillZipDialog.work(activity, () -> store().submit(owner, plan, true),
+            receipt -> result(activity, receipt)));
+    showSheet(activity, page, dialog);
   }
 
   private static String releaseName(AppForgePublishStore.Receipt receipt) {
@@ -204,31 +207,53 @@ final class AppForgePublishDialog {
       case "UNAVAILABLE" -> t("平台找不到可核对的发布尝试", "Platform found no verifiable publication attempt");
       default -> t("提交结果待确认", "Submission outcome uncertain");
     };
-    var dialog = new DshaDialogBuilder(activity).setTitle(t("ClawHub 发布回执", "ClawHub publish receipt"))
-        .setMessage(status + "\n" + releaseName(receipt)
+    var page = publicationPage(activity, t("ClawHub 发布回执", "ClawHub publish receipt"),
+        status + "\n" + releaseName(receipt)
             + "\n" + receipt.url() + "\n" + t("提交预检 ZIP SHA-256 ", "Reviewed ZIP SHA-256 ")
             + receipt.zipSha()
             + (receipt.publicZipSha().isEmpty() ? "" : "\n"
                 + t("匿名下载文件已匹配，下载 ZIP SHA-256 ", "Public files matched, downloaded ZIP SHA-256 ")
                 + receipt.publicZipSha())
-            + (receipt.code().isEmpty() ? "" : "\n" + receipt.code()))
-        .setNegativeButton(android.R.string.cancel, null)
-        .setPositiveButton(t("查询平台状态", "Check registry status"), (window, which) ->
-            AppForgeSkillZipDialog.work(activity, () -> {
-              var store = store(activity);
-              return receipt.owner().equals(store.owner()) ? store.refresh(receipt) : null;
-            }, updated -> {
-              if (updated != null) result(activity, updated);
-              else new DshaDialogBuilder(activity).setTitle(t("需要原作者账号", "Original author account required"))
-                  .setMessage(t("请从发布预检连接原作者账号，再查询平台状态。",
-                      "Connect the original author account from the publish dry run, then check the registry status."))
-                  .setPositiveButton(android.R.string.ok, (dialogWindow, button) -> result(activity, receipt)).show();
-            }));
+            + (receipt.code().isEmpty() ? "" : "\n" + receipt.code()));
+    var dialog = CardSheet.create(activity, page);
+    action(page, dialog, t("查询平台状态", "Check registry status"), true,
+        () -> AppForgeSkillZipDialog.work(activity, () -> {
+          var store = store(activity);
+          return receipt.owner().equals(store.owner()) ? store.refresh(receipt) : null;
+        }, updated -> {
+          if (updated != null) result(activity, updated);
+          else new DshaDialogBuilder(activity).setTitle(t("需要原作者账号", "Original author account required"))
+              .setMessage(t("请从发布预检连接原作者账号，再查询平台状态。",
+                  "Connect the original author account from the publish dry run, then check the registry status."))
+              .setPositiveButton(android.R.string.ok, (window, button) -> result(activity, receipt)).show();
+        }));
     if ("PUBLISHED".equals(receipt.state()) && !receipt.digests().isEmpty())
-      dialog.setNeutralButton(t("核验公开下载", "Verify public download"), (window, which) ->
-          AppForgeSkillZipDialog.work(activity, () -> store(activity).verifyPublicArchive(receipt),
+      action(page, dialog, t("核验公开下载", "Verify public download"), false,
+          () -> AppForgeSkillZipDialog.work(activity, () -> store(activity).verifyPublicArchive(receipt),
               updated -> result(activity, updated)));
-    dialog.show();
+    showSheet(activity, page, dialog);
+  }
+
+  private static CardPage publicationPage(AppCompatActivity activity, String title, String details) {
+    var page = new CardPage(activity, title, "");
+    var body = page.text(details, 14, com.deepseekharness.app.R.color.text_secondary);
+    body.setPadding(0, page.dp(12), 0, 0);
+    body.setTextIsSelectable(true);
+    page.content.addView(body);
+    return page;
+  }
+
+  private static void action(CardPage page, androidx.appcompat.app.AlertDialog dialog,
+      String title, boolean primary, Runnable action) {
+    page.button(page.footer, title, primary, () -> {
+      dialog.dismiss();
+      action.run();
+    });
+  }
+
+  private static void showSheet(AppCompatActivity activity, CardPage page, androidx.appcompat.app.AlertDialog dialog) {
+    page.button(page.footer, activity.getString(android.R.string.cancel), false, dialog::dismiss);
+    CardSheet.show(dialog, activity);
   }
 
   private AppForgePublishStore store() throws java.io.IOException {
