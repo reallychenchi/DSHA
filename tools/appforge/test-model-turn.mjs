@@ -126,12 +126,14 @@ for (const scenario of ['approve', 'deny', 'repeat', 'text', 'no-consent', 'canc
   });
 }
 
-for (const scenario of ['valid', 'unsupported', 'extra-field', 'wrong-resource', 'tool-attempt']) {
+for (const scenario of ['valid', 'unsupported', 'extra-field', 'wrong-resource', 'tool-attempt',
+  'repair-once', 'repair-twice', 'exhausted', 'cancel', 'transport-error', 'invalid-budget']) {
   test('APK 模型计划只接收受管资源操作：' + scenario, { timeout: 12_000 }, async () => {
     const requests = [];
     const resource = 'fixture_ad_enabled';
     const request = 'Hide the fixture banner';
     const change = { resource, before: true, after: false };
+    const abort = new AbortController();
     const reply = {
       valid: change, unsupported: { unsupported: true },
       'extra-field': { ...change, command: 'printf owned' },
@@ -141,30 +143,49 @@ for (const scenario of ['valid', 'unsupported', 'extra-field', 'wrong-resource',
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       requests.push({ path: req.url, body: JSON.parse(Buffer.concat(chunks)) });
+      if (scenario === 'transport-error') {
+        res.writeHead(503, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'owned transient failure' } }));
+        return;
+      }
       if (scenario === 'tool-attempt') {
         stream(res, [{ type: 'tool_use', id: 'toolu_owned_patch', name: toolName,
           input: { command: 'printf owned' } }], 'tool_use');
-      } else {
-        stream(res, [{ type: 'text', text: JSON.stringify(reply[scenario]) }], 'end_turn');
+        return;
       }
+      const repaired = (scenario === 'repair-once' && requests.length === 2)
+        || (scenario === 'repair-twice' && requests.length === 3);
+      if (scenario === 'cancel') abort.abort();
+      stream(res, [{ type: 'text', text: repaired ? JSON.stringify(change)
+        : JSON.stringify(reply[scenario] ?? { unexpected: 'discard-this-model-content' }) }], 'end_turn');
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     try {
       const pending = proposeFixturePatch(load, {
         id: randomUUID(), directory: '/owned-appforge-job', request, resource, model: 'owned-local',
         baseURL: 'http://127.0.0.1:' + server.address().port, apiKey: 'owned-fixture',
-        signal: AbortSignal.timeout(8_000),
+        maxReplans: scenario === 'invalid-budget' ? 3 : scenario === 'repair-once' ? 1
+          : scenario === 'extra-field' || scenario === 'wrong-resource' ? 0 : 2,
+        signal: AbortSignal.any([abort.signal, AbortSignal.timeout(8_000)]),
       });
-      if (scenario === 'valid') assert.deepEqual(await pending, change);
+      if (['valid', 'repair-once', 'repair-twice'].includes(scenario)) assert.deepEqual(await pending, change);
+      else if (scenario === 'invalid-budget') await assert.rejects(pending, /APPFORGE_MODEL_PLAN_INPUT/);
+      else if (scenario === 'cancel') await assert.rejects(pending, { name: 'AbortError' });
       else await assert.rejects(pending, scenario === 'unsupported' ? /APPFORGE_MODEL_PLAN_UNSUPPORTED/
-        : scenario === 'tool-attempt' ? /APPFORGE_MODEL_INCOMPLETE/ : /APPFORGE_MODEL_PLAN_INVALID/);
-      assert.equal(requests.length, 1);
-      assert.equal(requests[0].path, '/v1/messages');
-      assert.equal(requests[0].body.tools?.length ?? 0, 0);
-      const messages = JSON.stringify(requests[0].body.messages);
-      assert.ok(messages.includes(request) && messages.includes(resource));
-      const body = JSON.stringify(requests[0].body);
-      assert.ok(!body.includes('/owned-appforge-job') && !body.includes('input.apk'));
+        : ['tool-attempt', 'transport-error'].includes(scenario) ? /APPFORGE_MODEL_INCOMPLETE/
+          : /APPFORGE_MODEL_PLAN_INVALID/);
+      const count = { 'invalid-budget': 0, 'repair-once': 2, 'repair-twice': 3, exhausted: 3 };
+      assert.equal(requests.length, count[scenario] ?? 1);
+      for (const [index, entry] of requests.entries()) {
+        assert.equal(entry.path, '/v1/messages');
+        assert.equal(entry.body.tools?.length ?? 0, 0);
+        const messages = JSON.stringify(entry.body.messages);
+        assert.ok(messages.includes(request) && messages.includes(resource));
+        assert.equal(messages.includes('The previous response failed'), index > 0);
+        const body = JSON.stringify(entry.body);
+        assert.ok(!body.includes('/owned-appforge-job') && !body.includes('input.apk')
+          && !body.includes('discard-this-model-content'));
+      }
     } finally {
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));

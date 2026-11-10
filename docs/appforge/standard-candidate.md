@@ -185,6 +185,12 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 - 在 OPPO `3bf35552` 同签名覆盖 `AppForge-Standard-SplitSnapshot-QA.apk`，设备与宿主 SHA-256 均为 `b7161698248c2eab98e11ad1f59372291ee3fc397b3de2a55fbf5f4b1931e6bb`。系统拒绝 `run-as`，公开启动入口冷启动进入默认受限模式。
 - 自有广告原版和旧共存版的已安装 APK 摘要在覆盖前后均一致。E01 使用的新目标 `cn.appforge.sprint1.adpatched.standard` 尚未安装。设备没有默认网络，系统仍未授予 AppForge 读取应用列表和请求安装的权限。当前停在「读取应用列表权限」供用户确认。证据位于本地 `build/appforge/split-snapshot/oppo-e01-preflight/`。
 
+### OPPO E01 从应用列表到签名
+
+- ColorOS 的 AppForge 应用列表权限已选「允许」。保持同一非调试候选 `b7161698248c2eab98e11ad1f59372291ee3fc397b3de2a55fbf5f4b1931e6bb`，完成包内运行时维护并启动 DSH。通过「工作台 → 应用 → Harness APK 改造」从已安装列表选中 `cn.appforge.sprint1.adfixture`。
+- 任务 `c75f899b-e212-4bf7-bbcc-b339a2b5ce61` 的输入摘要为 `1f99c78a2ba3d627e41b17f484c00f9efd3f3646d9e930ebfac8fea5795d2dae`。审核 `fixture_ad_enabled: true → false` 和新共存包名后，批准计划 `75578b6c26747f5ef1dd5a2425adfde1f01648c3c5bffda913ff49cdc30fae88`。任务到达 `READY_TO_INSTALL`，AppForge 报告构建和签名校验通过。签名产物 SHA-256 为 `a81af61cf00aa2288d6bc3b5572fb34fbdd16fba5934202c4b73ea14fc891cb3`。
+- 原版和旧共存版 APK 摘要保持不变，新目标尚未安装。安装回执显示「尚无安装回执」，打开系统安装器时要求授予安装来源权限。手机已停在 AppForge 的「安装未知应用」页，等待用户开启。此前步骤由 ADB 驱动。证据位于本地 `build/appforge/split-snapshot/oppo-e01/`。
+
 ## 后续验收
 
 - 在 OPPO 的 AppForge 页面点「已安装应用 → 应用权限设置 → 权限管理 → 读取应用列表 → 允许」。返回 AppForge，确认应用列表出现自有广告夹具。ColorOS 若直接弹出「AppForge 需要读取应用列表」，可从弹窗授权。

@@ -130,17 +130,42 @@ final class AppForgeHarnessDialog {
     request.setInputType(android.text.InputType.TYPE_CLASS_TEXT
         | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
     request.setMaxLines(4);
+    var fields = new android.widget.LinearLayout(builder.getContext());
+    fields.setOrientation(android.widget.LinearLayout.VERTICAL);
+    int padding = Math.round(20 * activity.getResources().getDisplayMetrics().density);
+    fields.setPadding(padding, 0, padding, 0);
+    var disclosure = new android.widget.TextView(builder.getContext());
+    disclosure.setText(UiText.choose(
+        "向 DeepSeek 发送需求、资源名称、当前值和预期效果。回复不符合计划格式时，可按选定上限再次发送相同内容。APK 和反编译文件保留在本机。计划须另行批准。",
+        "Send the request, resource name, current value and expected effect to DeepSeek. If the reply fails plan validation, resend those details up to the selected limit. The APK and decompiled files stay on this device. The resulting plan requires separate approval."));
+    fields.addView(disclosure);
+    fields.addView(request);
+    var limit = new android.widget.Spinner(builder.getContext());
+    limit.setId(android.view.View.generateViewId());
+    var limitLabel = new android.widget.TextView(builder.getContext());
+    limitLabel.setText(UiText.choose("最多重新规划次数", "Maximum replans"));
+    limitLabel.setLabelFor(limit.getId());
+    fields.addView(limitLabel);
+    var choices = new android.widget.ArrayAdapter<String>(builder.getContext(),
+        android.R.layout.simple_spinner_item);
+    for (int count = 0; count <= AppForgeHarnessJob.MAX_MODEL_REPLANS; count++)
+      choices.add(Integer.toString(count));
+    choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+    limit.setAdapter(choices);
+    limit.setSelection(1);
+    fields.addView(limit);
+    var scroll = new android.widget.ScrollView(builder.getContext());
+    scroll.addView(fields);
     builder.setTitle(UiText.choose("用 DeepSeek 生成 APK 计划", "Plan APK changes with DeepSeek"))
-        .setMessage(UiText.choose("发送以下需求及夹具资源名称、当前值和预期效果到 DeepSeek。原始 APK 和反编译内容保留在本机。生成的计划须另行批准。",
-            "Send the request below and the fixture’s resource name, current value and expected effect to DeepSeek. The APK and decompiled files stay on this device. The resulting plan requires separate approval."))
-        .setView(request)
+        .setView(scroll)
         .setNegativeButton(android.R.string.cancel, null)
         .setPositiveButton(UiText.choose("发送并生成计划", "Send and generate plan"), (dialog, which) -> {
           if (!AppForgeAccess.allowsWorkbench()) return;
           var job = new AppForgeHarnessJob(activity);
           String text = request.getText().toString();
+          int replans = limit.getSelectedItemPosition();
           runTask(activity, UiText.choose("正在分析并生成计划", "Analyzing and generating a plan"),
-              cancellation -> job.analyzeWithModel(inventory, selected, text, cancellation),
+              cancellation -> job.analyzeWithModel(inventory, selected, text, replans, cancellation),
               plan -> review(activity, job, plan));
         }).show();
   }

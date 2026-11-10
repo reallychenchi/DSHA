@@ -106,6 +106,13 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 非调试候选 `AppForge-Standard-ModelPlan-QA.apk` 的宿主和 Android 15 arm64 模拟器安装摘要均为 `982b84bbd8062d6433e46bb4cc4a58dd7491bae8364e69eba2899188404f7796`。模拟器无默认网络，先打开数据范围提示并取消，再从同一入口选自有夹具、输入需求并确认。无密钥时界面提示检查配置，任务 `ddc78aa0-7127-4cd9-8de1-f63d05c4eaf8` 的历史为 `ANALYZING → FAILED`，错误码 `APPFORGE_MODEL_KEY_REQUIRED`。未进入审批，原版 APK 摘要保持一致。初次构建因新增共享启动入口触发运行时证明门禁，复用既有入口后通过。证据位于本地 `build/appforge/model-plan/`。
 - 同一断网候选从原有「Harness APK 改造」入口选择同一夹具，生成离线确定性计划并取消。审核页显示 `fixture_ad_enabled: true → false`，取消后原版摘要仍一致。
 
+### 计划校验失败后的限次重新规划
+
+- 发送确认页允许为本次任务选择 0、1、2 次额外规划，默认 1 次。只有模型回复不符合受管计划格式时才重新请求，沿用同一次总超时。重新发送原需求与允许的资源事实，加固定格式说明。上一次的模型回复不进入新请求。
+- 明确不支持、工具调用尝试、传输失败和用户取消均停止。规划适配器禁用额外传输重试。符合要求的计划仍由 Android 绑定原包摘要并单独审批。构建、签名和安装失败保持原有处理。
+- 锁定 Harness 回环测试共 17 项通过。分别核对 0、1、2 次重规划上限、错误后恢复、耗尽、取消、HTTP 503 和非法上限。HTTP 503 只产生初始请求，取消后不重发，重规划请求不回传上一次的模型内容。36 项 AppForge 定向 JVM 测试通过。
+- 最终非调试候选 `AppForge-Standard-ModelReplans-QA.apk` 通过离线构建、Lint Vital、签名和 16 KiB 对齐，安装与宿主摘要均为 `6830d99ddc136b7177ea395907d4fd1c0f44f9609db6a0a004b32464ef738e1c`。断网 Android 15 模拟器复验发送说明、默认 1 次、切换 0 和 2 次并取消。首版在 320×480 dp、1.3 倍字体时说明占满内容区，改为说明与输入同区滚动后，最终候选可滚动到输入框和上限、选 2 次并看到发送按钮。未发真实模型请求。证据位于本地 `build/appforge/model-replans/`。
+
 ## F11 模型不可达后的会话恢复
 
 - 在同一 OPPO 和同一 `AppForge-Sprint1-LocalApk-v2.apk` 上，通过候选的简易终端启动包内 DSH Web。测试使用独立的 `HOME`、`DSH_HOME` 和空工作区，使用测试凭据，将 DeepSeek Messages 请求指向设备回环上的自有端点。通过 ADB 转发在桌面浏览器操作该 DSH Web 页面。设备 Chrome 切到前台时，候选回环服务出现超时，因此本轮让候选保持前台。

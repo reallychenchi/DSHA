@@ -4,7 +4,7 @@
 
 | 用例 | 已观察到的结果 | 尚需验收 |
 | --- | --- | --- |
-| E01 单 APK 改造 | 早期候选在 OPPO 从应用列表选包，审批、改造、签名、经系统首次安装，并分别冷启动两个包验证横幅和正文。Android 15 和 Android 11 arm64 模拟器均有同一任务选包、安装取消、首次安装及双包效果证据。[OPPO 早期链路](sprint-1.md#e01-同一候选的干净目标首次安装) · [Android 15](standard-candidate.md#无默认网络的首启回归) · [Android 11](standard-candidate.md#android-11-webview-91-冷启动) | OPPO 已覆盖最新非调试候选，确认应用列表与安装来源均待授权，原版摘要不变，新共存目标尚未安装。授权后复跑完整链路及无调试环境验收。[最新候选预检](standard-candidate.md#split-快照候选的-oppo-预检) |
+| E01 单 APK 改造 | 早期候选在 OPPO 通过完整链路。Android 15 和 Android 11 arm64 模拟器均有选包、安装取消、首次安装及双包效果证据。OPPO 当前非调试候选已从应用列表选包，完成审批、改造和签名，原版摘要不变。[OPPO 当前证据](standard-candidate.md#oppo-e01-从应用列表到签名) · [Android 15](standard-candidate.md#无默认网络的首启回归) · [Android 11](standard-candidate.md#android-11-webview-91-冷启动) | 当前真机任务待安装来源授权，随后核对同一产物的系统安装与效果。正式无调试环境验收待补。 |
 | E02 Split APK | OPPO 的早期候选识别 base 加两个拆分。非调试候选在 Android 15 模拟器从应用列表将自有 `Split (2)` 保存为只读快照，三份副本分别与安装件和宿主夹具摘要匹配。随后从 Harness 改造入口选择同一 Split，界面明确拒绝。[OPPO 记录](sprint-1.md#续跑记录) · [只读快照](sprint-1.md#f02-已安装-split-apk-只读快照) | 最新候选待在 OPPO 应用列表复验。 |
 | E03 异签名覆盖 | App 预检拦截，Android Package Manager 的隔离负向返回 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。已安装原版摘要一致。[签名与安装记录](sprint-1.md#续跑记录) | 独立候选已复验同包名、同版本异签名在授权前被拦截，显示数据风险。[真机证据](standard-candidate.md#安装前冲突检查) |
 | E04 资源失配 | OPPO 从系统文件入口导入自有负向夹具，Android 展示分析阶段失配，记录稳定错误码并停止生成签名产物。独立非调试候选已复验。[阶段证据](sprint-1.md#f02-本地-apk-与-e04-android-界面) · [同包回归](standard-candidate.md#同包回归) | 后续出包时复跑。 |
@@ -30,9 +30,9 @@
 
 | 条件 | 当前证据与缺口 |
 | --- | --- |
-| 无 Root、无 ADB 真机完成 E01 | 有旧候选的完整链路和独立候选的分段证据。独立候选仍需完成应用列表选包、首次系统安装、效果对照，并补齐无调试环境证据。 |
+| 无 Root、无 ADB 真机完成 E01 | OPPO 独立候选已通过 ADB 操作从应用列表选包、批准、改造及签名。仍需完成同一任务首次系统安装及效果对照，并补齐无调试环境证据。 |
 | 明确 Single APK / Split APK 范围 | 已验证本地 APK 集合提示及应用列表内已安装 Split 拒绝，最新候选的 OPPO 应用列表回归待验。 |
-| 应用、任务、结果、Skills、我的主页面 | 已接入原生工作台四项导航，复用应用、任务结果、Skills 及系统权限入口。按应用名或包名筛选、提取和 Split 拦截已在 Android 15 模拟器复验。OPPO 正向选择仍待 E01 授权。[工作台证据](standard-candidate.md#appforge-工作台导航) · [F01 搜索](sprint-1.md#f01-已安装应用搜索) |
+| 应用、任务、结果、Skills、我的主页面 | 已接入原生工作台四项导航，复用应用、任务结果、Skills 及系统权限入口。按应用名或包名筛选、提取和 Split 拦截已在 Android 15 模拟器复验。OPPO 已从工作台应用列表正向选择自有夹具。[工作台证据](standard-candidate.md#appforge-工作台导航) · [F01 搜索](sprint-1.md#f01-已安装应用搜索) |
 | 原包保全、计划审批、状态分离 | 已验证原包摘要不变、批准与取消、签名和安装回执。独立候选已复验结果分项，并接入与安装回执绑定的人工验证。仍需 E01 真机安装、效果对照和回执验证。[结果页与人工验证](standard-candidate.md#人工运行验证) |
 | 异签名覆盖风险提示和原版保全 | 旧候选有系统拒绝及原版摘要对照。独立候选已复验预检拦截、数据风险提示和只保存签名产物。[冲突证据](standard-candidate.md#安装前冲突检查) · [保存证据](standard-candidate.md#仅保存签名-apk) |
 | 受限、监督、完全访问三态 | 当前独立候选已完成三态固定探针、一次性批准与退出回归。完整设备回归仍需结合 E01。[三态记录](standard-candidate.md#三种访问模式回归) |

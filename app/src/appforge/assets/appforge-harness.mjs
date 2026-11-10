@@ -44,8 +44,10 @@ const input = join(directory, 'input.apk');
 const planFile = join(directory, 'plan.json');
 const modelKey = process.env.APPFORGE_PATCH_MODEL_KEY;
 const modelRequest = process.env.APPFORGE_PATCH_MODEL_REQUEST;
+const modelReplans = process.env.APPFORGE_PATCH_MODEL_REPLANS;
 delete process.env.APPFORGE_PATCH_MODEL_KEY;
 delete process.env.APPFORGE_PATCH_MODEL_REQUEST;
+delete process.env.APPFORGE_PATCH_MODEL_REPLANS;
 const maxInputBytes = 8 * 1024 * 1024;
 const toolDigests = {
   'jre/bin/java': '7ef33df66f5d7cc1f5c9b2984b3d62eecc67e42fd4347066e106b5b3734c5477',
@@ -179,11 +181,13 @@ try {
             try {
               if (!modelRequest?.trim() || Buffer.byteLength(modelRequest) > 1024)
                 throw Error('APPFORGE_MODEL_PLAN_INVALID');
+              if (!/^[0-2]$/.test(modelReplans ?? ''))
+                throw Error('APPFORGE_MODEL_PLAN_INPUT');
               const { PUBLIC_BASE_URL } = await load('dsh-llm-deepseek');
               const { proposeFixturePatch } = await import('./appforge-patch-planner.mjs');
               change = await proposeFixturePatch(load, {
                 id: directory.split('/').pop(), directory, request: modelRequest, resource, model: 'deepseek-flash',
-                baseURL: PUBLIC_BASE_URL, apiKey: modelKey,
+                baseURL: PUBLIC_BASE_URL, apiKey: modelKey, maxReplans: Number(modelReplans),
                 signal: AbortSignal.any([signal, AbortSignal.timeout(45_000)]),
               });
             } catch (error) {

@@ -13,6 +13,8 @@ export async function runModelTurn(load, { id, directory, prompt, model, baseURL
     }
     const options = resolveAdapterOptions({
       baseURL, models: [{ id: model, inputModalities: ['text'] }], streamIdleTimeoutMs: 15_000,
+      // 规划的次数由原生确认值约束，传输层不再额外重发。
+      ...(tool ? {} : { retryPolicy: { mode: 'normal', maxRetries: 0 } }),
     });
     let modelRequests = 0;
     class AppForgeAdapter extends DeepSeekAdapter {

@@ -51,6 +51,8 @@ public final class AppForgeHarnessJob {
   private static final String MODEL_ERROR = "APPFORGE_HARNESS_MODEL_ERROR ";
   private static final String MODEL_KEY = "APPFORGE_PATCH_MODEL_KEY";
   private static final String MODEL_REQUEST = "APPFORGE_PATCH_MODEL_REQUEST";
+  private static final String MODEL_REPLANS = "APPFORGE_PATCH_MODEL_REPLANS";
+  public static final int MAX_MODEL_REPLANS = 2;
   private static final String MODEL_SDK = "appforge-command-consent.cjs";
   private static final String RESOURCE_MISMATCH = "APPFORGE_HARNESS_RECIPE_MISMATCH ";
   public static final String ANALYZE_RESOURCE_MISMATCH = "APPFORGE_HARNESS_ANALYZE_RECIPE_MISMATCH";
@@ -146,19 +148,21 @@ public final class AppForgeHarnessJob {
 
   public Plan analyze(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
       AppForgeRecipeDiscovery.Choice choice, Cancellation cancellation) throws Exception {
-    return analyzeInstalled(inventory, selected, choice, null, cancellation);
+    return analyzeInstalled(inventory, selected, choice, null, 0, cancellation);
   }
 
   public Plan analyzeWithModel(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
-      String request, Cancellation cancellation) throws Exception {
+      String request, int replans, Cancellation cancellation) throws Exception {
     if (request == null || AppForgeText.isBlank(request) || request.indexOf(0) >= 0
-        || request.getBytes(StandardCharsets.UTF_8).length > 1024)
+        || request.getBytes(StandardCharsets.UTF_8).length > 1024
+        || replans < 0 || replans > MAX_MODEL_REPLANS)
       throw new IOException("APPFORGE_MODEL_PLAN_INPUT");
-    return analyzeInstalled(inventory, selected, null, request, cancellation);
+    return analyzeInstalled(inventory, selected, null, request, replans, cancellation);
   }
 
   private Plan analyzeInstalled(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
-      AppForgeRecipeDiscovery.Choice choice, String request, Cancellation cancellation) throws Exception {
+      AppForgeRecipeDiscovery.Choice choice, String request, int replans, Cancellation cancellation)
+      throws Exception {
     return analyze(() -> {
       if (!SOURCE.equals(selected.packageName()))
         throw new IOException("APPFORGE_HARNESS_FIXTURE_UNSUPPORTED");
@@ -167,12 +171,12 @@ public final class AppForgeHarnessJob {
       var discovery = new AppForgeRecipeDiscovery(context);
       discovery.requireMatch(inventory, selected, choice, receipt.sha256());
       return discovery.verifySkill(choice);
-    }, request, cancellation);
+    }, request, replans, cancellation);
   }
 
   public Plan analyzeDocument(Uri uri, Cancellation cancellation) throws Exception {
     return analyze(() -> new AppForgeApkStore(context).importDocument(context, uri, MAX_APK_BYTES),
-        null, null, null, cancellation);
+        null, null, null, 0, cancellation);
   }
 
   private interface SkillLoader {
@@ -180,7 +184,8 @@ public final class AppForgeHarnessJob {
   }
 
   private Plan analyze(java.util.concurrent.Callable<AppForgeApkStore.Receipt> snapshot,
-      AppForgeRecipeDiscovery.Choice choice, SkillLoader loader, String request, Cancellation cancellation)
+      AppForgeRecipeDiscovery.Choice choice, SkillLoader loader, String request, int replans,
+      Cancellation cancellation)
       throws Exception {
     begin();
     UUID tracked = null;
@@ -218,7 +223,7 @@ public final class AppForgeHarnessJob {
         copyAsset("appforge-patch-planner.mjs", work.resolve("appforge-patch-planner.mjs"));
         copyAsset(MODEL_SDK, work.resolve(MODEL_SDK));
         result = invoke("analyze", run, receipt.sha256(), null, choice,
-            new ModelInput(request, key.requireValue()), cancellation);
+            new ModelInput(request, key.requireValue(), replans), cancellation);
       }
       String digest = result.getString("digest");
       var plan = new Plan(receipt.taskId(), run, receipt.sha256(), digest, choice, request != null);
@@ -506,7 +511,7 @@ public final class AppForgeHarnessJob {
     return bytes;
   }
 
-  private record ModelInput(String request, String apiKey) {}
+  private record ModelInput(String request, String apiKey, int replans) {}
 
   private JSONObject invoke(String phase, UUID id, String inputSha, String digest,
       AppForgeRecipeDiscovery.Choice choice, ModelInput model, Cancellation cancellation) throws Exception {
@@ -529,7 +534,8 @@ public final class AppForgeHarnessJob {
     try {
       process = model == null ? proot.execAndReadWithProotResult(command, 150_000)
           : proot.collectAppForgeCommand(MODEL_KEY + "=\"$" + MODEL_KEY + "\" "
-                  + MODEL_REQUEST + "=\"$" + MODEL_REQUEST + "\" " + command,
+                  + MODEL_REQUEST + "=\"$" + MODEL_REQUEST + "\" "
+                  + MODEL_REPLANS + "=" + model.replans() + " " + command,
               150_000, work(id).resolve(MODEL_SDK).toFile(),
               Map.of(MODEL_KEY, model.apiKey(), MODEL_REQUEST, model.request()));
     } catch (InterruptedException interrupted) {
