@@ -153,6 +153,13 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 - `AppForge-Standard-SkillLog-QA.apk` 通过离线构建、fatal Lint、24 项定向 JVM 测试、签名和 16 KiB 对齐。Android 15 模拟器同签名覆盖后，设备及宿主 SHA-256 均为 `b6b33c9d18b07abbe798da883b2f734c2bdafb80985fd658fd78a7620b99e548`，Android 拒绝 `run-as`。旧版导出的七条记录均在新版导出中保留。新版补回历史 `SKILL_FRONTMATTER`，该条只有 `localTime` 和 `code`。两份 JSON 经系统选择器保存并通过摘要读回核对，证据保存在本地 `build/appforge/registry-lifecycle/`。
 - 在该模拟器准备自有 `cn.appforge.sprint1.splitfixture`。系统报告一个 base APK 和两个 Split，AppForge 已安装应用列表显示 `Split (2)`。点选后提示单 APK 流程不支持，三个系统安装路径保持一致。自有广告原版 APK 的 SHA-256 在候选覆盖前后保持不变。
 
+### 系统安装回调中断回归
+
+- `AppForge-Standard-SkillLog-QA.apk` 在 Android 15 arm64 模拟器从应用列表选择自有广告原版，创建并审批新任务 `ccd8292e-6017-4c72-851d-93f85812ac04`。签名共存包 SHA-256 为 `31ac5e83f3bd9f71dd6bdf9aa651491e62ac1811f714a7bb0cdd57446e4a2d78`。两次都从 AppForge 打开同一系统安装器，在系统确认界面终止 AppForge，确认其进程退出。
+- 首次关闭系统安装器，冷启动 AppForge 后从受限模式打开原任务，回执仍待确认。主动核对显示无法确认。原有共存 APK 的摘要、首次安装时间和最后更新时间均保持原值。
+- 第二次在 AppForge 进程已退出时，于仍在前台的 Android 安装器确认同签名更新。系统 APK 摘要匹配新产物且最后更新时间推进。冷启动 AppForge 后，原任务仍待确认；主动核对后显示「已从系统核对，安装包摘要一致」。两次核对均未重开安装器。自有广告原版摘要保持不变。
+- 同一任务经系统选择器导出的脱敏 JSON，SHA-256 为 `7cad1fa8c2135462edebac13dcba9d424d0ed15598f19b52d0c5b98ca35d2faa`。回执依次为 `UNCONFIRMED` 和 `INSTALLED`，均无系统回调码。系统更新未改变共存包的首次安装时间。候选为非调试包，本次通过用户界面和导出核对回执。证据在本地 `build/appforge/installer-reconcile/`。
+
 ## 后续验收
 
 - 在 OPPO 的 AppForge 页面点「已安装应用 → 应用权限设置 → 权限管理 → 读取应用列表 → 允许」。返回 AppForge，确认应用列表出现自有广告夹具。ColorOS 若直接弹出「AppForge 需要读取应用列表」，可从弹窗授权。
