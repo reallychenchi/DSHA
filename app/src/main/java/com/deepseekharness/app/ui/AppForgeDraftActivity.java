@@ -87,12 +87,28 @@ public final class AppForgeDraftActivity extends AppCompatActivity {
     getIntent().putExtra("task", task.toString());
     header(t("Skill / Recipe 草稿", "Skill / Recipe draft"));
     AppForgeSkillZipDialog.work(this, () -> new AppForgeSkillComposer(this).compose(task), draft -> {
-      text(t("签名校验通过。运行效果待单独验证。", "Signature verified. Runtime effect requires separate verification."));
+      text(validationSummary(draft));
       for (var file : draft.files(AppForgeSkillComposer.Format.COMBINED).entrySet())
         button(file.getKey(), () -> preview(file.getKey(), file.getValue()));
       button(t("选择 ZIP 导出范围", "Choose ZIP export contents"), () -> selectFormat(task, draft));
       button(t("ClawHub 发布预检", "ClawHub publish dry run"), () -> AppForgePublishDialog.open(this, draft));
     });
+  }
+
+  private String validationSummary(AppForgeSkillComposer.Draft draft) {
+    var observation = draft.manualObservation();
+    if (observation == null)
+      return t("签名校验通过。运行效果待单独验证。", "Signature verified. Runtime effect requires separate verification.");
+    return switch (observation) {
+      case START_FAILED -> t("签名校验通过。人工记录：无法启动。",
+          "Signature verified. Manual observation: the app could not open.");
+      case STARTED -> t("签名校验通过。人工确认已启动，目标效果未测试。",
+          "Signature verified. Launch manually confirmed. Target effect not tested.");
+      case EFFECT_PASSED -> t("签名校验通过。人工确认正文正常，广告横幅消失。",
+          "Signature verified. The article and banner removal were manually confirmed.");
+      case EFFECT_FAILED -> t("签名校验通过。人工确认已启动，目标效果未达预期。",
+          "Signature verified. Launch manually confirmed. Target effect was not observed.");
+    };
   }
 
   private void preview(String name, String content) {

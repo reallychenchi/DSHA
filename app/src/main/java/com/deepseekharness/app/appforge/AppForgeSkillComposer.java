@@ -2,6 +2,7 @@ package com.deepseekharness.app.appforge;
 
 import android.content.Context;
 import androidx.annotation.RequiresApi;
+import com.deepseekharness.app.appforge.AppForgeHarnessInstall.RuntimeResult;
 import com.deepseekharness.app.backup.BackupJson;
 import com.deepseekharness.app.util.AppForgeFixturePatch;
 import com.deepseekharness.app.util.SensitiveData;
@@ -31,10 +32,15 @@ public final class AppForgeSkillComposer {
   private static final Pattern PRIVATE_PATH =
       Pattern.compile("(?i)(?:/data/|/root/|/home/|/Users/|/storage/|/sdcard/|[A-Z]:\\\\)");
   private final Path tasks;
+  private final AppForgeHarnessInstall install;
 
   public enum Format { SKILL, RECIPE, COMBINED }
 
-  public record Draft(String skill, String recipe) {
+  public record Draft(String skill, String recipe, RuntimeResult manualObservation) {
+    public Draft(String skill, String recipe) {
+      this(skill, recipe, null);
+    }
+
     public Map<String, String> files(Format format) {
       var files = new LinkedHashMap<String, String>();
       if (format != Format.RECIPE) files.put(SKILL, skill);
@@ -61,6 +67,7 @@ public final class AppForgeSkillComposer {
 
   public AppForgeSkillComposer(Context context) {
     tasks = AppForgeApkStore.taskDirectory(context);
+    install = new AppForgeHarnessInstall(context);
   }
 
   public List<UUID> completedTasks() throws IOException {
@@ -102,19 +109,31 @@ public final class AppForgeSkillComposer {
         || !AppForgeHarnessJob.SOURCE.equals(plan.get("sourcePackage"))
         || !AppForgeHarnessJob.supportedTarget(plan.get("targetPackage"))
         || !"appforge-fixture-ad-v1".equals(plan.get("recipe"))
-        || !"fixture_ad_enabled".equals(plan.get("resource"))
+        || !AppForgeHarnessJob.AD_RESOURCE.equals(plan.get("resource"))
         || !Boolean.TRUE.equals(plan.get("before")) || !Boolean.FALSE.equals(plan.get("after"))
         || !inputSha.equals(plan.get("inputSha"))
         || !decision.equals("APPROVED\n" + AppForgeFixturePatch.digest(planBytes))
         || !inputSha.equals(AppForgeFixturePatch.digest(read(original, APK_LIMIT)))
         || !outputSha.equals(AppForgeFixturePatch.digest(read(signed, APK_LIMIT))))
       throw new IOException("APPFORGE_DRAFT_EVIDENCE_MISMATCH");
-    AppForgeSigning.verifyHarnessDraftSource(original, signer, unsigned, signed,
-        BackupJson.string(plan, "targetPackage"));
-    return render(signer, inputSha);
+    String target = BackupJson.string(plan, "targetPackage");
+    AppForgeSigning.verifyHarnessDraftSource(original, signer, unsigned, signed, target);
+    return render(signer, inputSha, observationForArtifact(install.currentForRuntime(id), target, outputSha));
+  }
+
+  static RuntimeResult observationForArtifact(AppForgeHarnessInstall.Receipt receipt, String target,
+      String outputSha) {
+    if (receipt == null || receipt.outcome() != AppForgeHarnessInstall.Outcome.INSTALLED
+        || receipt.runtimeCheck() == null || !target.equals(receipt.targetPackage())
+        || !outputSha.equals(receipt.expected())) return null;
+    return receipt.runtimeCheck().result();
   }
 
   static Draft render(String signer, String inputSha) throws IOException {
+    return render(signer, inputSha, null);
+  }
+
+  static Draft render(String signer, String inputSha, RuntimeResult observation) throws IOException {
     if (!signer.matches("[a-f0-9]{64}") || !inputSha.matches("[a-f0-9]{64}"))
       throw new IOException("APPFORGE_DRAFT_EVIDENCE_MISMATCH");
     String skill = """
@@ -141,15 +160,20 @@ public final class AppForgeSkillComposer {
     recipe.put("requiredTools", List.of("jadx", "apktool", "aapt2", "apksig"));
     recipe.put("toolVersions", fields(Map.of("jadx", "1.5.6", "apktool", "3.0.3", "aapt2", "ReVanced v1.1.0")));
     recipe.put("preconditions", List.of(fields(Map.of("type", "bool-resource-equals",
-        "resource", "fixture_ad_enabled", "value", true))));
+        "resource", AppForgeHarnessJob.AD_RESOURCE, "value", true))));
     recipe.put("operations", List.of(fields(Map.of("type", AppForgeRecipe.AD_FLAG,
-        "resource", "fixture_ad_enabled", "from", true, "to", false))));
+        "resource", AppForgeHarnessJob.AD_RESOURCE, "from", true, "to", false))));
     recipe.put("postconditions", List.of(Map.of("type", "apk-signature-valid"),
         fields(Map.of("type", "launch-smoke-test", "manualAllowed", true))));
-    recipe.put("validation", fields(Map.of("buildSigned", true, "testedDevices", 0, "adGoneVerified", false)));
+    var validation = new java.util.TreeMap<String, Object>();
+    validation.put("buildSigned", true);
+    validation.put("testedDevices", observation == null ? 0 : 1);
+    validation.put("adGoneVerified", observation == RuntimeResult.EFFECT_PASSED);
+    if (observation != null) validation.put("manualObservation", observation.name());
+    recipe.put("validation", validation);
     String json = new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(recipe) + "\n";
     AppForgeRecipe.parse(json.getBytes(StandardCharsets.UTF_8));
-    var draft = new Draft(skill, json);
+    var draft = new Draft(skill, json, observation);
     scan(draft.files(Format.COMBINED));
     return draft;
   }

@@ -2,12 +2,18 @@ package com.deepseekharness.app.appforge;
 
 import static org.junit.Assert.*;
 
+import com.deepseekharness.app.appforge.AppForgeHarnessInstall.Outcome;
+import com.deepseekharness.app.appforge.AppForgeHarnessInstall.Receipt;
+import com.deepseekharness.app.appforge.AppForgeHarnessInstall.RuntimeCheck;
+import com.deepseekharness.app.appforge.AppForgeHarnessInstall.RuntimeResult;
+import com.deepseekharness.app.backup.BackupJson;
 import com.deepseekharness.app.skills.SkillZip;
 import com.deepseekharness.app.util.SensitiveData;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.Test;
 
 public class AppForgeSkillComposerTest {
@@ -28,6 +34,31 @@ public class AppForgeSkillComposerTest {
     assertTrue(draft.recipe().contains("\"testedDevices\": 0"));
     assertEquals(1, draft.files(AppForgeSkillComposer.Format.SKILL).size());
     assertEquals(1, draft.files(AppForgeSkillComposer.Format.RECIPE).size());
+  }
+
+  @Test
+  public void exportsOnlyManualEvidenceForTheExactSignedArtifact() throws Exception {
+    String signer = "a".repeat(64), input = "b".repeat(64), output = "c".repeat(64);
+    UUID task = UUID.randomUUID(), attempt = UUID.randomUUID();
+    var check = new RuntimeCheck(RuntimeResult.EFFECT_PASSED, 123456789);
+    var receipt = new Receipt(task, attempt, "harness-1.apk", output, "", output,
+        Outcome.INSTALLED, 1, 2, "-1", 0, 2, AppForgeHarnessJob.STANDARD_TARGET, check);
+    var observation = AppForgeSkillComposer.observationForArtifact(receipt, receipt.targetPackage(), output);
+    assertEquals(RuntimeResult.EFFECT_PASSED, observation);
+    assertNull(AppForgeSkillComposer.observationForArtifact(receipt, AppForgeHarnessJob.LEGACY_TARGET, output));
+    assertNull(AppForgeSkillComposer.observationForArtifact(receipt, receipt.targetPackage(), input));
+    assertNull(AppForgeSkillComposer.observationForArtifact(null, receipt.targetPackage(), output));
+
+    for (var result : RuntimeResult.values()) {
+      var draft = AppForgeSkillComposer.render(signer, input, result);
+      var json = BackupJson.read(draft.recipe().getBytes(StandardCharsets.UTF_8), 16 * 1024);
+      assertEquals(Map.of("manualObservation", result.name(), "testedDevices", 1L,
+          "buildSigned", true, "adGoneVerified", result == RuntimeResult.EFFECT_PASSED), json.get("validation"));
+      assertFalse(draft.recipe().contains(attempt.toString()));
+      assertFalse(draft.recipe().contains(Long.toString(check.recordedAt())));
+      assertEquals(List.of("SKILL.md", "recipes/owned-fixture-ad-off.json"),
+          SkillZip.inspect(draft.zip(AppForgeSkillComposer.Format.COMBINED)).files());
+    }
   }
 
   @Test
