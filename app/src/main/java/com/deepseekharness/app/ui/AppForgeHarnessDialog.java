@@ -108,8 +108,14 @@ final class AppForgeHarnessDialog {
       String notes = result.invalidCount() == 0 ? "" : "\n"
           + UiText.choose("不支持的 Recipe 格式数 ", "Unsupported Recipe formats ") + result.invalidCount();
       if (result.choices().isEmpty()) {
-        message(activity, title, selected.packageName() + "\n"
-            + UiText.choose("暂无已启用的适用 Recipe。", "No matching enabled Recipe.") + notes);
+        var empty = new DshaDialogBuilder(activity).setTitle(title)
+            .setMessage(selected.packageName() + "\n"
+                + UiText.choose("暂无已启用的适用 Recipe。", "No matching enabled Recipe.") + notes)
+            .setNegativeButton(android.R.string.cancel, null);
+        if (supportsFreshAnalysis(selected) && AppForgeAccess.allowsWorkbench())
+          empty.setPositiveButton(UiText.choose("用 DeepSeek 分析当前 APK", "Analyze current APK with DeepSeek"),
+              (dialog, which) -> requestModelPlan(activity, inventory, selected));
+        empty.show();
         return;
       }
       new DshaDialogBuilder(activity).setTitle(title + notes)
@@ -134,9 +140,10 @@ final class AppForgeHarnessDialog {
 
   static void requestModelPlan(AppCompatActivity activity, AppForgeAppInventory inventory,
       AppForgeAppInventory.Entry selected) {
-    if (!AppForgeHarnessJob.SOURCE.equals(selected.packageName())) {
-      message(activity, selected.label(), UiText.choose("模型规划当前仅支持自有广告夹具。",
-          "Model planning currently supports the self-owned ad fixture only."));
+    if (!AppForgeAccess.allowsWorkbench()) return;
+    if (!supportsFreshAnalysis(selected)) {
+      message(activity, selected.label(), UiText.choose("模型规划当前仅支持自有广告夹具的版本 1 单 APK。",
+          "Model planning currently supports version 1 of the standalone self-owned ad fixture."));
       return;
     }
     var builder = new DshaDialogBuilder(activity);
@@ -185,23 +192,44 @@ final class AppForgeHarnessDialog {
         }).show();
   }
 
-  private static void recipeDetails(AppCompatActivity activity, AppForgeAppInventory inventory,
+  static void recipeDetails(AppCompatActivity activity, AppForgeAppInventory inventory,
       AppForgeAppInventory.Entry selected, AppForgeRecipeDiscovery.Choice choice) {
-    boolean exact = choice.status() == AppForgeRecipe.Match.EXACT;
-    boolean runnable = exact && AppForgeAccess.allowsWorkbench();
+    var match = choice.status();
+    boolean exact = match == AppForgeRecipe.Match.EXACT;
+    boolean reanalyze = supportsFreshAnalysis(selected)
+        && (match == AppForgeRecipe.Match.VERSION_REVIEW || match == AppForgeRecipe.Match.INPUT_MISMATCH);
+    boolean full = AppForgeAccess.allowsWorkbench();
+    boolean label = choice.recipe().change() == AppForgeHarnessJob.Change.LABEL;
+    String next = reanalyze ? "\n\n" + UiText.choose(
+        "重新分析已安装的 APK，并生成一份需重新审批的计划。旧 Recipe 不会传入新任务。",
+        "Analyze the installed APK and review a new plan. The old Recipe is excluded from the new task.") : "";
     var dialog = new DshaDialogBuilder(activity).setTitle(choice.recipe().title())
-        .setMessage(status(choice.status()) + "\n" + choice.version().name() + "\n"
+        .setMessage(status(match) + "\n" + choice.version().name() + "\n"
             + choice.version().origin().label() + "\n" + choice.recipe().id() + "\n" + selected.packageName()
             + "\n" + selected.versionCode() + "\nSkill ZIP SHA-256 " + choice.version().sha()
-            + (exact && !runnable ? "\n" + UiText.choose("开启完全访问后可分析。", "Enable full access to analyze.") : ""))
+            + next
+            + ((exact || reanalyze) && !full ? "\n" + UiText.choose(
+                "开启完全访问后可分析。", "Enable full access to analyze.") : ""))
         .setNegativeButton(android.R.string.cancel, null);
-    if (runnable) dialog.setPositiveButton(UiText.choose("分析匹配 Recipe", "Analyze matched Recipe"),
+    if (full && exact) dialog.setPositiveButton(UiText.choose("分析匹配 Recipe", "Analyze matched Recipe"),
         (ignored, which) -> {
           var job = new AppForgeHarnessJob(activity);
           runTask(activity, UiText.choose("正在分析 APK", "Analyzing APK"),
               cancellation -> job.analyze(inventory, selected, choice, cancellation), plan -> review(activity, job, plan));
         });
+    if (full && reanalyze) dialog.setPositiveButton(label
+        ? UiText.choose("重新分析应用名称", "Analyze application label again")
+        : UiText.choose("用 DeepSeek 分析当前 APK", "Analyze current APK with DeepSeek"), (ignored, which) -> {
+          if (!AppForgeAccess.allowsWorkbench()) return;
+          if (label) renameFixture(activity, inventory, selected);
+          else requestModelPlan(activity, inventory, selected);
+        });
     dialog.show();
+  }
+
+  private static boolean supportsFreshAnalysis(AppForgeAppInventory.Entry selected) {
+    return AppForgeHarnessJob.SOURCE.equals(selected.packageName())
+        && selected.versionCode() == AppForgeHarnessJob.FIXTURE_VERSION && selected.splitCount() == 0;
   }
 
   private static String status(AppForgeRecipe.Match status) {
@@ -210,6 +238,8 @@ final class AppForgeHarnessDialog {
       case VERSION_REVIEW -> UiText.choose("版本不同，需重新分析", "Version changed; reanalysis required");
       case SIGNER_MISMATCH -> UiText.choose("原签名不匹配", "Original signer mismatch");
       case INPUT_MISMATCH -> UiText.choose("APK 摘要不匹配", "APK digest mismatch");
+      case VERSION_UNSUPPORTED -> UiText.choose("当前执行器不支持已安装的版本",
+          "The executor does not support the installed version");
       case UNSUPPORTED -> UiText.choose("此执行器不支持", "Unsupported by this executor");
     };
   }

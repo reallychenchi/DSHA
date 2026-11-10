@@ -16,9 +16,10 @@ public class AppForgeRecipeTest {
   public void exactMatchRequiresVersionSignerAndInputBytes() throws Exception {
     var recipe = parse(json());
     assertEquals(AppForgeRecipe.Match.EXACT, recipe.match(SOURCE, 1, List.of(SIGNER), INPUT));
-    assertEquals(AppForgeRecipe.Match.VERSION_REVIEW, recipe.match(SOURCE, 2, List.of(SIGNER), INPUT));
+    assertEquals(AppForgeRecipe.Match.VERSION_UNSUPPORTED, recipe.match(SOURCE, 2, List.of(SIGNER), INPUT));
     var laterRecipe = parse(json().replace("\"versionCodes\":[1]", "\"versionCodes\":[2]"));
-    assertEquals(AppForgeRecipe.Match.VERSION_REVIEW, laterRecipe.match(SOURCE, 2, List.of(SIGNER), INPUT));
+    assertEquals(AppForgeRecipe.Match.VERSION_REVIEW, laterRecipe.match(SOURCE, 1, List.of(SIGNER), INPUT));
+    assertEquals(AppForgeRecipe.Match.VERSION_UNSUPPORTED, laterRecipe.match(SOURCE, 2, List.of(SIGNER), INPUT));
     assertEquals(AppForgeRecipe.Match.SIGNER_MISMATCH,
         recipe.match(SOURCE, 1, List.of(SIGNER, "c".repeat(64)), INPUT));
     assertEquals(AppForgeRecipe.Match.INPUT_MISMATCH,

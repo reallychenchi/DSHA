@@ -100,6 +100,12 @@
 - 最终候选 `AppForge-Sprint2-Recipe-v2.apk` 的设备 SHA-256 为 `a5d14e4a3f2947fa90fe9128f497dc8dd47b65d89d03c836babf2b8cd4b9c881`。收紧执行器的夹具版本支持。45 项定向 JVM 测试通过。在 OPPO 受限模式复验两种匹配结果与执行门禁，之后停用自有 Skill 并退出到受限模式。
 - Sprint 2 已有自建 Skill 的本地导入与执行证据，以及模拟器的 ClawHub 在线获取与读取证据。OPPO 上的自有公开样本仍需单独验收。下一步可用成功任务的受管计划与校验记录生成可审核、可导出的 Skill/Recipe 草稿。
 
+### Recipe 失配后的独立分析
+
+- 当前执行器支持版本 1 的自有单 APK 夹具。详情区分「Recipe 未覆盖当前版本」和「执行器不支持已安装版本」。匹配仍要求原包证书、版本和 APK 摘要一致。签名失配或执行器不支持时保留原因。
+- 在完全访问下，版本声明或 APK 摘要失配时可重新分析当前 APK。改名走本地清单与资源分析，去广告先显示 DeepSeek 发送范围并等待确认。应用没有匹配的已启用 Recipe 时，也可从详情打开同一 DeepSeek 确认页。重新分析使用现有受管入口，旧 Recipe 与 Skill 内容不会传入新任务，新计划仍需批准。
+- 启用 AppForge 候选功能的定向回归共 96 项通过、零跳过。Robolectric 复核了受限模式无重分析入口、完全访问下进入单独的模型确认页、取消以及已安装版本 2 的拦截。非调试候选 `AppForge-Standard-RecipeReanalysis-QA.apk` 通过构建、Lint Vital、签名和 16 KiB 对齐检查，SHA-256 为 `ab6da507125f7a590899be0472eb0d204aee3f89a380f6f99e97b49b6a0f1c82`，证据在 `build/appforge/recipe-reanalysis/`。此次验证止于模型发送确认，真实模型响应与版本 2 的受管执行仍待验收。
+
 ### Android 11 本地 Skill 和 Recipe 回归
 
 - 沿用 E01 的 Android 11/API 30 arm64 模拟器及非调试候选 `AppForge-Standard-Android11CompatV6-QA.apk`，设备 APK SHA-256 为 `8ef52c65e0ae838ff742d3fb532c26fb85acd70ee1fd71ecc8e61e99fc878f90`。系统选择器的下载页触控点选未完成。将同一自有 ZIP 放入内部存储的 `Documents`，用键盘焦点确认后进入审核，ZIP SHA-256 为 `34241c7091a7a63fc457f59e6871fd38480ebdaec9995861963de0ad7a1dc71d`。审核后保存为停用，显式启用后 Harness 返回 `APPFORGE_SKILL_ZIP_LOADED`。

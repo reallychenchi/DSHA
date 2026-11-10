@@ -40,6 +40,7 @@ import org.json.JSONObject;
 @RequiresApi(30)
 public final class AppForgeHarnessJob {
   public static final String SOURCE = "cn.appforge.sprint1.adfixture";
+  public static final long FIXTURE_VERSION = 1;
   public static final String AD_RESOURCE = "fixture_ad_enabled";
   static final String LEGACY_TARGET = "cn.appforge.sprint1.adpatched";
   static final String STANDARD_TARGET = LEGACY_TARGET + ".standard";

@@ -12,10 +12,9 @@ public record AppForgeRecipe(String id, String title, String packageName, List<L
     String signer, String apkSha, String operation) {
   static final String AD_FLAG = "fixture-ad-flag-off";
   static final String LABEL = "fixture-app-label";
-  private static final long FIXTURE_VERSION = 1;
   static final int MAX_BYTES = 16 * 1024;
 
-  public enum Match { EXACT, VERSION_REVIEW, SIGNER_MISMATCH, INPUT_MISMATCH, UNSUPPORTED }
+  public enum Match { EXACT, VERSION_REVIEW, SIGNER_MISMATCH, INPUT_MISMATCH, VERSION_UNSUPPORTED, UNSUPPORTED }
 
   static AppForgeRecipe parse(byte[] bytes) throws IOException {
     var json = BackupJson.read(bytes, MAX_BYTES);
@@ -49,11 +48,12 @@ public record AppForgeRecipe(String id, String title, String packageName, List<L
     if (!packageName.equals(installedPackage) || change() == null
         || !AppForgeHarnessJob.SOURCE.equals(installedPackage)) return Match.UNSUPPORTED;
     if (!signers.equals(List.of(signer))) return Match.SIGNER_MISMATCH;
-    if (version != FIXTURE_VERSION || !versions.contains(version)) return Match.VERSION_REVIEW;
+    if (version != AppForgeHarnessJob.FIXTURE_VERSION) return Match.VERSION_UNSUPPORTED;
+    if (!versions.contains(version)) return Match.VERSION_REVIEW;
     return apkSha.equals(digest) ? Match.EXACT : Match.INPUT_MISMATCH;
   }
 
-  AppForgeHarnessJob.Change change() {
+  public AppForgeHarnessJob.Change change() {
     return change(operation);
   }
 

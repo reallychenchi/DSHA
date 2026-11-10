@@ -12,14 +12,20 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import androidx.appcompat.app.AlertDialog;
+import com.deepseekharness.app.appforge.AppForgeAppInventory;
+import com.deepseekharness.app.appforge.AppForgeHarnessJob;
+import com.deepseekharness.app.appforge.AppForgeRecipe;
+import com.deepseekharness.app.appforge.AppForgeRecipeDiscovery;
 import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.core.AppForgeAgent;
 import com.deepseekharness.app.core.ConfigStore;
+import com.deepseekharness.app.skills.SkillZipInbox;
 import com.deepseekharness.app.util.AppForgeWorkspace;
 import com.deepseekharness.app.util.UiText;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.List;
 import java.util.Map;
 import org.junit.After;
 import org.junit.Before;
@@ -79,6 +85,48 @@ public class AppForgeAccessActivityTest {
     assertTrue(AppForgeAccess.needsRetirement(app));
     assertEquals(MainActivity.class.getName(),
         shadow.getNextStartedActivity().getComponent().getClassName());
+  }
+
+  @Test
+  public void recipeReanalysisRequiresFullAccessAndOpensSeparateModelConsent() throws Exception {
+    var activity = Robolectric.buildActivity(AppForgeAccessActivity.class).setup().get();
+    var inventory = new AppForgeAppInventory(activity);
+    ShadowLooper main = Shadow.extract(Looper.getMainLooper());
+    String pkg = AppForgeHarnessJob.SOURCE, sha = "a".repeat(64);
+    var entry = new AppForgeAppInventory.Entry(pkg, "Owned fixture", 1, "1.0", 123, 0);
+    var recipe = new AppForgeRecipe("fixture-recipe", "Owned fixture recipe", pkg,
+        List.of(2L), sha, sha, "fixture-ad-flag-off");
+    var version = new SkillZipInbox.Version("owned-skill", sha, new SkillZipInbox.Origin("local-zip", "", "", ""));
+    var candidate = new AppForgeRecipeDiscovery.Choice(version, "recipes/fixture-recipe.json", recipe,
+        sha, sha, AppForgeRecipe.Match.VERSION_REVIEW);
+
+    AppForgeHarnessDialog.recipeDetails(activity, inventory, entry, candidate);
+    var restricted = (AlertDialog) ShadowDialog.getLatestDialog();
+    assertFalse(restricted.getButton(DialogInterface.BUTTON_POSITIVE).isShown());
+    restricted.dismiss();
+
+    AppForgeAccess.confirmFullAccess(app);
+    AppForgeHarnessDialog.recipeDetails(activity, inventory, entry, candidate);
+    var review = (AlertDialog) ShadowDialog.getLatestDialog();
+    var analyze = review.getButton(DialogInterface.BUTTON_POSITIVE);
+    assertEquals(UiText.choose("用 DeepSeek 分析当前 APK", "Analyze current APK with DeepSeek"),
+        analyze.getText().toString());
+    analyze.performClick();
+    main.idle();
+    var consent = (AlertDialog) ShadowDialog.getLatestDialog();
+    assertNotSame(review, consent);
+    assertEquals(UiText.choose("发送并生成计划", "Send and generate plan"),
+        consent.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+    consent.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+    main.idle();
+
+    var unsupported = new AppForgeAppInventory.Entry(pkg, "Owned fixture", 2, "2.0", 456, 0);
+    var unsupportedChoice = new AppForgeRecipeDiscovery.Choice(version, candidate.path(), recipe,
+        sha, sha, AppForgeRecipe.Match.VERSION_UNSUPPORTED);
+    AppForgeHarnessDialog.recipeDetails(activity, inventory, unsupported, unsupportedChoice);
+    var blocked = (AlertDialog) ShadowDialog.getLatestDialog();
+    assertFalse(blocked.getButton(DialogInterface.BUTTON_POSITIVE).isShown());
+    blocked.dismiss();
   }
 
   @Test
