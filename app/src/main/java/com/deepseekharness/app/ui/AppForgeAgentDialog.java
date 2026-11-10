@@ -98,6 +98,15 @@ final class AppForgeAgentDialog {
       body.addView(supervised);
     }
     body.addView(result);
+    if (android.os.Build.VERSION.SDK_INT >= 30 && AppForgeAccess.allowsWorkbench()) {
+      var workbench = new Button(activity);
+      workbench.setText(UiText.choose("AppForge 工作台", "AppForge workbench"));
+      workbench.setOnClickListener(v -> {
+        dialog.dismiss();
+        AppForgeWorkbenchActivity.open(activity);
+      });
+      body.addView(workbench);
+    }
     if (task == null) {
       result.setText(UiText.choose("请先在受限页选择 APK。", "Select an APK on the restricted page first."));
       run.setEnabled(false);

@@ -114,6 +114,14 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 - 2026-11-10，`AppForge-Standard-RecipeObservation-QA.apk` 通过离线构建、fatal Lint、42 项定向 JVM 测试、签名及 16 KiB 对齐。OPPO `3bf35552` 同签名覆盖后，设备与宿主 APK SHA-256 均为 `f00a7d75af44546d19a9038f4e4bb9d221d73cc057aa6f6d856a185ee1446fc2`，Android 拒绝 `run-as`。
 - 真机用旧签名任务 `59b0ce97-ddba-444e-9801-f736d4c9ae08` 打开草稿，因无安装和人工观察，仍显示运行效果待验证。Recipe 没有 `manualObservation`，组合 ZIP 的本地发布预检摘要仍为 `b75b900ee175217349fe5b98fdf12b676858a761f73ac63947c833aab67252a0`。正向人工观察与身份失配由 JVM 用例覆盖，安装后的真机正向路径待 E01。应用回到受限模式，原版与旧共存版的已安装 APK 摘要不变。证据在本地 `build/appforge/recipe-observation/`。
 
+## AppForge 工作台导航
+
+- 受限页和完全访问的「Agent 工具」均可打开 AppForge 工作台。底部提供应用、任务、Skills 和我的四项导航。应用页复用已安装应用选择与本地 APK 导入。任务页复用历史、签名结果与草稿。Skills 页复用导入、来源和版本管理。改造及 Skills 管理仍需完全访问。
+- 「我的」显示当前访问模式及系统安装来源授权，提供 AppForge 专属的应用权限设置、安装来源设置及脱敏操作日志入口。返回工作台时刷新实际授权状态。独立候选的运行环境尚未退出时，受限页暂不开放工作台入口。
+- `AppForge-Standard-WorkbenchNavigation-QA-v2.apk` 通过离线构建、fatal Lint、42 项 AppForge 定向 JVM 测试、签名和 16 KiB 对齐。OPPO `3bf35552` 同签名覆盖后，宿主和设备 APK SHA-256 均为 `14a14ca716194d83449b0a6ea81603d4c3f4e4a4a49aa3effdc6587ac42df834`，Android 拒绝 `run-as`。
+- 真机确认四个底部入口同排且点击区域不重叠。受限模式重开已有签名结果并查看脱敏日志，应用改造与 Skills 管理显示完全访问门槛。两项权限入口均打开 AppForge 对应的 Android 设置，返回后仍显示安装来源未授权。完全访问下从工作台打开 APK 导入和 Skills 管理界面，随后退出回受限模式。新共存目标未安装，原版和旧共存包的摘要不变。
+- 本轮覆盖 OPPO 当前中文布局和字号。现有 `LayoutAuditInstrumentation style` 场景未包含这个新页面，英文、日夜、短屏和 1.3 倍字体矩阵待补。真机回执在本地 `build/appforge/workbench-navigation-v2/`。
+
 ## 后续验收
 
 - 在 OPPO 的 AppForge 页面点「已安装应用 → 应用权限设置 → 权限管理 → 读取应用列表 → 允许」。返回 AppForge，确认应用列表出现自有广告夹具。ColorOS 若直接弹出「AppForge 需要读取应用列表」，可从弹窗授权。
@@ -124,6 +132,6 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 ### E01 无调试验收步骤
 
 1. 在 OPPO 上确认 AppForge 独立候选已安装，系统里有 `AppForge Ad Fixture` 原版。保留原版和旧共存版，记录新共存目标尚未安装。按上面的步骤为 AppForge 授权读取应用列表和请求安装。正式跑验收时关闭 USB 调试及无线调试，使用手机界面操作。
-2. 打开 AppForge，从受限页显式进入完全访问，在「启动」页等待「DSH 已就绪」。点「Agent 工具 → Harness APK 改造」，从已安装应用列表选择 `cn.appforge.sprint1.adfixture`，点「分析广告夹具」。
+2. 打开 AppForge，从受限页显式进入完全访问，在「启动」页等待「DSH 已就绪」。点「Agent 工具 → Harness APK 改造」，也可经「Agent 工具 → AppForge 工作台 → 应用」打开同一操作。从已安装应用列表选择 `cn.appforge.sprint1.adfixture`，点「分析广告夹具」。
 3. 审核页确认 `fixture_ad_enabled: true → false`、原版包名以及新共存包名 `cn.appforge.sprint1.adpatched.standard`，记录任务 ID 和计划摘要，再点「批准 Harness 构建」。签名完成后记录签名产物摘要，点「安装去广告共存版 → 打开系统安装器」并在系统界面确认。
 4. 回到同一任务，确认回执显示「已安装，摘要一致」。从结果页打开改造包，按上面的正文和横幅标准对照原版。保存实际观察，从任务历史导出 JSON。保留任务 ID、签名及安装摘要、人工验证状态和双包界面证据。调试开启时的自动化结果单独记录。

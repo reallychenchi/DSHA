@@ -69,11 +69,20 @@ final class AppForgeInstalledApkDialog {
             "如果系统限制读取应用列表，可在本应用的权限设置中允许后重试。",
             "If your system limits access to the app list, allow it in this app’s settings and try again."))
         .setPositiveButton(UiText.choose("应用权限设置", "App permission settings"),
-            (dialog, which) -> activity.startActivity(new Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", activity.getPackageName(), null))))
+            (dialog, which) -> openPermissionSettings(activity))
         .setNegativeButton(android.R.string.cancel, null)
         .show();
+  }
+
+  static void openPermissionSettings(AppCompatActivity activity) {
+    try {
+      activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+          Uri.fromParts("package", activity.getPackageName(), null)));
+    } catch (android.content.ActivityNotFoundException | SecurityException failure) {
+      DiagnosticLog.record(activity, "APPFORGE_APP_SETTINGS_FAILED", failure.getClass().getSimpleName());
+      message(activity, UiText.choose("无法打开应用权限设置", "Could not open app permission settings"),
+          "APPFORGE_APP_SETTINGS_FAILED");
+    }
   }
 
   private static void confirm(AppCompatActivity activity, Button entryButton,

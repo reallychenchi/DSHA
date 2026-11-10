@@ -27,6 +27,7 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
   private Button modifications;
   private Button access;
   private Button supervision;
+  private Button workbench;
   private AppForgeInstallFlow installFlow;
   private final androidx.activity.result.ActivityResultLauncher<String[]> picker =
       registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
@@ -117,6 +118,12 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
     body.addView(access);
     supervision = new Button(this);
     body.addView(supervision);
+    if (android.os.Build.VERSION.SDK_INT >= 30) {
+      workbench = new Button(this);
+      workbench.setText(UiText.choose("AppForge 工作台", "AppForge workbench"));
+      workbench.setOnClickListener(v -> AppForgeWorkbenchActivity.open(this));
+      body.addView(workbench);
+    }
     if (AppForgeAccess.needsRetirement(this)) retire();
     else renderAccess();
   }
@@ -140,6 +147,7 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
     access.setText(UiText.choose("开启完全访问", "Enable full access"));
     access.setOnClickListener(v -> confirm());
     supervision.setEnabled(true);
+    if (workbench != null) workbench.setEnabled(true);
     supervision.setText(supervised
         ? UiText.choose("退出监督模式", "Exit supervised mode")
         : UiText.choose("开启监督模式", "Enable supervised mode"));
@@ -157,6 +165,7 @@ public final class AppForgeAccessActivity extends AppCompatActivity {
     modifications.setEnabled(false);
     access.setEnabled(false);
     supervision.setEnabled(false);
+    if (workbench != null) workbench.setEnabled(false);
     AppForgeAccess.restrict(this).whenComplete((ignored, error) -> runOnUiThread(() -> {
       if (isFinishing() || isDestroyed()) return;
       if (error == null) {
