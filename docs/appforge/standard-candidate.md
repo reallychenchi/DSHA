@@ -139,6 +139,14 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 - 通过 Android 系统保存选择器导出任务 JSON 和组合 ZIP，宿主分别复核导出摘要。JSON 包含四个构建阶段、取消与安装两条回执及成功安装后的 `EFFECT_PASSED`。ZIP 仅含 `SKILL.md` 和 `recipes/owned-fixture-ad-off.json`，Recipe 记录 `testedDevices=1` 且不含任务 ID。JSON SHA-256 为 `b21c38ef7c375fc57793789560ea58b853013a18d37a06a413a226d43b684fc3`，ZIP SHA-256 为 `34241c7091a7a63fc457f59e6871fd38480ebdaec9995861963de0ad7a1dc71d`。AppForge 最后回到受限模式。
 - ADB 用于模拟器准备、界面操作和取证。OPPO 的同候选真机复验和 PRD 无调试验收仍待进行。
 
+### 无默认网络的首启回归
+
+- 锁定的浏览器客户端从 `navigator.onLine` 决定是否启动连接。隔离试运行只需要本机回环，因此在试运行的 HTTP 回环文档允许客户端发起连接。仍须通过真实 `remote.mux` 的就绪消息、隔离目录身份和回执核对。试运行页之外沿用原网络状态。
+- `AppForge-Standard-OfflineTrial-QA.apk` 的宿主与设备 SHA-256 均为 `4ca36ef7cb5f5c21adb08094fd9ed38fca40f3a611f2cd84a642622d2abcb1aa`。包内试运行脚本和受管描述符与源码一致。离线构建、fatal Lint、24 项 AppForge JVM 测试、签名和 16 KiB 对齐均通过。单独执行试运行脚本的七个浏览器模拟用例均通过，旧脚本在新增的断网回环用例中失败。
+- 在全新的 Android 15/API 35 arm64 模拟器上，关闭 Wi-Fi 和蜂窝数据后首次安装该候选。Android 拒绝 `run-as`。从默认受限模式显式开启完全访问并安装包内环境，隔离试运行通过，随后进入完全访问主界面。部署期间持续记录 `Active default network: none`。证据在本地 `build/appforge/offline-trial/`。
+- DSH 就绪后继续断网执行任务 `b2550129-e6bf-4900-967a-839476de11c0`，从应用列表选入原版，审批、构建和签名。系统安装器取消后目标仍未安装，重新打开后首次安装成功。签名产物和系统安装 APK 的 SHA-256 均为 `24ee285c07d4e9ae4e2ac4759c5a60b2a6d5aa3ef01ac0a853df50e8b697a773`。拉回安装包再次核对签名、对齐、资源值及 DEX。原版摘要不变，仍显示正文和横幅；共存版保留正文且无横幅，结果页显示两项人工确认通过。
+- 通过系统选择器导出并复核同一任务的 JSON 和组合 ZIP。JSON 保留四个构建阶段、取消与安装回执以及 `EFFECT_PASSED`，SHA-256 为 `81f1b568f5b665f0a8006bb7756002cd5f8cfb7b47c0ff8e4900161bb231c5ca`。Recipe 保留效果结论及单台测试计数，组合 ZIP 摘要与联网对照相同。ADB 用于模拟器操作和取证，修复候选待 OPPO 真机复验。
+
 ## 后续验收
 
 - 在 OPPO 的 AppForge 页面点「已安装应用 → 应用权限设置 → 权限管理 → 读取应用列表 → 允许」。返回 AppForge，确认应用列表出现自有广告夹具。ColorOS 若直接弹出「AppForge 需要读取应用列表」，可从弹窗授权。

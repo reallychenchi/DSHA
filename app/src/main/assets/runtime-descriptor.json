@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "runtimeId": "d4188b85089403a96e857c3ae7f58b489bb8253417d9f29ed00060755c4744cc",
+  "runtimeId": "e3c16590e6522e39c719900bf1d1ad60b728985f38df9a875d37ce46e422de5e",
   "baseVersion": "10",
   "dshVersion": "0.2.1-rc.2",
   "launcherContract": "DSHA_ARM64_V2",
@@ -533,7 +533,7 @@
     "runtime-patches.json": "a031f507adbec96029355868de56a255c27f73e13f0dabf8db69c6bea8a986b5",
     "runtime-tools.json": "dc6b58c0e3d514ff56242646d5db222d0e2b826321aa6ef1343ac2a405ab808b",
     "runtime-trial-entry.js": "1a5ed1248642844b3abc3205c5a44918f7626b4bec27d59e5e654cb1d1924d6a",
-    "runtime-trial-page.js": "8706c7b5692d36921c9e1471bcaabf9a8f77209102a2d0af98b15370fcbf62e8",
+    "runtime-trial-page.js": "d1378c797fd317bb6f7962b7fc44735b459dd1f3e6a0da2a6b2eeac1fdfcbe55",
     "runtime-trial-plugin.js": "a9d2ba82f5a47b23d171c4aae1246e51a687b5cb156e49a7254e37f491429a1e",
     "session-interaction-patch.json": "aec5dc64da6e63fdea0ab8d7501b2aa048f9e61438ae715e8d81a050130d3e53",
     "sidebar-layout-recovery-patch.json": "ffdb95673eeeac37d4d7297b504d2624220397c18dfbae2d5a789b6c5ae57dad",

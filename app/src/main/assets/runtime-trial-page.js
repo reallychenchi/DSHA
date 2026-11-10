@@ -1,5 +1,9 @@
 (function(){
  var nonce='__DSHA_TRIAL_NONCE__',expectedHome=__DSHA_TRIAL_HOME__,ready=false,opened=false,message=false,sent=false,acknowledged=false,failed=false,activeSocket=null;
+ // 此隔离页面只验证回环连接。系统没有默认网络时，仍须让客户端发起真实握手。
+ if(location.protocol==='http:'&&location.hostname==='127.0.0.1'&&navigator.onLine===false){
+  Object.defineProperty(navigator,'onLine',{configurable:true,value:true});
+ }
  var Original=window.WebSocket;
  function Socket(url,protocols){var socket=protocols===undefined?new Original(url):new Original(url,protocols);try{var address=new URL(url,location.href);if(address.host===location.host&&address.pathname==='/api/remote.mux'){
   activeSocket=socket;opened=false;message=false;
