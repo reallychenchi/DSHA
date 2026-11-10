@@ -17,6 +17,7 @@ import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.core.DiagnosticLog;
 import com.deepseekharness.app.util.UiText;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.UUID;
 
@@ -28,6 +29,7 @@ public final class AppForgeTaskLogActivity extends AppCompatActivity {
   private static final String OFFER_RECOVERY = "offer-recovery";
   private static final String APPROVED_SHA = "approved-sha";
   private static final String APPROVED_RECOVERY = "approved-recovery";
+  private static final int PREVIEW_PAGE_CODE_POINTS = 16 * 1024;
   private UUID task;
   private String approved;
   private boolean approvedRecovery;
@@ -119,21 +121,52 @@ public final class AppForgeTaskLogActivity extends AppCompatActivity {
   private void review(boolean recovery) {
     var context = getApplicationContext();
     UUID selected = task;
-    AppForgeSkillZipDialog.work(this, () -> snapshot(context, selected, recovery), report ->
-        new DshaDialogBuilder(this)
-            .setTitle(recovery ? UiText.choose("审核重建资料", "Review rebuild material")
-                : task == null ? UiText.choose("审核脱敏操作日志", "Review redacted operation log")
-                : UiText.choose("审核脱敏任务日志", "Review redacted task log"))
-            .setMessage(report.summary() + "\nSHA-256 " + report.sha())
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(UiText.choose("确认导出", "Confirm export"), (dialog, which) -> {
-              if (approved != null || !exportButton.isEnabled()) return;
-              approved = report.sha();
-              approvedRecovery = recovery;
-              setActionsEnabled(false);
-              if (recovery) recoveryExporter.launch("AppForge-rebuild-" + task + ".zip");
-              else exporter.launch(task == null ? "AppForge-operations.json" : "AppForge-task-" + task + ".json");
-            }).show());
+    AppForgeSkillZipDialog.work(this, () -> snapshot(context, selected, recovery),
+        report -> review(report, recovery));
+  }
+
+  private void review(Snapshot report, boolean recovery) {
+    var dialog = new DshaDialogBuilder(this)
+        .setTitle(recovery ? UiText.choose("审核重建资料", "Review rebuild material")
+            : task == null ? UiText.choose("审核脱敏操作日志", "Review redacted operation log")
+            : UiText.choose("审核脱敏任务日志", "Review redacted task log"))
+        .setMessage(report.summary() + "\nSHA-256 " + report.sha())
+        .setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton(UiText.choose("确认导出", "Confirm export"), (window, which) -> {
+          if (approved != null || !exportButton.isEnabled()) return;
+          approved = report.sha();
+          approvedRecovery = recovery;
+          setActionsEnabled(false);
+          if (recovery) recoveryExporter.launch("AppForge-rebuild-" + task + ".zip");
+          else exporter.launch(task == null ? "AppForge-operations.json" : "AppForge-task-" + task + ".json");
+        });
+    if (!recovery) dialog.setNeutralButton(UiText.choose("查看 JSON 正文", "Review JSON contents"),
+        (window, which) -> preview(report, new String(report.bytes(), StandardCharsets.UTF_8), 0));
+    dialog.show();
+  }
+
+  private void preview(Snapshot report, String json, int page) {
+    int count = json.codePointCount(0, json.length());
+    int pages = (count + PREVIEW_PAGE_CODE_POINTS - 1) / PREVIEW_PAGE_CODE_POINTS;
+    int start = json.offsetByCodePoints(0, page * PREVIEW_PAGE_CODE_POINTS);
+    int end = json.offsetByCodePoints(start, Math.min(PREVIEW_PAGE_CODE_POINTS, count - page * PREVIEW_PAGE_CODE_POINTS));
+    var body = new TextView(this);
+    int pad = Math.round(24 * getResources().getDisplayMetrics().density);
+    body.setPadding(pad, 0, pad, 0);
+    body.setTextIsSelectable(true);
+    body.setText(json.substring(start, end));
+    var scroll = new ScrollView(this);
+    scroll.addView(body);
+    var dialog = new DshaDialogBuilder(this)
+        .setTitle(UiText.choose("脱敏 JSON", "Redacted JSON") + " · " + (page + 1) + "/" + pages)
+        .setView(scroll)
+        .setNegativeButton(UiText.choose("返回审核", "Back to review"), (window, which) -> review(report, false))
+        .setOnCancelListener(window -> review(report, false));
+    if (page > 0) dialog.setNeutralButton(UiText.choose("上一页", "Previous page"),
+        (window, which) -> preview(report, json, page - 1));
+    if (page + 1 < pages) dialog.setPositiveButton(UiText.choose("下一页", "Next page"),
+        (window, which) -> preview(report, json, page + 1));
+    dialog.show();
   }
 
   private void export(Uri uri, String expected, boolean recovery) {
