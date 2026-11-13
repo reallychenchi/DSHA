@@ -141,6 +141,8 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - Standard AppForge 离线候选构建通过。JVM 回归 58 项通过、6 项跳过，覆盖改名与去广告的审批类型、共存包名和日志分离。
 - 独立 Android 15/API 35 arm64 模拟器以非调试候选 `AppForge-Standard-Label-QA.apk` 从受限模式完成无默认网络首启。候选 APK 与安装件 SHA-256 均为 `a6bbe31d4f7819c2cf1a7acdfc4f6dcf9338a65a9defbe237b8d4b0b6fe456da`。从工作台应用列表选择自有原版，批准任务 `40450685-9f7d-444a-92e7-7aa41a2a3249` 的改名计划。签名产物摘要为 `6f1079a2774eeb1fdb44305e6ddc87ff8b9160eb47313e0bd5fe5017918864e3`。第一次从系统安装器取消，目标包未安装。第二次确认后，系统安装件、拉取件和任务签名产物摘要一致。宿主复核安装件的 v2 签名、对齐、标签、广告开关和 DEX。
 - 系统启动器同时显示 `AppForge Ad Fixture` 和 `AppForge Renamed Fixture`。两版打开后都显示正文和广告横幅，原版 APK 摘要保持一致，同一任务的回执记录启动与效果通过。ADB 用于模拟器准备、界面操作及取证。截图、回执和摘要位于本地 `build/appforge/fixture-label/emulator-qa/`。OPPO 真机仍需复验。
+- 2026-11-13，继续使用已授权 OPPO `3bf35552`，未卸载原版。系统安装器先显示 ColorOS 开发者身份风险确认，再要求设备解锁确认。完成两步系统确认后，`cn.appforge.sprint1.labelpatched` 成功登记，版本 `1.0`、versionCode `1`，并与原版 `cn.appforge.sprint1.adfixture` 共存。安装后的 `base.apk` SHA-256 为 `4520de8636ee850ba95f88057568f813f5e495696836c76fb11640acb9903465`，与该任务生成包一致；原版安装件仍为 `1f99c78a2ba3d627e41b17f484c00f9efd3f3646d9e930ebfac8fea5795d2dae`。
+- 通过无线 ADB 启动共存包，实际前台为 `cn.appforge.sprint1.labelpatched/cn.appforge.sprint1.adfixture.FixtureActivity`。`uiautomator` 和截图均显示标题 `AppForge Renamed Fixture`，正文 `AppForge article` 仍存在，原版未被替换。此次补齐了 Sprint 1 F04 在 OPPO 上从系统安装确认到改造后文字显示的真机闭环。安装器风险确认和解锁确认是 ColorOS 系统交互，不能由 AppForge 自身回执替代。
 
 ## F03 自有夹具的模型规划
 

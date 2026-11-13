@@ -9,10 +9,12 @@ import com.deepseekharness.app.skills.SkillZipProjection;
 import com.deepseekharness.app.util.AppForgeFixturePatch;
 import com.deepseekharness.app.util.SkillDocument;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 /** 从已启用的受管 Skill 读取 Recipe，用本机 APK 证据给出匹配结果。 */
 @RequiresApi(30)
@@ -30,6 +32,8 @@ public final class AppForgeRecipeDiscovery {
   }
 
   public record Results(List<Choice> choices, int invalidCount) {}
+  public record Review(String recipe, String skill) {}
+  record BoundDocuments(byte[] recipe, byte[] skill, SkillDocument document) {}
 
   public AppForgeRecipeDiscovery(Context context) throws IOException {
     inbox = new SkillZipInbox(context.getNoBackupFilesDir().getCanonicalFile().toPath());
@@ -76,16 +80,27 @@ public final class AppForgeRecipeDiscovery {
   }
 
   byte[] verifySkill(Choice choice) throws IOException {
-    var files = projection.snapshot(choice.version);
+    var bound = bindDocuments(choice, projection.snapshot(choice.version));
+    if (!bound.document.modelInvocable) throw new IOException("APPFORGE_RECIPE_SKILL_CHANGED");
+    return bound.skill;
+  }
+
+  public Review review(Choice choice) throws IOException {
+    var bound = bindDocuments(choice, projection.snapshot(choice.version));
+    return new Review(new String(bound.recipe, StandardCharsets.UTF_8),
+        new String(bound.skill, StandardCharsets.UTF_8));
+  }
+
+  static BoundDocuments bindDocuments(Choice choice, Map<String, byte[]> files) throws IOException {
     byte[] recipe = files.get(choice.path), document = files.get("SKILL.md");
     if (recipe == null || document == null || !choice.recipeSha.equals(AppForgeFixturePatch.digest(recipe))
         || !choice.skillSha.equals(AppForgeFixturePatch.digest(document))
         || !choice.recipe.equals(AppForgeRecipe.parse(recipe)))
       throw new IOException("APPFORGE_RECIPE_SKILL_CHANGED");
     var skill = SkillDocument.parse(document);
-    if (!choice.version.name().equals(skill.name) || !skill.modelInvocable)
+    if (!choice.version.name().equals(skill.name))
       throw new IOException("APPFORGE_RECIPE_SKILL_CHANGED");
-    return document;
+    return new BoundDocuments(recipe, document, skill);
   }
 
   private static String inputSha(AppForgeAppInventory.Source source) throws IOException {

@@ -211,6 +211,10 @@ final class AppForgeHarnessDialog {
             + next
             + ((exact || reanalyze) && !full ? "\n" + UiText.choose(
                 "开启完全访问后可分析。", "Enable full access to analyze.") : ""))
+        .setNeutralButton(UiText.choose("查看归档规则", "Review archived rules"), (ignored, which) ->
+            work(activity, () -> new AppForgeRecipeDiscovery(activity).review(choice),
+                contents -> recipeFiles(activity, choice.path(), contents,
+                    () -> recipeDetails(activity, inventory, selected, choice))))
         .setNegativeButton(android.R.string.cancel, null);
     if (full && exact) dialog.setPositiveButton(UiText.choose("分析匹配 Recipe", "Analyze matched Recipe"),
         (ignored, which) -> {
@@ -226,6 +230,18 @@ final class AppForgeHarnessDialog {
           else requestModelPlan(activity, inventory, selected);
         });
     dialog.show();
+  }
+
+  private static void recipeFiles(AppCompatActivity activity, String path,
+      AppForgeRecipeDiscovery.Review contents, Runnable goBack) {
+    new DshaDialogBuilder(activity).setTitle(UiText.choose("归档规则", "Archived rules"))
+        .setItems(new String[]{path, "SKILL.md"}, (dialog, index) ->
+            AppForgeDraftActivity.preview(activity, index == 0 ? path : "SKILL.md",
+                index == 0 ? contents.recipe() : contents.skill(),
+                () -> recipeFiles(activity, path, contents, goBack)))
+        .setNegativeButton(UiText.choose("返回", "Back"), (dialog, which) -> goBack.run())
+        .setOnCancelListener(dialog -> goBack.run())
+        .show();
   }
 
   private static boolean supportsFreshAnalysis(AppForgeAppInventory.Entry selected) {
