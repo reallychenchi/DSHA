@@ -5,6 +5,7 @@ import android.text.InputType;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.TextView;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
 import com.deepseekharness.app.skills.GitHubSkillImport;
@@ -20,10 +21,15 @@ final class GitHubSkillDialog {
     form.setOrientation(LinearLayout.VERTICAL);
     int padding = Math.round(24 * activity.getResources().getDisplayMetrics().density);
     form.setPadding(padding, 0, padding, 0);
-    var url = field(activity, form, UiText.choose("GitHub 仓库 HTTPS 地址", "GitHub repository HTTPS URL"), 256);
+    var instructions = new TextView(activity);
+    instructions.setText(UiText.choose(
+        "可直接粘贴固定提交的 Skill 目录链接，下面两项留空。也可填仓库地址并指定分支和目录。",
+        "Paste a Skill folder link pinned to a commit and leave the other fields blank, or enter the repository and folder separately."));
+    form.addView(instructions);
+    var url = field(activity, form, UiText.choose("GitHub 仓库或固定提交目录链接",
+        "GitHub repository or pinned folder URL"), 5000);
     var ref = field(activity, form,
-        UiText.choose("分支、refs/tags/标签或提交 SHA", "Branch, refs/tags/tag or commit SHA"), 240);
-    ref.setText("HEAD");
+        UiText.choose("分支、标签或提交 SHA（默认 HEAD）", "Branch, refs/tags/tag or commit SHA (default HEAD)"), 240);
     var directory = field(activity, form,
         UiText.choose("Skill 目录，根目录填写 .", "Skill directory, or . for repository root"), 512);
     var scroll = new ScrollView(activity);

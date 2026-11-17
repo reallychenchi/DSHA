@@ -14,12 +14,16 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Comparator;
+import java.util.regex.Pattern;
 
 /** 固定 Git 提交后读取用户选定目录，生成待审核 ZIP。 */
 @RequiresApi(30)
 public final class GitHubSkillImport {
   private static final String SCRIPT = "appforge-github-skill.py";
   private static final String COMMIT = "APPFORGE_GITHUB_COMMIT ";
+  private static final Pattern REPOSITORY_PATH = Pattern.compile(
+      "/([a-zA-Z0-9-]{1,39})/([a-zA-Z0-9_.-]{1,100})(?:/tree/([a-f0-9]{40})(?:/(.+))?)?/?");
+  private static final Pattern ENCODED_SLASH = Pattern.compile("(?i)%2f");
 
   private GitHubSkillImport() {}
 
@@ -30,36 +34,52 @@ public final class GitHubSkillImport {
     try {
       uri = URI.create(url.trim());
     } catch (IllegalArgumentException invalid) {
-      throw new IOException("SKILL_GITHUB_INPUT");
+      throw invalidInput();
     }
     String path = uri.getRawPath();
     if (!"https".equals(uri.getScheme()) || !"github.com".equalsIgnoreCase(uri.getHost())
         || uri.getPort() != -1 || uri.getRawUserInfo() != null || uri.getRawQuery() != null
-        || uri.getRawFragment() != null || path == null
-        || !path.matches("/[a-zA-Z0-9-]{1,39}/[a-zA-Z0-9_.-]{1,100}/?"))
-      throw new IOException("SKILL_GITHUB_INPUT");
-    String[] parts = path.split("/");
-    String repository = parts[2];
+        || uri.getRawFragment() != null || path == null) throw invalidInput();
+    var address = REPOSITORY_PATH.matcher(path);
+    if (!address.matches()) throw invalidInput();
+    String repository = address.group(2);
     if (repository.endsWith(".git")) repository = repository.substring(0, repository.length() - 4);
     if (repository.isEmpty() || repository.equals(".") || repository.equals(".."))
-      throw new IOException("SKILL_GITHUB_INPUT");
+      throw invalidInput();
+    String commit = address.group(3);
+    if (commit != null) {
+      // 只有固定提交能明确区分 ref 与目录；两种输入方式不能混用。
+      if (!AppForgeText.isBlank(ref) || !AppForgeText.isBlank(directory)
+          || ENCODED_SLASH.matcher(path).find()) throw invalidInput();
+      String folder = address.group(4) == null ? "" : uri.getPath().substring(address.start(4));
+      return new Request(address.group(1), repository, commit, checkedDirectory(folder));
+    }
     String reference = ref.trim();
-    if (reference.isEmpty() || reference.length() > 240
+    if (reference.isEmpty()) reference = "HEAD";
+    if (reference.length() > 240
         || !reference.matches("[a-zA-Z0-9][a-zA-Z0-9/_.-]*") || reference.contains(".."))
-      throw new IOException("SKILL_GITHUB_INPUT");
+      throw invalidInput();
     if (!reference.equals("HEAD") && !reference.matches("[a-f0-9]{40}")
         && !reference.startsWith("refs/heads/") && !reference.startsWith("refs/tags/"))
       reference = "refs/heads/" + reference;
     String folder = directory.trim();
     if (folder.equals(".")) folder = "";
-    else if (folder.isEmpty()) throw new IOException("SKILL_GITHUB_INPUT");
+    else if (folder.isEmpty()) throw invalidInput();
+    return new Request(address.group(1), repository, reference, checkedDirectory(folder));
+  }
+
+  private static String checkedDirectory(String folder) throws IOException {
     if (folder.length() > 512 || folder.contains("\\") || folder.contains(":")
         || folder.codePoints().anyMatch(Character::isISOControl))
-      throw new IOException("SKILL_GITHUB_INPUT");
+      throw invalidInput();
     for (String segment : folder.isEmpty() ? new String[0] : folder.split("/", -1))
       if (AppForgeText.isBlank(segment) || segment.equals(".") || segment.equals(".."))
-        throw new IOException("SKILL_GITHUB_INPUT");
-    return new Request(parts[1], repository, reference, folder);
+        throw invalidInput();
+    return folder;
+  }
+
+  private static IOException invalidInput() {
+    return new IOException("SKILL_GITHUB_INPUT");
   }
 
   public static SkillZipInbox.Prepared download(Context context, String url, String ref, String directory)
