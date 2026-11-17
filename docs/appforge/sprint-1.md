@@ -75,6 +75,7 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 
 - 系统安装器明确返回失败时，结果页分别显示 Activity 返回码、安装器提供的具体状态码及中英文原因。存储不足、签名不兼容等已识别状态有对应说明。安装器省略具体状态时，界面只显示可确认的信息。脱敏任务日志仅附加数值状态码。旧回执照常读取，取消、回调丢失及实际安装包摘要的判定规则保持原有语义。[Android 14 安装器实现](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android14-release/packages/PackageInstaller/src/com/android/packageinstaller/InstallFailed.java)
 - 2026-11-10 离线构建 Standard AppForge 候选成功。定向 JVM 回归 53 项通过、6 项跳过，安装回执及任务日志的 11 项均通过，覆盖失败码保存与读回、缺少具体状态、取消及实际安装结果的区分，以及日志导出。构建与测试证据位于本地 `build/appforge/installer-status/`。ColorOS 实际返回的失败状态与界面展示仍待设备验证。OPPO 已签名的 E01 任务仍使用当前安装的候选。
+- 2026-11-17，为 ColorOS 的**集合安装拒绝回执**准备了独立无代码夹具 `cn.appforge.sprint1.splitfailureqa`。基础包和 `alpha` 均已签名，targetSdk 22；宿主用当前 AppForge 实现按 API 34 核对了结构、签名及成员身份。Android 14 的最低安装目标版本为 23，因此该夹具用于观察系统拒绝及原包保全，不改变系统限制。归档 SHA-256 为 `eebd3cd3487f943767d2698c2355b724786d773e52c62dc0f695e929de6d0b3f`，见 `build/appforge/oppo-e05-system-rejection-preflight-20261117/`。尚未提交设备，集合回调也不代表单 APK 的 Activity 回调。[Android 14 最低安装目标版本](https://developer.android.com/about/versions/14/behavior-changes-all#minimum-target-api-level)
 
 ### F05 签名身份备份与恢复验证
 
