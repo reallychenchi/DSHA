@@ -73,6 +73,32 @@ public class AppForgePublishTest {
   }
 
   @Test
+  public void registryMetadataDescribesTheOperationInTheReviewedRelease() throws Exception {
+    for (var change : AppForgeHarnessJob.Change.values()) {
+      var draft = AppForgeSkillComposer.render("a".repeat(64), "b".repeat(64), null, change);
+      boolean label = change == AppForgeHarnessJob.Change.LABEL;
+      var plan = AppForgePublishPlan.dryRun(draft, AppForgeSkillComposer.Format.COMBINED, "1.0.0");
+      assertEquals(label ? "appforge-owned-label-recipe" : "appforge-owned-ad-recipe", plan.slug());
+      assertEquals(label ? "AppForge Owned Fixture Rename" : "AppForge Owned Ad Recipe", plan.displayName());
+      assertTrue(plan.changelog().contains(label ? "launcher label" : "banner"));
+      var publisher = new AppForgeClawHubPublisher((method, uri, token, type, body) -> {
+        String request = new String(body, StandardCharsets.UTF_8);
+        String header = "name=\"payload\"\r\n\r\n";
+        int start = request.indexOf(header);
+        assertTrue(start >= 0);
+        start += header.length();
+        int end = request.indexOf("\r\n", start);
+        var payload = BackupJson.read(request.substring(start, end).getBytes(StandardCharsets.UTF_8), 4096);
+        assertEquals(plan.slug(), payload.get("slug"));
+        assertEquals(plan.displayName(), payload.get("displayName"));
+        assertEquals(plan.changelog(), payload.get("changelog"));
+        return json("{\"ok\":true}");
+      });
+      publisher.publish(plan, OWNER, TOKEN);
+    }
+  }
+
+  @Test
   public void explicitConsentPublishesOnceAndSeparatelyChecksPublicStatus() throws Exception {
     File home = temp.newFolder();
     var calls = new ArrayList<String>();

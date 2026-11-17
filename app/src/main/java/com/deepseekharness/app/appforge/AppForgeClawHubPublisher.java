@@ -40,8 +40,8 @@ final class AppForgeClawHubPublisher {
     if (!validHandle(owner)) throw new IOException("APPFORGE_PUBLISH_ACCOUNT");
     String boundary = "AppForge-" + UUID.randomUUID();
     var payload = BackupJson.write(Map.of("slug", plan.slug(), "ownerHandle", owner,
-        "displayName", "AppForge Owned Ad Recipe", "version", plan.version(),
-        "changelog", "Managed AppForge fixture recipe.", "acceptLicenseTerms", true), 4096);
+        "displayName", plan.displayName(), "version", plan.version(),
+        "changelog", plan.changelog(), "acceptLicenseTerms", true), 4096);
     var body = new ByteArrayOutputStream();
     append(body, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"payload\"\r\n\r\n");
     body.write(payload);

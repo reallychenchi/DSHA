@@ -74,7 +74,7 @@ final class AppForgePublishDialog {
   }
 
   private void preview(AppForgePublishPlan plan) {
-    var details = new StringBuilder(plan.slug()).append("@").append(plan.version())
+    var details = new StringBuilder(releaseDetails(plan, ""))
         .append("\n").append("ClawHub · MIT-0\n\n")
         .append(t("仅本地检查，未向平台上传。", "Local validation only. Nothing was uploaded."))
         .append("\n\nZIP SHA-256 ").append(plan.zipSha());
@@ -188,7 +188,7 @@ final class AppForgePublishDialog {
     var page = publicationPage(activity, t("确认公开发布到 ClawHub？", "Publish publicly to ClawHub?"),
         t("一旦公开，即使下架，已被下载或再分发的副本也无法收回。MIT-0 允许他人使用、修改和再分发。提交后需等平台审核。",
             "Once public, downloaded or redistributed copies cannot be recalled by removing the listing. MIT-0 permits use, modification and redistribution. Submission is subject to platform review.")
-            + "\n\n" + owner + "/" + plan.slug() + "@" + plan.version() + "\n\n"
+            + "\n\n" + releaseDetails(plan, owner + "/") + "\n\n"
             + String.join("\n", plan.digests().keySet()) + "\n\nZIP SHA-256 " + plan.zipSha());
     var dialog = CardSheet.create(activity, page);
     page.footer.addView(page.text(t("已传播副本无法收回。", "Shared copies cannot be recalled."),
@@ -203,6 +203,10 @@ final class AppForgePublishDialog {
 
   private static String releaseName(AppForgePublishStore.Receipt receipt) {
     return receipt.owner() + "/" + receipt.slug() + "@" + receipt.version();
+  }
+
+  private static String releaseDetails(AppForgePublishPlan plan, String ownerPrefix) {
+    return ownerPrefix + plan.slug() + "@" + plan.version() + "\n" + plan.displayName() + "\n" + plan.changelog();
   }
 
   private static void result(AppCompatActivity activity, AppForgePublishStore.Receipt receipt) {

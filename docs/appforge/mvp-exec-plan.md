@@ -142,6 +142,7 @@
 - 接收端导出的脱敏任务 JSON SHA-256 为 `0da64d26a7534fd82c3428bacec06a3b0ec33c80647bf6c77b54fb5233b802af`。核对技能名、原版摘要、四个构建阶段、安装产物和 `EFFECT_PASSED` 均属于接收端新任务。导入至验收期间记录的 60 次默认网络检查均为 `none`。正式 E07 仍需 ClawHub 作者授权、公开发布及第二台真机在线获取与执行。
 - 2026-11-10，OPPO `3bf35552` 从 E01 任务 `c75f899b-e212-4bf7-bbcc-b339a2b5ce61` 生成组合草稿。该任务的已安装产物 SHA-256 为 `a81af61cf00aa2288d6bc3b5572fb34fbdd16fba5934202c4b73ea14fc891cb3`，效果回执为 `EFFECT_PASSED`。在 Android 系统选择器保存并通过 App 读回校验后，将新文件命名为 `Download/AppForge-E01-verified-recipe.zip`。宿主拉取后逐字节比较，确认与上面独立模拟器实际复用的归档相同。原版、既有改造包、本次并存包和 AppForge 候选的已安装 APK 摘要均与导出前一致。[同一任务的安装与效果记录](standard-candidate.md#oppo-e01-同一产物首次安装)
 - 同一 OPPO 任务的 `appforge-owned-ad-recipe@1.0.0` 组合发布预检显示 MIT-0，ZIP SHA-256 为 `34241c7091a7a63fc457f59e6871fd38480ebdaec9995861963de0ad7a1dc71d`，`SKILL.md` 为 `929058737edc0509cd55ff4b45ccba66a246868b429d00aa6bcfd432ddf10e6b`，Recipe 为 `f87b6f1d87239b40a79312d46027b51c0d20419a9f3f096479d10339c0bcf04f`。三项均与归档实测摘要一致。宿主逐字段核对 Recipe 的原包身份、审批资源改动及安装效果回执。此次停在本地预检，账号和公开发布步骤仍待执行。本地证据在 `build/appforge/split-snapshot/oppo-e01/device-install/`。
+- 2026-11-17，按源任务 `c75f899b-e212-4bf7-bbcc-b339a2b5ce61` 的效果回执复验上述两文件归档和自有原版。两份待发布文件的实际摘要、Recipe 的原版完整摘要、签名及版本均匹配。后续两台真机流程使用这份明确的发布范围；接收端另装同摘要的自有原版，从 ClawHub 匿名获取 Skill/Recipe，并使用接收端本地签名。清单在 `build/appforge/sprint3-release-metadata-20261117/e07-reviewed-input.json`，未登录或提交。
 
 ### 改名 Recipe 的离线复用
 
@@ -152,6 +153,7 @@
 
 ## Sprint 3 ClawHub 发布预检
 
+- 去广告与改名草稿使用不同 slug。修复了改名仍对外发送去广告标题及通用版本说明的问题：本地预检、公开确认和 multipart `payload` 均读取同一发布计划的标题及版本说明。归档字节、批准文件范围、版本键与既有回执保持不变。两种操作的回归均解析实际待发送 JSON，核对标题、版本说明和 slug。非调试候选 `AppForge-Standard-Sprint3PublishMetadata-QA.apk` 的 SHA-256 为 `e58f6ea44c5288236e5fac95e055c186e073958eff73a2fe717b8a3bc605b34f`，通过离线构建、Lint Vital、签名、16 KiB 对齐，以及 25 类 112 项 AppForge 定向 JVM 测试，零失败、零跳过。OPPO 保留 Split 系统安装会话，未覆盖候选。此项是发布请求回归，平台实际提交仍待 E07。
 - AppForge 操作日志记录本地预检通过、作者连接与断开、提交开始与结果、平台状态及公开归档核验。发布状态在回执写入后记录，提交开始在网络 POST 前记录。导出的发布事件仅含时间和固定事件码，作者、Token、草稿、平台响应正文与本机路径均不进入这些事件。发布回执继续单独保存。
 - Android 15 arm64 离线模拟器使用非调试候选 `AppForge-Standard-PublicationOperationLog-QA.apk`，设备与宿主 SHA-256 均为 `655174f3ec46d11696dcfe1e33038b5d9ec7815b0de2e19539d5208b7a1d980b`。从受限模式对已签名改名任务运行一次本地预检，操作日志恰好新增一条 `APPFORGE_PUBLISH_DRY_RUN_PASSED`。审核正文和系统选择器实际保存的 JSON 内容一致，文件 SHA-256 为 `ad2aead8f8aaad97f44dd86fcedb225c25806ff0728e977d674d392ad690a0c0`，与确认页和写后读回一致。原版及去广告共存包摘要保持一致。构建、Lint Vital、签名与 16 KiB 对齐通过。96 项定向 JVM 测试通过，模拟传输覆盖获准提交、状态查询、公开归档核验和回执未知后拒绝重提。实际作者授权与平台发布仍待验收。证据在 `build/appforge/publication-operation-log/`。
 
