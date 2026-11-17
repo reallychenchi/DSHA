@@ -7,14 +7,15 @@
 | 阶段 | 当前证据 | 需要补齐 |
 | --- | --- | --- |
 | Sprint 0 | OPPO 上已完成工具链和权限验证。按用户确认的口径，ADB 用于准备、UI 自动化和取证，App 及工具链不依赖 ADB。见 [Sprint 0 证据](sprint-0-evidence.md#sprint-0-退出验证)。 | 在最终候选包回归权限。 |
-| Sprint 1 | 早期候选在 OPPO 完成应用列表选包、审批、Harness 改造、签名、首次系统安装和双包冷启动。独立非调试候选已在 Android 15 和 Android 11 arm64 模拟器走完该链路。Android 11 的 WebView 91 首启、安装取消、首次安装和效果回执见[兼容性记录](standard-candidate.md#android-11-webview-91-冷启动)。Split 拦截、签名冲突、安装取消及回执均有记录。F02 本地单 APK 已从系统文件选择器走到签名，E04 失配已从同入口验证 Android 提示与失败回执。E05 已验证构建中主动取消、进程终止后的冷启动、安装回调中断后的核对，以及分析中断网后完成本地审批和签名。F11 已在 OPPO 运行时使用回环模型端点验证错误展示和同会话手动重发。F04 改名 Recipe 已在 OPPO 完成系统风险确认、设备解锁确认、共存安装和改造后标题显示，原版保留。见 [Sprint 1 记录](sprint-1.md)及[断网回归](standard-candidate.md#无默认网络的首启回归)。 | 真实模型服务、跨设备复用和正式无调试 E01 仍按独立验收项记录。 |
+| Sprint 1 | OPPO 已完成应用列表选包、审批、Harness 改造、签名、首次系统安装和双包冷启动，并完成[无调试的同签名共存更新及效果回归](standard-candidate.md#oppo-e01-无调试正式回归)。F02 本地单 APK、E04 失配、E05 取消与中断、F04 改名及 F11 脱敏日志均有独立记录。见 [Sprint 1 记录](sprint-1.md)及[断网回归](standard-candidate.md#无默认网络的首启回归)。 | 同一可交付候选的真机集合安装、ColorOS 失败及中断回执、真实模型服务和跨设备复用仍按独立验收项跟踪。 |
 | Sprint 2 | 本地 ZIP 预检、启用/停用、版本审查、回退和卸载已接入。ClawHub 与 GitHub 下载进入同一 ZIP 审核。Android 15 模拟器已从 ClawHub 在线获取固定版本，审核并启用后由 Harness 读取，停用后再次不可见。OPPO 已完成 ClawHub 在线获取和自有 GitHub 固定提交导入、启用、Harness 加载及冷启动受限回归。应用详情可发现已启用的 Recipe，精确匹配时可进入 Harness 审批流程。独立候选已复验本地 Skill 实际读取及 ZIP 脚本审批后执行。 | 继续扩展受管 Recipe 类型和候选版本重新分析。E08 已在独立非调试候选复验。 |
 | Sprint 3 | 已接入已签名任务的 Skill/Recipe 草稿、逐文件预览、敏感扫描、本地 ZIP 导出、ClawHub 发布预检、设备码登录和发布回执。OPPO 从已验收的 E01 任务导出的 ZIP 与独立模拟器已完成复用的 ZIP 逐字节一致，本地发布预检摘要也一致。 | 作者账号授权、公开发布、第二台授权真机匿名获取并复用，见 [设备码与发布验收](#sprint-3-clawhub-设备码授权)。 |
 | 公开内测 DoD | F10 已接入监督模式、固定诊断命令、已启用 ZIP Skill 的脚本，以及受管 ToolRuntime 的手输和模型命令逐次审批。F11 已在 OPPO 验证脱敏任务阶段、安装回执和操作日志导出，以及当前 AppForge 操作诊断的确认清理。E01–E10、现有设备证据及第 11 节的逐项状态已汇入矩阵。 | 回归最终候选三态切换及真实 DeepSeek 会话。补齐其他日志来源和兼容性缺项。工作台四项导航和 OPPO 已安装应用正向选择已验证。 |
 
 ## 当前检查点
 
-- OPPO 已在同一独立非调试候选允许读取应用列表和请求安装。E01 从列表选中自有广告原版，经批准、改造和签名到达 `READY_TO_INSTALL`，并通过 ColorOS 系统取消安装回归。原版和旧共存版摘要保持一致。同一任务的系统安装、摘要、AppForge 回执和双包效果已核对，任务日志包含 `EFFECT_PASSED`。关闭调试后的正式 E01 仍待单独验收。[当前 OPPO 证据](standard-candidate.md#oppo-e01-同一产物首次安装)
+- 2026-11-17，用户关闭调试后手工完成 OPPO E01，确认横幅只在原版出现。USB ADB 重连后复核同一任务 `cbeab817-9787-4345-abf2-665330ad6c19` 的审批、签名、系统安装和双包效果，原版、旧共存版和改名共存版摘要保持不变。见 [E01 无调试回归](standard-candidate.md#oppo-e01-无调试正式回归)。后续 OPPO 只用 USB ADB，不启用无线调试，不使用模拟器。
+- 2026-11-10，OPPO 从列表选中自有广告原版，经批准、改造和签名到达 `READY_TO_INSTALL`，通过 ColorOS 系统取消安装与首次安装。原版和旧共存版摘要保持一致，同一任务的安装、摘要、回执和双包效果均已核对，任务日志包含 `EFFECT_PASSED`。[首次安装证据](standard-candidate.md#oppo-e01-同一产物首次安装)
 - 2026-11-09，以 `appforge/sprint-1` 的 `aca26bf` 为起点。上一候选使用固定夹具的快捷入口，尚未证明从应用列表选择后走完同一条链路。
 - 2026-11-13，OPPO F04 真机闭环已补齐。系统安装器在无线 ADB 发起后先显示 ColorOS 风险提示，再要求设备解锁确认。确认完成后共存包登记为 `cn.appforge.sprint1.labelpatched`，安装摘要 `4520de8636ee850ba95f88057568f813f5e495696836c76fb11640acb9903465`，原版 `cn.appforge.sprint1.adfixture` 仍在且摘要 `1f99c78a2ba3d627e41b17f484c00f9efd3f3646d9e930ebfac8fea5795d2dae` 未变。启动共存包后标题为 `AppForge Renamed Fixture`，正文仍显示 `AppForge article`。这项证据只覆盖自有夹具和该 OPPO，不扩展到真实模型服务或其他设备。
 - 新实现复用已安装应用选择器，将所选应用快照交给 Harness 和 APK 提取器。Split 继续在选择器拦截。固定配方遇到其他应用时停止在分析前。
@@ -78,6 +79,7 @@
 - 2026-11-10，Android 15 模拟器从 GitHub 公开仓库导入 [`anthropics/skills` 的 `skills/doc-coauthoring`](https://github.com/anthropics/skills/tree/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/doc-coauthoring)，输入固定提交 `2c5958ecac7cee2b583967a2c4981d0f4a75c579`。审核页回显仓库、提交和目录，ZIP 仅含 `SKILL.md`，SHA-256 `36d54ccfff3ebd8048daf2affbd2e0140f915e1ddbca5ab55635cc72803f503e`，与宿主用随包导入器生成的归档一致。App 保存停用版本，启用后 Harness 实际读取正文，停用后该版本再次不可见。
 - 历史记录：自有公开仓库 `reallychenchi/DSHA` 的 `main` 曾指向 `0a80669cc8d32b500b53974914ead371134278d3`，该提交的 `tools/appforge/skill-probe/SKILL.md` 返回 HTTP 404。随后改用仓库中实际存在的 `agent-skills/device-shell` 目录完成 OPPO 固定提交导入，历史模拟器回执保存在本地 `build/appforge/registry-live/`。
 - 2026-11-13，OPPO `3bf35552` 通过「从 GitHub 导入 Skill」完成自有公开仓库固定提交导入。使用无线 ADB 注入并由 UIAutomator 读回确认仓库 `https://github.com/reallychenchi/DSHA`、提交 `0a80669cc8d32b500b53974914ead371134278d3` 和目录 `agent-skills/device-shell`。审核页回显 `github · reallychenchi/DSHA@0a80669cc8d32b500b53974914ead371134278d3`、`SKILL.md` 及 ZIP SHA-256 `24a457fce63c4590c1adf775dd747d09ebddaf354eb9b6683d0cf37f276c360b`。归档先保存为停用，显式启用后 Harness 返回 `APPFORGE_SKILL_ZIP_LOADED`，随后停用。冷启动 AppForge 最终回到 `受限模式 · APK 校验`，未把完全访问状态带入新会话。设备 UI XML、包信息和属性见 `build/appforge/sprint2-github-oppo-20261113/`。
+- 2026-11-17，新增[固定提交的目录链接](https://github.com/reallychenchi/DSHA/tree/0a80669cc8d32b500b53974914ead371134278d3/agent-skills/device-shell)输入方式。只粘贴链接即可，分支或标签仍走仓库、ref 和目录分开的入口。两种方式解析到同一请求后进入原 ZIP 审核，不自动启用或执行。宿主用随包下载器复验指定提交，生成 ZIP 的摘要与上方 OPPO 证据一致。新输入方式仍待 OPPO 回归。
 
 ## Sprint 2 版本审查、回退与卸载
 
@@ -111,6 +113,7 @@
 - 当前执行器支持版本 1 的自有单 APK 夹具。详情区分「Recipe 未覆盖当前版本」和「执行器不支持已安装版本」。匹配仍要求原包证书、版本和 APK 摘要一致。签名失配或执行器不支持时保留原因。
 - 在完全访问下，版本声明或 APK 摘要失配时可重新分析当前 APK。改名走本地清单与资源分析，去广告先显示 DeepSeek 发送范围并等待确认。应用没有匹配的已启用 Recipe 时，也可从详情打开同一 DeepSeek 确认页。重新分析使用现有受管入口，旧 Recipe 与 Skill 内容不会传入新任务，新计划仍需批准。
 - 启用 AppForge 候选功能的定向回归共 96 项通过、零跳过。Robolectric 复核了受限模式无重分析入口、完全访问下进入单独的模型确认页、取消以及已安装版本 2 的拦截。非调试候选 `AppForge-Standard-RecipeReanalysis-QA.apk` 通过构建、Lint Vital、签名和 16 KiB 对齐检查，SHA-256 为 `ab6da507125f7a590899be0472eb0d204aee3f89a380f6f99e97b49b6a0f1c82`，证据在 `build/appforge/recipe-reanalysis/`。此次验证止于模型发送确认，真实模型响应与版本 2 的受管执行仍待验收。
+- 已准备本地自有负向样本 `build/appforge/mvp-head-preflight-20261117/AppForge-Recipe-VersionMismatch-QA.zip`，SHA-256 为 `08870bbffedd54a9d389f561d5e9beac318364f7ad6aef517ec8fda688cb583f`。保持原版 APK 与证书摘要，Recipe 仅声明版本 2，且省略原 Recipe 的验收结果。待在 OPPO 的版本 1 原版触发「版本不同，需重新分析」，核对旧 Recipe 不进入新任务，取消新计划后原包及共存包不变。
 
 ### Android 11 本地 Skill 和 Recipe 回归
 

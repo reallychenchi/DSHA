@@ -212,7 +212,23 @@ AppForge 运行资产来自 `app/src/appforge/assets/`，旧 Debug 验证入口�
 
 ### E01 无调试验收步骤
 
+2026-11-17 验前已读取 OPPO `3bf35552`：Android 14 / API 34、arm64-v8a，系统为 user 构建且未发现 `su`。手机上仍是非调试候选 `b5ac1118ea878ae0b04cfff01c63a1760507296455c086321cc1fd21e719b1e1`。原版及三个共存包均保留。去广告共存版已存在，因此这轮走**同签名更新**；首次安装的证据单独保留在[本机历史记录](#oppo-e01-同一产物首次安装)。
+
 1. 在 OPPO 上确认 AppForge 独立候选已安装，系统里有 `AppForge Ad Fixture` 原版。保留原版和共存版。若新共存目标已安装，保留该包及本地签名身份，记录这次验收将走同签名更新。按上面的步骤为 AppForge 授权读取应用列表和请求安装。正式跑验收时关闭 USB 调试及无线调试，使用手机界面操作。
 2. 打开 AppForge，从受限页显式进入完全访问，在「启动」页等待「DSH 已就绪」。点「Agent 工具 → Harness APK 改造」，也可经「Agent 工具 → AppForge 工作台 → 应用」打开同一操作。从已安装应用列表选择 `cn.appforge.sprint1.adfixture`，点「分析广告夹具」。
 3. 审核页确认 `fixture_ad_enabled: true → false`、原版包名以及新共存包名 `cn.appforge.sprint1.adpatched.standard`，记录任务 ID 和计划摘要，再点「批准 Harness 构建」。签名完成后记录签名产物摘要，点「安装去广告共存版 → 打开系统安装器」。已存在同签名共存版时，确认系统提示更新该共存版后再继续。若 AppForge 报告签名冲突或系统要求卸载，停止本次安装并记录提示。
-4. 回到同一任务，确认回执显示「已安装，摘要一致」。从结果页打开改造包，按上面的正文和横幅标准对照原版。保存实际观察，从任务历史导出 JSON。保留任务 ID、签名及安装摘要、人工验证状态和双包界面证据。调试开启时的自动化结果单独记录。
+4. 回到同一任务，确认回执显示「已安装，摘要一致」。从结果页打开改造包，按上面的正文和横幅标准对照原版。保存实际观察，从任务历史导出该任务的 JSON。保持调试关闭直至保存完成；可以截图记录调试开关、安装回执与双包画面，不需要手输任务 ID 或摘要。
+5. 验收结束后才重新连接 ADB 取证。用新导出的 JSON 核对任务 ID 与验收时段，确认 `input.origin=installed`、审批摘要等于 `REVIEW` 阶段摘要，且 `READY_TO_INSTALL`、同一次 `INSTALLED` 回执和系统安装件的摘要一致。再核对该回执的 `EFFECT_PASSED`、共存包更新时间变化以及原版摘要未变。重新连接后的取证与调试关闭期间的人工操作分别记录。
+
+### OPPO E01 无调试正式回归
+
+- 2026-11-17，用户按上述步骤关闭 USB 和无线调试后，从应用列表手工完成分析、审批、改造、签名、系统安装和双包观察。用户确认原版有横幅、共存版没有。回报后宿主确认 OPPO 当时不在 ADB 列表；随后按用户要求重新打开 USB 调试取证，无线调试保持关闭。
+- 任务 `cbeab817-9787-4345-abf2-665330ad6c19` 的分析、审批、构建与签名发生在北京时间 21:59:15–21:59:33。系统于 21:59:58 通过 `com.android.packageinstaller` 更新 `cn.appforge.sprint1.adpatched.standard`，首次安装时间未变。设备 APK 和 `INSTALLED` 回执均匹配任务签名产物 `fdd16bea6668ecab8ab26e6c46b5d126a9b8230cad8eb7c2d2ca30c20a2111dd`。原版仍为 `1f99c78a2ba3d627e41b17f484c00f9efd3f3646d9e930ebfac8fea5795d2dae`，其他两个共存包与候选摘要未变。
+- 重连后走 App 自带的脱敏日志导出入口。预览与读回 JSON 的 SHA-256 均为 `18002729a344d1c22c1005e1ed0b3b9a3821e2d98a8e2e2b346428b6ba4bac18`，其中输入来自已安装列表、批准摘要匹配审核阶段，系统更新记录匹配签名产物。该份导出尚无已保存的人工观察字段，用户回报单独记录。宿主还检查了两份 APK 的签名、共存包 16 KiB 对齐、相同 DEX，以及广告资源 `true → false`。本轮证据位于 `build/appforge/oppo-e01-no-debug-20261117/`。
+- 重连后独立冷启动两包，均显示 `AppForge article`，仅原版显示 `Sponsored fixture banner`。在同一安装回执保存这次观察后，UI 显示启动和效果均通过。再次导出的 JSON SHA-256 为 `4b19a549cc733b777cbb5cb030e3a50b21c486974dfa99df2f869f9ccda28e98`。两次导出逐字段对照，第二份只多出同一次安装的 `manualRuntimeCheck: EFFECT_PASSED`；安装决定、原件与审核记录未变。关闭调试期间的人工执行和重连后的记录分别留证。
+
+### 当前分支的宿主预检
+
+- 2026-11-17 按 `bcec5da` 构建 Standard AppForge，实际代码为 `0a847d0`。首轮离线配置缺少固定依赖 `org.jetbrains:annotations:23.0.0` 的缓存；允许解析原依赖后，构建和 Lint Vital 通过。25 个测试类的 109 项 AppForge、Skills 和原生权限定向 JVM 测试全部通过，零跳过。
+- 宿主检查确认 APK 包名为 `dsh.android.client.appforge`，versionCode 190，minSdk 30，arm64-v8a，未声明调试。对齐后的未签名 APK 通过 SDK 16 KiB 对齐检查。构建、摘要和对齐产物位于 `build/appforge/mvp-head-preflight-20261117/`，未签名、未安装到 OPPO，不作为真机证据。
+- 固定 GitHub 目录链接改动 `54ec4c8` 的独立候选 `AppForge-Standard-GitHubPinnedLink-QA.apk` 通过离线构建、Lint Vital 和 25 类共 111 项定向 JVM 测试，零失败、零跳过。APK 通过签名和 16 KiB 对齐检查，沿用 OPPO 候选的本机 QA 证书，SHA-256 为 `b6158d6210b2619476a8db56ac0efcfc9208f4592269a7216380be337976aa1c`。
