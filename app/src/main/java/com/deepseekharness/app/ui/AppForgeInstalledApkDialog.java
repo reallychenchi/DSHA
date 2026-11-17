@@ -32,7 +32,7 @@ import java.util.concurrent.CompletionException;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-/** 从系统可见应用中选择单 APK，并由用户发起私有只读提取。 */
+/** 从系统可见应用中选择 APK，并由用户发起私有只读提取。 */
 @RequiresApi(30)
 final class AppForgeInstalledApkDialog {
   private AppForgeInstalledApkDialog() {}
@@ -232,15 +232,30 @@ final class AppForgeInstalledApkDialog {
         showFailure(activity, failure);
         return;
       }
-      var splitNames = receipt.splits().stream().map(AppForgeApkStore.SplitReceipt::name)
-          .collect(java.util.stream.Collectors.joining(", "));
-      String hashLabel = splitNames.isEmpty() ? "SHA-256 "
-          : UiText.choose("基础 APK SHA-256 ", "Base APK SHA-256 ");
-      message(activity, UiText.choose("原始 APK 已提取", "Original APK extracted"),
-          receipt.packageName() + "\nEXTRACTED\n" + receipt.taskId()
-              + "\n" + hashLabel + receipt.sha256() + "\n" + receipt.bytes() + " B"
-              + (splitNames.isEmpty() ? "" : "\nSplit (" + receipt.splits().size() + ") · " + splitNames));
+      showSnapshotReceipt(activity, receipt);
     }));
+  }
+
+  private static void showSnapshotReceipt(AppCompatActivity activity, AppForgeApkStore.Receipt receipt) {
+    boolean split = !receipt.splits().isEmpty();
+    String hashLabel = split ? UiText.choose("基础 APK SHA-256 ", "Base APK SHA-256 ") : "SHA-256 ";
+    var detail = new StringBuilder(receipt.packageName()).append("\nEXTRACTED\n").append(receipt.taskId())
+        .append("\n").append(hashLabel).append(receipt.sha256())
+        .append("\n").append(receipt.bytes()).append(" B");
+    String title = UiText.choose("原始 APK 已提取", "Original APK extracted");
+    if (!split) {
+      message(activity, title, detail.toString());
+      return;
+    }
+    detail.append("\n\nSplit (").append(receipt.splits().size()).append(")");
+    for (var member : receipt.splits()) {
+      detail.append("\n\n").append(member.name()).append(" · ").append(member.bytes()).append(" B")
+          .append("\nSHA-256 ").append(member.sha256());
+    }
+    var dialog = new DshaDialogBuilder(activity).setTitle(title).setMessage(detail.toString())
+        .setPositiveButton(android.R.string.ok, null).show();
+    TextView body = dialog.findViewById(android.R.id.message);
+    if (body != null) body.setTextIsSelectable(true);
   }
 
   private static boolean visible(AppCompatActivity activity) {

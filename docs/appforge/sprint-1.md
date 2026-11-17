@@ -222,6 +222,8 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 文案修订候选重开集合安装入口时保留状态码 3 的取消记录。已重新提交同一归档并停在 ColorOS 的「个人信息收集提醒」。请阅读提示后自行决定是否勾选「已知悉风险」，再选择「继续安装」。如果后续要求确认，核对目标为自有 Split 夹具，选择「安装」。预期返回 AppForge 后显示「已安装，基础包和拆分包摘要一致」及系统状态码 0。随后复验成员摘要、同包名拒绝和只读提取。
 - 2026-11-10 20:52 复查，上述 ColorOS 页已退出，同一候选的集合安装页显示「安装已取消」和系统状态码 3。系统清单仍无自有 Split 目标包。重新读取原版和两个共存包的 APK，三个摘要均与该轮安装前基线一致。再次尝试可从当前集合安装页重新选择 `AppForge-E02-owned-set.apks`，然后审核、提交和打开系统安装器。取消状态只证明此次安装未完成。证据在 `build/appforge/apk-low-space/oppo-*`。
 - 2026-11-17，OPPO 改用 USB ADB。非调试候选 `b6158d6210b2619476a8db56ac0efcfc9208f4592269a7216380be337976aa1c` 经「导入本地 APK → 安装已配好的 APK 集合」预览并提交相同自有归档。ColorOS 下载页搜索未返回该文件，从系统选择器「OPPO Find N → Download」直接选取成功。预览回显同一集合摘要和 `alpha, beta`。目标初始未安装；系统状态为待确认，安装器停在「信息收集风险」页。接下来核对系统成功回执、全部三份安装件摘要及只读提取。验前证据在 `build/appforge/oppo-e02-usb-20261117/`。
+- 只读提取成功页现在按拆分名称列出每份经过校验的副本字节数及 SHA-256，并允许选中文字。单 APK 结果页及私有快照写入、校验、权限均保持原行为。验前用自有归档内各成员的 Manifest 绑定 `base`、`alpha`、`beta` 与长度、摘要，见 `build/appforge/oppo-e02-usb-20261117/members-by-manifest.json`。待安装完成后，依成员名比较归档、系统安装件和只读提取回执，不能用无序摘要集合替代逐成员核对。
+- 非调试候选 `AppForge-Standard-SplitDigests-QA.apk` 的 SHA-256 为 `3425e4bb6136a4c46897886ccef72d150a0d24f29d6468ec5ceedc3a8a5634a6`，通过离线构建、Lint Vital、签名及 16 KiB 对齐，25 类 112 项定向 JVM 测试全部通过。构建证据在 `build/appforge/oppo-e02-split-digests-20261117/`。OPPO 仍保留原待确认会话，新候选未覆盖，回执页面待真机复验。
 
 ## F01 已安装应用搜索
 
