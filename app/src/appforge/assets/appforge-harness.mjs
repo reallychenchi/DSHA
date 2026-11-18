@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { buildFailureCode } from './appforge-build-error.mjs';
 import { managedTools } from './appforge-managed-tools.mjs';
+import { taskToolProfile } from './appforge-tool-profile.mjs';
 
 const exec = promisify(execFile);
 const sourcePackage = 'cn.appforge.sprint1.adfixture';
@@ -96,15 +97,17 @@ async function inputDigest() {
 
 async function run(file, args, signal) {
   await managed.verify();
+  await toolProfile.verify();
   return (await exec(file, args, {
     cwd: directory, timeout: 60_000, maxBuffer: 1024 * 1024, signal,
-    env: { PATH: '/usr/bin:/bin', HOME: home, LANG: 'C.UTF-8', JAVA_HOME: join(tools, 'jre') },
+    env: toolProfile.env,
   })).stdout;
 }
 
 const java = join(tools, 'jre/bin/java');
+const toolProfile = await taskToolProfile(directory, phase, join(tools, 'jre'));
 const aapt = join(tools, 'bin/aapt2');
-const apktool = (args, signal) => run(java, ['-jar', join(tools, 'lib/apktool.jar'), ...args], signal);
+const apktool = (args, signal) => run(java, [...toolProfile.javaArgs, '-jar', join(tools, 'lib/apktool.jar'), ...args], signal);
 async function checkIdentity(apk, pkg, signal) {
   const info = await run(aapt, ['dump', 'badging', apk], signal);
   if (!info.includes(`package: name='${pkg}' versionCode='1'`)) throw Error('APPFORGE_HARNESS_APK_IDENTITY');
@@ -196,7 +199,7 @@ try {
           if (labelPatch && labelPatch.updateLabel(await readFile(join(tree, 'AndroidManifest.xml'), 'utf8')) === null)
             rejectResource();
           const jadx = join(directory, 'analysis/jadx');
-          await run(java, ['-cp', join(tools, 'lib/jadx.jar'), 'jadx.cli.JadxCLI',
+          await run(java, [...toolProfile.javaArgs, '-cp', join(tools, 'lib/jadx.jar'), 'jadx.cli.JadxCLI',
             '--no-res', '--output-dir', jadx, input], signal);
           const source = await readFile(join(jadx, 'sources/cn/appforge/sprint1/adfixture/FixtureActivity.java'), 'utf8');
           if (!source.includes('Sponsored fixture banner') || !source.includes('AppForge article'))

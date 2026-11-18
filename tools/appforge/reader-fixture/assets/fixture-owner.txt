@@ -1,0 +1,1 @@
+Self-owned AppForge reader fixture. This asset must survive APK modifications.

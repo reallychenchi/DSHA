@@ -311,6 +311,7 @@ public final class AppForgeHarnessJob {
       copyAsset(RUNNER, work.resolve(RUNNER));
       copyAsset(BUILD_ERRORS, work.resolve(BUILD_ERRORS));
       copyAsset("appforge-managed-tools.mjs", work.resolve("appforge-managed-tools.mjs"));
+      copyAsset("appforge-tool-profile.mjs", work.resolve("appforge-tool-profile.mjs"));
       copyAsset(CONSENT_SDK, work.resolve(CONSENT_SDK));
       if (change == Change.LABEL) copyAsset("appforge-label-change.mjs", work.resolve("appforge-label-change.mjs"));
       Path document = skillDocument(work, name);
