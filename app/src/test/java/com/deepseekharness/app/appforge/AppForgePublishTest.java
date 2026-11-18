@@ -359,6 +359,29 @@ public class AppForgePublishTest {
   }
 
   @Test
+  public void deviceCodeAcceptsOfficialBasePageAndRejectsOtherCodeOrRedirects() throws Exception {
+    String base = "https://clawhub.ai/cli/device";
+    String pinned = base + "?user_code=ABCD-EFGH";
+    for (String page : List.of(base, pinned)) {
+      var login = new AppForgeClawHubDeviceLogin((method, uri, token, type, body) ->
+          json(new String(deviceCode("https://clawhub.ai").body(), StandardCharsets.UTF_8)
+              .replace(pinned, page)), () -> 0L);
+      var challenge = login.start();
+      assertEquals(pinned, challenge.verification().toString());
+      assertEquals("ABCD-EFGH", challenge.userCode());
+    }
+    for (String page : List.of(base + "?user_code=WXYZ-2345", base + "?next=https://example.org",
+        base + "#fragment", "http://clawhub.ai/cli/device", "https://clawhub.ai:443/cli/device",
+        "https://clawhub.ai.example.org/cli/device")) {
+      var login = new AppForgeClawHubDeviceLogin((method, uri, token, type, body) ->
+          json(new String(deviceCode("https://clawhub.ai").body(), StandardCharsets.UTF_8)
+              .replace(pinned, page)), () -> 0L);
+      assertEquals("APPFORGE_DEVICE_RESPONSE",
+          assertThrows(IOException.class, login::start).getMessage());
+    }
+  }
+
+  @Test
   public void deviceCodeRejectsForeignPageAndDoesNotReuseDeniedOrExpiredCode() throws Exception {
     var now = new AtomicLong();
     var external = new AppForgeClawHubDeviceLogin((method, uri, token, type, body) ->

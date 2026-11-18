@@ -13,6 +13,7 @@ public final class AppForgeClawHubDeviceLogin {
   private static final String SITE = "https://clawhub.ai";
   private static final URI START = URI.create(SITE + "/api/cli/device/code");
   private static final URI TOKEN = URI.create(SITE + "/api/cli/device/token");
+  private static final String VERIFICATION_PAGE = SITE + "/cli/device";
   private static final String GRANT = "urn:ietf:params:oauth:grant-type:device_code";
   private static final int JSON_LIMIT = 4096;
   private final AppForgeClawHubPublisher.Transport transport;
@@ -67,8 +68,10 @@ public final class AppForgeClawHubDeviceLogin {
     if (!deviceCode.matches("[a-f0-9]{64}") || !userCode.matches("[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}")
         || expiresIn < 1 || expiresIn > 900 || interval < 1 || interval >= expiresIn)
       throw new IOException("APPFORGE_DEVICE_RESPONSE");
-    URI verification = URI.create(SITE + "/cli/device?user_code=" + userCode);
-    if (!verification.toString().equals(data.get("verification_uri")))
+    URI verification = URI.create(VERIFICATION_PAGE + "?user_code=" + userCode);
+    Object returnedPage = data.get("verification_uri");
+    // 服务端可返回供用户输入代码的基础页，浏览器入口仍绑定本次校验过的代码。
+    if (!VERIFICATION_PAGE.equals(returnedPage) && !verification.toString().equals(returnedPage))
       throw new IOException("APPFORGE_DEVICE_RESPONSE");
     return new Challenge(deviceCode, userCode, verification, now + TimeUnit.SECONDS.toNanos(expiresIn),
         clock.getAsLong(), interval);
