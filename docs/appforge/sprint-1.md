@@ -224,6 +224,8 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 2026-11-17，OPPO 改用 USB ADB。非调试候选 `b6158d6210b2619476a8db56ac0efcfc9208f4592269a7216380be337976aa1c` 经「导入本地 APK → 安装已配好的 APK 集合」预览并提交相同自有归档。ColorOS 下载页搜索未返回该文件，从系统选择器「OPPO Find N → Download」直接选取成功。预览回显同一集合摘要和 `alpha, beta`。目标初始未安装；系统状态为待确认，安装器停在「信息收集风险」页。接下来核对系统成功回执、全部三份安装件摘要及只读提取。验前证据在 `build/appforge/oppo-e02-usb-20261117/`。
 - 只读提取成功页现在按拆分名称列出每份经过校验的副本字节数及 SHA-256，并允许选中文字。单 APK 结果页及私有快照写入、校验、权限均保持原行为。验前用自有归档内各成员的 Manifest 绑定 `base`、`alpha`、`beta` 与长度、摘要，见 `build/appforge/oppo-e02-usb-20261117/members-by-manifest.json`。待安装完成后，依成员名比较归档、系统安装件和只读提取回执，不能用无序摘要集合替代逐成员核对。
 - 非调试候选 `AppForge-Standard-SplitDigests-QA.apk` 的 SHA-256 为 `3425e4bb6136a4c46897886ccef72d150a0d24f29d6468ec5ceedc3a8a5634a6`，通过离线构建、Lint Vital、签名及 16 KiB 对齐，25 类 112 项定向 JVM 测试全部通过。构建证据在 `build/appforge/oppo-e02-split-digests-20261117/`。OPPO 仍保留原待确认会话，新候选未覆盖，回执页面待真机复验。
+- 2026-11-18，用户回报已安装。USB 核查发现 `cn.appforge.sprint1.splitfixture` 仅安装基础包，基础包摘要与原归档一致，`splits=[base]`，缺少 `alpha` 和 `beta`。AppForge 收到状态码 3 并显示「未能核对设备上的完整安装结果」，未误报集合成功。原会话的系统历史显示三份写入通道、`mFinalStatus=-115`、`User rejected permissions` 和 `mSessionApplied=false`；基础包的首次安装时间是 09:07:06，来源为系统安装器。不能据此确认三成员集合曾完整安装，也不能判定拆分丢失的具体原因。广告原版与三个共存包摘要均未变。只读诊断在 `build/appforge/oppo-e02-result-20261118/`，不卸载已安装基础包。
+- 为避免覆盖已安装测试包，另建 `cn.appforge.sprint1.splitfixture2` / versionCode 1 / base、alpha、beta。三份 Manifest 身份、签名与 API 34 下的生产预检均通过，新归档 SHA-256 为 `c031db675cdfb3bc5bb8302c29a577ef82dadae0d652bd9203a226fad53d3d61`。保留旧结果后正常退出完全访问，同签名安装上述 SplitDigests 候选。冷启动仍为受限，显式授权后从系统选择器重新导入新归档。新流程与预期成员摘要见 `build/appforge/oppo-e02-fresh-20261118/`。
 
 ## F01 已安装应用搜索
 
