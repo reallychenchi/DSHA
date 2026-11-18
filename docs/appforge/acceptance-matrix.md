@@ -21,6 +21,8 @@
 
 2026-11-18 追加真实模型结果：OPPO 任务 `7bdb4881-6013-417e-8587-16a206263d7f` 已从原生凭据调用 DeepSeek，经审批、签名和系统确认安装，安装件与签名产物均为 `034b6c6b35e34edc1eda302f5ac01284a9529585d67d6c4f20fe935d261e9e0a`。双包冷启动正文正常、横幅仅在原版显示，原版摘要未变。同一回执的 `INSTALLED`、`EFFECT_PASSED` 和导出 JSON 已核对。[真实模型闭环及日志边界](sprint-1.md#f03-自有夹具的模型规划) · [原生模型凭据](model-credentials.md)
 
+细分阶段候选 `5aec26c3…` 随后在 OPPO 完成新模型任务 `57967dd8-e71a-4905-85f9-647fb63a8eeb` 的十阶段构建、系统安装及效果回归。最终 JSON `2c6fe6b0…` 包含同一任务的审批、十个真实阶段及安装/效果回执，冷启动后保持；原版保全。[十阶段完整证据](task-lifecycle.md)
+
 | 环境 | 当前已验证范围 | 缺项 |
 | --- | --- | --- |
 | OPPO PEUM00 `3bf35552`，Android 14/API 34，主 ABI arm64-v8a | 已验证 Sprint 0 工具链、Sprint 1 单 APK 链路和无调试 E01、Sprint 2 本地 ZIP、ClawHub 在线获取、GitHub 固定提交导入和 Recipe、Sprint 3 本地生成与发布预检及向 Pad 5 导出复用。 | 最终候选回归、Split 首次安装及提取仍待验。公开发布和公开版本获取按最新范围延期；本地 ZIP 的第二台真机复用已通过。 |
