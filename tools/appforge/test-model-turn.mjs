@@ -36,6 +36,41 @@ Module._load = function (request, ...args) {
 
 after(() => { Module._load = originalLoad; });
 
+for (const [status, type, expected] of [
+  [401, 'authentication_error', 'AUTH'], [403, 'permission_error', 'AUTH'],
+  [402, 'billing_error', 'QUOTA'], [429, 'rate_limit_error', 'RATE_LIMIT'],
+  [503, 'api_error', 'SERVER'], [400, 'invalid_request_error', 'INVALID_REQUEST'],
+]) {
+  test('模型 HTTP 失败保留稳定分类且不携带服务端原文：' + status, { timeout: 12_000 }, async () => {
+    let requests = 0;
+    const unsafe = 'sk-owned-provider-error-secret';
+    const server = createServer(async (req, res) => {
+      for await (const chunk of req) {}
+      requests++;
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { type, message: unsafe } }));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      await assert.rejects(proposeFixturePatch(load, {
+        id: randomUUID(), directory: '/owned-appforge-job', request: 'Hide the owned banner',
+        resource: 'fixture_ad_enabled', maxReplans: 2, model: 'owned-local',
+        baseURL: 'http://127.0.0.1:' + server.address().port, apiKey: 'owned-fixture',
+        signal: AbortSignal.timeout(8_000),
+      }), error => {
+        assert.equal(error.message, 'APPFORGE_MODEL_' + expected);
+        assert.ok(!String(error.stack).includes(unsafe));
+        assert.equal(error.cause, undefined);
+        return true;
+      });
+      assert.equal(requests, 1, 'HTTP failure must not consume a model repair retry');
+    } finally {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+}
+
 function stream(res, blocks, stop) {
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   const send = (type, fields) => res.write('event: ' + type + '\ndata: ' + JSON.stringify({ type, ...fields }) + '\n\n');
@@ -126,7 +161,7 @@ for (const scenario of ['approve', 'deny', 'repeat', 'text', 'no-consent', 'canc
   });
 }
 
-for (const scenario of ['valid', 'unsupported', 'extra-field', 'wrong-resource', 'tool-attempt',
+for (const scenario of ['valid', 'unsupported', 'extra-field', 'wrong-resource', 'tool-attempt', 'output-limit',
   'repair-once', 'repair-twice', 'exhausted', 'cancel', 'transport-error', 'invalid-budget',
   'build-retry', 'invalid-build-failure']) {
   test('APK 模型计划只接收受管资源操作：' + scenario, { timeout: 12_000 }, async () => {
@@ -159,7 +194,8 @@ for (const scenario of ['valid', 'unsupported', 'extra-field', 'wrong-resource',
         || (scenario === 'repair-twice' && requests.length === 3);
       if (scenario === 'cancel') abort.abort();
       stream(res, [{ type: 'text', text: repaired ? JSON.stringify(change)
-        : JSON.stringify(reply[scenario] ?? { unexpected: 'discard-this-model-content' }) }], 'end_turn');
+        : JSON.stringify(reply[scenario] ?? { unexpected: 'discard-this-model-content' }) }],
+      scenario === 'output-limit' ? 'max_tokens' : 'end_turn');
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     try {
@@ -178,7 +214,9 @@ for (const scenario of ['valid', 'unsupported', 'extra-field', 'wrong-resource',
         await assert.rejects(pending, /APPFORGE_MODEL_PLAN_INPUT/);
       else if (scenario === 'cancel') await assert.rejects(pending, { name: 'AbortError' });
       else await assert.rejects(pending, scenario === 'unsupported' ? /APPFORGE_MODEL_PLAN_UNSUPPORTED/
-        : ['tool-attempt', 'transport-error'].includes(scenario) ? /APPFORGE_MODEL_INCOMPLETE/
+        : scenario === 'output-limit' ? /APPFORGE_MODEL_OUTPUT_LIMIT/
+        : scenario === 'transport-error' ? /APPFORGE_MODEL_SERVER/
+          : scenario === 'tool-attempt' ? /APPFORGE_MODEL_INCOMPLETE/
           : /APPFORGE_MODEL_PLAN_INVALID/);
       const count = { 'invalid-budget': 0, 'invalid-build-failure': 0, 'repair-once': 2, 'repair-twice': 3, exhausted: 3 };
       assert.equal(requests.length, count[scenario] ?? 1);

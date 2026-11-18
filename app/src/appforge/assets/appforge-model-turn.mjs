@@ -1,3 +1,7 @@
+// 只保留 SDK 的稳定分类；服务端 message/cause 可能包含凭据，不写入任务或日志。
+const providerFailures = new Set(['AUTH', 'QUOTA', 'RATE_LIMIT', 'SERVER', 'INVALID_REQUEST',
+  'CONTEXT_WINDOW_EXCEEDED', 'TIMEOUT', 'NETWORK']);
+
 // 独立的 Harness 模型会话，只挂载调用者提供的一个受管工具。
 export async function runModelTurn(load, { id, directory, prompt, model, baseURL, apiKey, tool, signal }) {
   const { Context } = await load('cordis');
@@ -54,7 +58,12 @@ export async function runModelTurn(load, { id, directory, prompt, model, baseURL
       signal.throwIfAborted();
       const events = agent.session.snapshotEvents();
       const lastTurn = events.findLast(event => event.type === 'turn/end');
-      if (lastTurn?.data.reason.kind !== 'completed') throw Error('APPFORGE_MODEL_INCOMPLETE');
+      if (lastTurn?.data.reason.kind !== 'completed') {
+        const reason = lastTurn?.data.reason;
+        if (reason?.kind === 'max-tokens') throw Error('APPFORGE_MODEL_OUTPUT_LIMIT');
+        const code = reason?.kind === 'error' ? reason.error?.code : undefined;
+        throw Error(providerFailures.has(code) ? 'APPFORGE_MODEL_' + code : 'APPFORGE_MODEL_INCOMPLETE');
+      }
       const messages = events.filter(event => event.type === 'assistant/message');
       const answer = messages.at(-1)?.data.message.content
         .filter(block => block.type === 'text').map(block => block.text).join('') ?? '';

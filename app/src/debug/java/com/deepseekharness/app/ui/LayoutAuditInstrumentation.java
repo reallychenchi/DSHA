@@ -733,7 +733,7 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
   /** 独立审计身份运行实际表单，只显示合成状态，不读写用户凭据或启动运行时。 */
   private void credentialStyle() {
     Bundle result = new Bundle();
-    String language = com.deepseekharness.app.util.UiText.language();
+    String language = new ConfigStore(getTargetContext()).getUiLanguagePreference();
     int night = AppCompatDelegate.getDefaultNightMode();
     folder = new File(getTargetContext().getCacheDir(), "layout-audit-model-key");
     folder.mkdirs();
@@ -753,7 +753,7 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
       for (String lang : new String[] {"zh", "en"})
         for (boolean dark : new boolean[] {false, true}) {
           ui(() -> {
-            com.deepseekharness.app.util.UiText.setLanguage(lang);
+            LanguageController.select(getTargetContext(), lang);
             AppCompatDelegate.setDefaultNightMode(dark
                 ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
           });
@@ -769,6 +769,8 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
             final var host = screen;
             require(Math.abs(host.getResources().getConfiguration().fontScale - font) < 0.01,
                 "字体倍率未应用");
+            require(host.getResources().getConfiguration().getLocales().get(0).getLanguage().equals(lang),
+                "Android 资源语言未应用");
             final androidx.appcompat.app.AlertDialog[] shown = {null};
             ui(() -> shown[0] = AppForgeModelKeyDialog.show(host, fakeStore,
                 com.deepseekharness.app.util.CredentialRead.available("synthetic-never-displayed")));
@@ -784,14 +786,16 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
                   Math.round(376 * host.getResources().getDisplayMetrics().density));
             });
             waitForIdleSync();
+            save(active.getWindow().getDecorView(), name + "-before-check");
             ui(() -> {
               painted.clear();
               audit(active.getWindow().getDecorView(), name);
-              for (int which : new int[] {-1, -2, -3}) {
-                var button = active.getButton(which);
+              {
+                var button = active.getButton(android.content.DialogInterface.BUTTON_NEGATIVE);
                 Rect visible = new Rect();
                 require(button.isShown() && button.getGlobalVisibleRect(visible)
-                    && visible.height() >= button.getHeight(), "凭据操作按钮被裁切：" + which);
+                    && visible.height() >= button.getHeight(), "凭据取消按钮被裁切"
+                        + "; height=" + button.getHeight() + "; visible=" + visible);
               }
               var editor = findEditor(active.getWindow().getDecorView());
               require(editor != null && editor.length() == 0, "凭据输入必须为空");
@@ -804,6 +808,19 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
               require(editor.getGlobalVisibleRect(visible) && visible.height() >= editor.getHeight(),
                   "短屏中无法滚动到凭据输入");
             });
+            for (int id : new int[] {R.id.appforge_model_key_save, R.id.appforge_model_key_clear}) {
+              ui(() -> {
+                View button = active.findViewById(id);
+                button.requestRectangleOnScreen(new Rect(0, 0, button.getWidth(), button.getHeight()), true);
+              });
+              waitForIdleSync();
+              ui(() -> {
+                View button = active.findViewById(id);
+                Rect visible = new Rect();
+                require(button.getGlobalVisibleRect(visible) && visible.height() >= button.getHeight(),
+                    "短屏中无法滚动到凭据操作：" + id);
+              });
+            }
             save(active.getWindow().getDecorView(), name);
             ui(active::dismiss);
             dialog = null;
@@ -824,7 +841,7 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
         ui(() -> {
           if (closingDialog != null) closingDialog.dismiss();
           if (closingScreen != null) closingScreen.finish();
-          com.deepseekharness.app.util.UiText.setLanguage(language);
+          LanguageController.select(getTargetContext(), language);
           AppCompatDelegate.setDefaultNightMode(night);
         });
       } catch (Exception ignored) {}

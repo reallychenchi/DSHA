@@ -5,17 +5,20 @@ import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 import com.deepseekharness.app.core.AppForgeAccess;
+import com.deepseekharness.app.R;
 import com.deepseekharness.app.core.ConfigStore;
 import com.deepseekharness.app.util.CredentialRead;
 import com.deepseekharness.app.util.UiText;
 import java.io.IOException;
 
 /** 原生模型凭据的显式配置入口，不读取网页凭据、不发起网络请求。 */
+@androidx.annotation.RequiresApi(30)
 final class AppForgeModelKeyDialog {
   private static final int MAX_KEY_CHARS = 16384;
   private AppForgeModelKeyDialog() {}
@@ -63,20 +66,32 @@ final class AppForgeModelKeyDialog {
             "Used by AppForge model planning and commands. Android Keystore encrypts the credential on this device; native DSH startup also reads it. Web model settings are separate. Saving sends no request; model tasks still require reviewing what is sent."));
     content.addView(description);
     content.addView(input);
+    var actions = new LinearLayout(builder.getContext());
+    var saveButton = new Button(builder.getContext());
+    saveButton.setId(R.id.appforge_model_key_save);
+    saveButton.setText(t("保存", "Save"));
+    actions.addView(saveButton, new LinearLayout.LayoutParams(0, -2, 1));
+    Button clearButton = null;
+    if (status.state != CredentialRead.State.NOT_CONFIGURED) {
+      clearButton = new Button(builder.getContext());
+      clearButton.setId(R.id.appforge_model_key_clear);
+      clearButton.setText(t("清除", "Clear"));
+      actions.addView(clearButton, new LinearLayout.LayoutParams(0, -2, 1));
+    }
+    content.addView(actions);
     var scroll = new ScrollView(builder.getContext());
     scroll.addView(content);
     builder.setTitle(t("DeepSeek 模型凭据", "DeepSeek model credential"))
         .setView(scroll)
-        .setNegativeButton(android.R.string.cancel, null)
-        .setPositiveButton(t("保存", "Save"), null);
-    if (status.state != CredentialRead.State.NOT_CONFIGURED)
-      builder.setNeutralButton(t("清除", "Clear"),
-          (dialog, which) -> clear(activity, store));
+        .setNegativeButton(android.R.string.cancel, null);
     var dialog = builder.create();
     dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     dialog.setOnDismissListener(ignored -> input.setText(""));
-    dialog.show();
-    dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener(ignored -> {
+    if (clearButton != null) clearButton.setOnClickListener(ignored -> {
+      dialog.dismiss();
+      clear(activity, store);
+    });
+    saveButton.setOnClickListener(ignored -> {
       String value = input.getText().toString().trim();
       if (value.isEmpty() || value.length() > MAX_KEY_CHARS
           || value.codePoints().anyMatch(c -> Character.isWhitespace(c) || Character.isISOControl(c))) {
@@ -87,6 +102,7 @@ final class AppForgeModelKeyDialog {
       dialog.dismiss();
       save(activity, store, value, t("模型凭据已保存", "Model credential saved"));
     });
+    dialog.show();
     return dialog;
   }
 

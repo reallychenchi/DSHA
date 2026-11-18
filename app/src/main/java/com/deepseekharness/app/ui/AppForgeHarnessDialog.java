@@ -450,6 +450,30 @@ final class AppForgeHarnessDialog {
       case "APPFORGE_MODEL_KEY_REQUIRED", "APPFORGE_MODEL_KEY_UNAVAILABLE" ->
           UiText.choose("请检查 DeepSeek API Key 后重新生成计划。",
               "Check the DeepSeek API key and try generating the plan again.");
+      case "APPFORGE_MODEL_AUTH" -> UiText.choose(
+          "模型服务拒绝了凭据或访问权限。请在「我的 → DeepSeek 模型凭据」检查 API Key。",
+          "The model service rejected the credential or access. Check the API key under Profile → DeepSeek model credential.");
+      case "APPFORGE_MODEL_QUOTA" -> UiText.choose(
+          "模型服务报告余额或额度不足，任务尚未进入修改阶段。",
+          "The model service reported insufficient balance or quota. No patch was applied.");
+      case "APPFORGE_MODEL_RATE_LIMIT" -> UiText.choose(
+          "模型服务请求受限，请稍后重新发起任务。",
+          "The model service rate limit was reached. Try the task again later.");
+      case "APPFORGE_MODEL_SERVER" -> UiText.choose(
+          "模型服务发生错误，请稍后重新发起任务。",
+          "The model service failed. Try the task again later.");
+      case "APPFORGE_MODEL_INVALID_REQUEST" -> UiText.choose(
+          "模型服务拒绝了请求参数，任务尚未进入修改阶段。请导出任务错误码以便排查。",
+          "The model service rejected the request parameters. No patch was applied. Export the task error code for investigation.");
+      case "APPFORGE_MODEL_OUTPUT_LIMIT" -> UiText.choose(
+          "模型达到输出上限，未生成完整计划；任务尚未进入修改阶段。",
+          "The model reached its output limit without a complete plan. No patch was applied.");
+      case "APPFORGE_MODEL_CONTEXT_WINDOW_EXCEEDED" -> UiText.choose(
+          "模型上下文超过服务限制，请缩短需求后重新发起。",
+          "The model context exceeded the service limit. Shorten the request and try again.");
+      case "APPFORGE_MODEL_TIMEOUT", "APPFORGE_MODEL_NETWORK" -> UiText.choose(
+          "模型连接失败或超时，请检查网络后重新发起任务。",
+          "The model connection failed or timed out. Check the network and try again.");
       case "APPFORGE_MODEL_PLAN_INPUT" ->
           UiText.choose("请输入简短的改造需求。", "Enter a short description of the change.");
       case "APPFORGE_MODEL_PLAN_UNSUPPORTED" ->

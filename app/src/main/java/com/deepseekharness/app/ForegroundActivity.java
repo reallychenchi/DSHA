@@ -31,7 +31,9 @@ public final class ForegroundActivity implements Application.ActivityLifecycleCa
     com.deepseekharness.app.vscreen.VirtualScreenManager.from(activity)
         .foreground()
         .resume(activity);
-    HarnessService.ensureRuntimeForeground(activity);
+    // 受限/监督界面不恢复工作台，避免拒绝恢复后的完成回调反复排队。
+    if (com.deepseekharness.app.core.AppForgeAccess.allowsWorkbench())
+      HarnessService.ensureRuntimeForeground(activity);
   }
 
   private void left(Activity activity) {

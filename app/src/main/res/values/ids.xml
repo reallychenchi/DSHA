@@ -3,4 +3,6 @@
     <item name="overlay_confirm_allow" type="id" />
     <item name="overlay_confirm_deny" type="id" />
     <item name="overlay_preview_button" type="id" />
+    <item name="appforge_model_key_save" type="id" />
+    <item name="appforge_model_key_clear" type="id" />
 </resources>

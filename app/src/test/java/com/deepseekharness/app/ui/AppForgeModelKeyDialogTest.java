@@ -14,6 +14,7 @@ import android.widget.EditText;
 import android.widget.TextView;
 import androidx.appcompat.app.AlertDialog;
 import com.deepseekharness.app.core.AppForgeAccess;
+import com.deepseekharness.app.R;
 import com.deepseekharness.app.util.CredentialRead;
 import java.util.ArrayList;
 import java.util.List;
@@ -75,7 +76,7 @@ public class AppForgeModelKeyDialogTest {
     input.setFilters(new android.text.InputFilter[0]);
     for (String value : List.of("", " \t", "synthetic key", "a".repeat(16385))) {
       input.setText(value);
-      dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+      dialog.findViewById(R.id.appforge_model_key_save).performClick();
       ShadowLooper.idleMainLooper();
       assertTrue("Rejected input must keep the editor open: length=" + value.length(), dialog.isShowing());
       assertNotNull(input.getError());
@@ -89,7 +90,7 @@ public class AppForgeModelKeyDialogTest {
     var dialog = open(store);
     var input = input(dialog.getWindow().getDecorView());
     input.setText(" synthetic-new-key ");
-    dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+    dialog.findViewById(R.id.appforge_model_key_save).performClick();
     await(() -> ShadowDialog.getLatestDialog() != dialog);
     assertEquals(List.of("synthetic-new-key"), store.writes);
     assertEquals("", input.getText().toString());
@@ -101,7 +102,7 @@ public class AppForgeModelKeyDialogTest {
     var store = new Store(CredentialRead.failed(CredentialRead.Reason.KEY_INVALIDATED));
     var dialog = open(store);
     assertTrue(store.writes.isEmpty());
-    dialog.getButton(DialogInterface.BUTTON_NEUTRAL).performClick();
+    dialog.findViewById(R.id.appforge_model_key_clear).performClick();
     ShadowLooper.idleMainLooper();
     var confirm = (AlertDialog) ShadowDialog.getLatestDialog();
     assertNotSame(dialog, confirm);
@@ -109,7 +110,7 @@ public class AppForgeModelKeyDialogTest {
     ShadowLooper.idleMainLooper();
     assertTrue(store.writes.isEmpty());
     dialog = open(store);
-    dialog.getButton(DialogInterface.BUTTON_NEUTRAL).performClick();
+    dialog.findViewById(R.id.appforge_model_key_clear).performClick();
     ShadowLooper.idleMainLooper();
     confirm = (AlertDialog) ShadowDialog.getLatestDialog();
     confirm.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
@@ -124,7 +125,7 @@ public class AppForgeModelKeyDialogTest {
     store.succeeds = false;
     var dialog = open(store);
     input(dialog.getWindow().getDecorView()).setText("synthetic-new-key");
-    dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+    dialog.findViewById(R.id.appforge_model_key_save).performClick();
     await(() -> ShadowDialog.getLatestDialog() != dialog);
     var result = text(ShadowDialog.getLatestDialog().getWindow().getDecorView());
     assertTrue(result.contains("APPFORGE_MODEL_CREDENTIAL_SAVE_FAILED"));
