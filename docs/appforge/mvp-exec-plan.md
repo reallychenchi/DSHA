@@ -15,11 +15,12 @@
 | Sprint 0 | OPPO 上已完成工具链和权限验证。按用户确认的口径，ADB 用于准备、UI 自动化和取证，App 及工具链不依赖 ADB。见 [Sprint 0 证据](sprint-0-evidence.md#sprint-0-退出验证)。 | 在最终候选包回归权限。 |
 | Sprint 1 | OPPO 已完成应用列表选包、审批、Harness 改造、签名、首次系统安装和双包冷启动，并完成[无调试的同签名共存更新及效果回归](standard-candidate.md#oppo-e01-无调试正式回归)。F02 本地单 APK、E04 失配、E05 取消与中断、F04 改名及 F11 脱敏日志均有独立记录。见 [Sprint 1 记录](sprint-1.md)及[断网回归](standard-candidate.md#无默认网络的首启回归)。 | 同一可交付候选的真机集合安装、ColorOS 失败及中断回执、真实模型服务和跨设备复用仍按独立验收项跟踪。 |
 | Sprint 2 | 本地 ZIP 预检、启用/停用、版本审查、回退和卸载已接入。ClawHub 与 GitHub 下载进入同一 ZIP 审核。Android 15 模拟器已从 ClawHub 在线获取固定版本，审核并启用后由 Harness 读取，停用后再次不可见。OPPO 已完成 ClawHub 在线获取和自有 GitHub 固定提交导入、启用、Harness 加载及冷启动受限回归。应用详情可发现已启用的 Recipe，精确匹配时可进入 Harness 审批流程。独立候选已复验本地 Skill 实际读取及 ZIP 脚本审批后执行。 | 继续扩展受管 Recipe 类型和候选版本重新分析。E08 已在独立非调试候选复验。 |
-| Sprint 3 | 本地 Skill/Recipe 草稿、编辑、逐文件预览、敏感扫描和 ZIP 导出已接入，有 OPPO 阶段证据。发布相关代码及本地预检证据保留。 | 先完成 OPPO → Pad 5 本地 ZIP 跨真机复用。作者授权、公开发布和公开版本获取按最新范围延期，恢复时见[设备码与发布验收](#sprint-3-clawhub-设备码授权)。 |
+| Sprint 3 | OPPO 重新导出已验收任务的 Skill/Recipe，Pad 5 通过系统文件选择器审核、启用、Harness 加载和精确匹配，独立审批、签名、首次系统安装和双包效果均通过；冷启动保留任务与 Skill 状态，停用后 Harness 不再读取。[双真机本地复用](#oppo--pad-5-本地-zip-复用) | 本轮本地双真机复用通过。作者授权、公开发布和公开版本获取按最新范围延期，恢复时见[设备码与发布验收](#sprint-3-clawhub-设备码授权)。 |
 | 公开内测 DoD | F10 已接入监督模式、固定诊断命令、已启用 ZIP Skill 的脚本，以及受管 ToolRuntime 的手输和模型命令逐次审批。F11 已在 OPPO 验证脱敏任务阶段、安装回执和操作日志导出，以及当前 AppForge 操作诊断的确认清理。E01–E10、现有设备证据及第 11 节的逐项状态已汇入矩阵。 | 回归最终候选三态切换及真实 DeepSeek 会话。补齐其他日志来源和兼容性缺项。工作台四项导航和 OPPO 已安装应用正向选择已验证。 |
 
 ## 当前检查点
 
+- 2026-11-18，本地双真机复用通过。OPPO 源任务 `cbeab817-9787-4345-abf2-665330ad6c19` 的组合 ZIP 与 Pad 5 导入归档逐字节一致，SHA-256 为 `34241c7091a7a63fc457f59e6871fd38480ebdaec9995861963de0ad7a1dc71d`。Pad 独立任务 `b4507be1-6900-4b91-a57b-3e3d3e9153e3` 的签名、系统安装和实际效果均通过，接收端本地证书不同于源端。没有转移 APK 改造产物、私钥、账号或运行配置。双端原版保全，详见下文记录。
 - 2026-11-18，OPPO 两个独立自有 Split 包名均复现原三成员会话取消、基础包另装。Pad 5 同一集合被其当前 MIUI 安装器在 `SDK_INT <= 34` 的分支拒绝。两者都未通过系统集合安装，不归因为用户操作。原版与共存包保全；只读调查和具体安装器版本分别留证，不改系统、不绕过确认。[E02 记录](sprint-1.md#oppo-e02-集合安装)
 - 2026-11-17，用户关闭调试后手工完成 OPPO E01，确认横幅只在原版出现。USB ADB 重连后复核同一任务 `cbeab817-9787-4345-abf2-665330ad6c19` 的审批、签名、系统安装和双包效果，原版、旧共存版和改名共存版摘要保持不变。见 [E01 无调试回归](standard-candidate.md#oppo-e01-无调试正式回归)。后续 OPPO 只用 USB ADB，不启用无线调试，不使用模拟器。
 - 2026-11-10，OPPO 从列表选中自有广告原版，经批准、改造和签名到达 `READY_TO_INSTALL`，通过 ColorOS 系统取消安装与首次安装。原版和旧共存版摘要保持一致，同一任务的安装、摘要、回执和双包效果均已核对，任务日志包含 `EFFECT_PASSED`。[首次安装证据](standard-candidate.md#oppo-e01-同一产物首次安装)
@@ -150,6 +151,16 @@
 - 2026-11-10，OPPO `3bf35552` 从 E01 任务 `c75f899b-e212-4bf7-bbcc-b339a2b5ce61` 生成组合草稿。该任务的已安装产物 SHA-256 为 `a81af61cf00aa2288d6bc3b5572fb34fbdd16fba5934202c4b73ea14fc891cb3`，效果回执为 `EFFECT_PASSED`。在 Android 系统选择器保存并通过 App 读回校验后，将新文件命名为 `Download/AppForge-E01-verified-recipe.zip`。宿主拉取后逐字节比较，确认与上面独立模拟器实际复用的归档相同。原版、既有改造包、本次并存包和 AppForge 候选的已安装 APK 摘要均与导出前一致。[同一任务的安装与效果记录](standard-candidate.md#oppo-e01-同一产物首次安装)
 - 同一 OPPO 任务的 `appforge-owned-ad-recipe@1.0.0` 组合发布预检显示 MIT-0，ZIP SHA-256 为 `34241c7091a7a63fc457f59e6871fd38480ebdaec9995861963de0ad7a1dc71d`，`SKILL.md` 为 `929058737edc0509cd55ff4b45ccba66a246868b429d00aa6bcfd432ddf10e6b`，Recipe 为 `f87b6f1d87239b40a79312d46027b51c0d20419a9f3f096479d10339c0bcf04f`。三项均与归档实测摘要一致。宿主逐字段核对 Recipe 的原包身份、审批资源改动及安装效果回执。此次停在本地预检，账号和公开发布步骤仍待执行。本地证据在 `build/appforge/split-snapshot/oppo-e01/device-install/`。
 - 2026-11-17，按源任务 `c75f899b-e212-4bf7-bbcc-b339a2b5ce61` 的效果回执复验上述两文件归档和自有原版。两份待发布文件的实际摘要、Recipe 的原版完整摘要、签名及版本均匹配。后续两台真机流程使用这份明确的发布范围；接收端另装同摘要的自有原版，从 ClawHub 匿名获取 Skill/Recipe，并使用接收端本地签名。清单在 `build/appforge/sprint3-release-metadata-20261117/e07-reviewed-input.json`，未登录或提交。
+
+### OPPO → Pad 5 本地 ZIP 复用
+
+- 2026-11-18，按用户延期发布的决定，通过 USB 准备文件并驱动 UI，不使用模拟器、ClawHub 作者账号或公开发布。源 OPPO 为非调试候选 `15a171fa79472d2e9bbc960ce1b838e5830482be93926d9369349daeafce2f8d`；接收端 Pad 5 / Android 13 / API 33 为非调试候选 `3425e4bb6136a4c46897886ccef72d150a0d24f29d6468ec5ceedc3a8a5634a6`。两端受管 Recipe 实现一致，候选差异为后续设备码响应校验修复。
+- 从 OPPO 已验证任务 `cbeab817-9787-4345-abf2-665330ad6c19` 的草稿重新选择「Skill 和 Recipe」。本地扫描后经系统保存并读回，导出 ZIP SHA-256 为 `34241c7091a7a63fc457f59e6871fd38480ebdaec9995861963de0ad7a1dc71d`。归档仅含 `SKILL.md` 和 `recipes/owned-fixture-ad-off.json`，Recipe 绑定原版摘要、原版证书与 `EFFECT_PASSED`。ADB 转移同一文件到 Pad，摘要未变；源端产物 APK、密钥、用户配置及日志未加入 ZIP。
+- Pad 经 Android 系统选择器导入，审核同一摘要，先保存停用，再显式启用，Harness 返回 `APPFORGE_SKILL_ZIP_LOADED`。MIUI 初始限制应用列表，用户在系统设置允许后，从「应用 → 已安装应用」选中自有原版，发现页显示 `appforge-owned-ad-recipe` 精确匹配及同一 ZIP 摘要。
+- 接收端独立任务为 `b4507be1-6900-4b91-a57b-3e3d3e9153e3`。计划将 `fixture_ad_enabled: true → false` 并使用共存包名，批准摘要 `7b96ee4bab56d78afe4c46ed15ab0e8bb56fdad98f0179c1cd331b1742ce5ac7`。用户在 MIUI 安装风险页继续后，系统于 10:04:50 首次安装共存版。安装件与本次签名产物 SHA-256 均为 `50b17d9a055878c7d369f5bd3b9803f0666b46ccb85a4e534755b0d142ed451c`，本地证书 SHA-256 为 `ac4e9d1774f43785daaacc0c691ab5d32a93f77b5c946122904dc84a8ad968f5`，不同于 OPPO 源端证书。
+- 宿主独立检查 v2 签名、16 KiB 对齐、广告资源为 `false` 且 DEX 与原版相同。分别冷启动两包，均显示 `AppForge article`，仅原版显示 `Sponsored fixture banner`，并在接收端同一安装回执保存观察。经系统选择器导出的脱敏日志 SHA-256 为 `4892142a729d9450fed8afad9f5bbea4ad5d80c51175c791b3508a42b45efbf1`，预览、App 读回与宿主相同。独立核对其中 Skill ZIP 版本、已安装来源、审批摘要、四阶段、首次安装摘要与 `EFFECT_PASSED` 均属于接收端新任务。
+- 双端候选、原版和 OPPO 既有去广告共存包摘要均与本轮验前一致。证据在 `build/appforge/phone-to-pad-local-20261118/`，`verify-local-reuse.py` 复核源 ZIP、任务 JSON、安装件及保全基线。这证明本地双真机复用，公开发布和匿名获取仍按延期记录。
+- 接收端正常退出完全访问后冷启动，从受限页重开同一任务，安装摘要和两项效果通过记录均保留。重新显式开启完全访问后，已启用 Skill 再次返回 `APPFORGE_SKILL_ZIP_LOADED`；停用后返回 `APPFORGE_SKILL_ZIP_ABSENT`。重启前后的 Package Manager 安装件更新时间、首次安装时间及来源相同，没有重复安装。最终退出回受限模式并停用测试 Skill；再次运行独立复核，双端既有 APK 摘要均不变。
 
 ### 改名 Recipe 的离线复用
 
