@@ -427,6 +427,11 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
   @Override
   public void onStart() {
     if ("style".equals(args.getString("mode"))
+        && "appforge-apkset-limit".equals(args.getString("scene"))) {
+      apkSetLimitStyle();
+      return;
+    }
+    if ("style".equals(args.getString("mode"))
         && "appforge-draft-model".equals(args.getString("scene"))) {
       draftModelStyle();
       return;
@@ -830,6 +835,85 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
       }); } catch (Exception ignored) {}
     }
     finish("PASS".equals(result.getString("result")) ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+  }
+
+  /** 直接运行集合安装页，只读本机安装器元数据，不提交会话。 */
+  private void apkSetLimitStyle() {
+    var result = new Bundle();
+    String language = new ConfigStore(getTargetContext()).getUiLanguagePreference();
+    int night = AppCompatDelegate.getDefaultNightMode();
+    Activity screen = null;
+    folder = new File(getTargetContext().getCacheDir(), "layout-audit-apkset-limit"); folder.mkdirs();
+    try {
+      require(getTargetContext().getPackageName().endsWith(".appforge.layoutaudit"), "集合布局必须使用独立审计身份");
+      var limit = new com.deepseekharness.app.appforge.AppForgeApkSetInstaller(getTargetContext()).installationLimit();
+      require(limit != com.deepseekharness.app.util.AppForgeApkSetCompatibility.Limit.NONE, "当前设备未命中实测安装器限制");
+      var backend = new com.deepseekharness.app.appforge.AppForgeApkSetInstaller(getTargetContext());
+      int sessions = getTargetContext().getPackageManager().getPackageInstaller().getMySessions().size();
+      com.deepseekharness.app.core.AppForgeAccess.confirmFullAccess(getTargetContext());
+      try {
+        requireUnsupported(() -> { backend.submit(null, null); return null; });
+        requireUnsupported(backend::takeConfirmation);
+        require(sessions == getTargetContext().getPackageManager().getPackageInstaller().getMySessions().size(),
+            "被拒调用创建了安装会话");
+      } finally { com.deepseekharness.app.core.AppForgeAccess.restrict(getTargetContext()).get(10, java.util.concurrent.TimeUnit.SECONDS); }
+      for (String lang : new String[] {"zh", "en"}) for (boolean dark : new boolean[] {false, true}) {
+        ui(() -> { LanguageController.select(getTargetContext(), lang);
+          AppCompatDelegate.setDefaultNightMode(dark ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO); });
+        for (float font : new float[] {1f, 1.3f}) {
+          width = 320; height = 400; scale = font;
+          screen = startActivitySync(new Intent(getTargetContext(), AppForgeApkSetAuditActivity.class)
+              .setAction("layout." + System.nanoTime()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+          var host = screen;
+          require(Math.abs(host.getResources().getConfiguration().fontScale - font) < .01, "字体倍率未应用");
+          require(host.getResources().getConfiguration().getLocales().get(0).getLanguage().equals(lang), "语言未应用");
+          require((host.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+              == (dark ? android.content.res.Configuration.UI_MODE_NIGHT_YES : android.content.res.Configuration.UI_MODE_NIGHT_NO),
+              "日夜主题未应用");
+          var content = host.findViewById(android.R.id.content);
+          ui(() -> { var params = content.getLayoutParams();
+            params.width = Math.round(320 * host.getResources().getDisplayMetrics().density);
+            params.height = Math.round(400 * host.getResources().getDisplayMetrics().density);
+            content.setLayoutParams(params); });
+          waitForIdleSync();
+          String name = lang + "-" + dark + "-font" + font;
+          ui(() -> { painted.clear(); audit(content, name); });
+          var buttons = new ArrayList<android.widget.Button>();
+          ui(() -> collectButtons(content, buttons));
+          require(buttons.size() == 4, "集合页操作数变化");
+          require(!buttons.get(1).isEnabled() && !buttons.get(2).isEnabled(), "不兼容安装器操作未禁用");
+          for (var button : buttons) {
+            ui(() -> button.requestRectangleOnScreen(new Rect(0, 0, button.getWidth(), button.getHeight()), true));
+            waitForIdleSync();
+            ui(() -> { var visible = new Rect(); require(button.getGlobalVisibleRect(visible)
+                && visible.height() >= button.getHeight(), "集合按钮无法完整滚动到"); });
+          }
+          save(content, name); ui(host::finish); screen = null;
+        }
+      }
+      require(failures.isEmpty(), String.join("\n", failures));
+      result.putString("result", "PASS");
+      result.putString("coverage", "8 profiles; actual " + limit + "; native submit/confirm blocked in FULL, no new session; zh/en, light/dark, 320x400, font 1/1.3; checks=" + checks);
+    } catch (Throwable error) { result.putString("result", "FAIL: " + android.util.Log.getStackTraceString(error)); }
+    finally {
+      var host = screen;
+      try { ui(() -> { if (host != null) host.finish(); LanguageController.select(getTargetContext(), language);
+        AppCompatDelegate.setDefaultNightMode(night); }); } catch (Exception ignored) {}
+    }
+    finish("PASS".equals(result.getString("result")) ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+  }
+
+  private static void collectButtons(View view, List<android.widget.Button> result) {
+    if (view instanceof android.widget.Button button) result.add(button);
+    if (view instanceof ViewGroup group)
+      for (int i = 0; i < group.getChildCount(); i++) collectButtons(group.getChildAt(i), result);
+  }
+
+  private void requireUnsupported(java.util.concurrent.Callable<?> action) throws Exception {
+    try { action.call(); throw new AssertionError("后端未拒绝不兼容安装器"); }
+    catch (java.io.IOException expected) {
+      require("APPFORGE_APKSET_INSTALLER_UNSUPPORTED".equals(expected.getMessage()), "拦截原因不属于安装器限制");
+    }
   }
 
   /** 独立审计身份运行实际表单，只显示合成状态，不读写用户凭据或启动运行时。 */

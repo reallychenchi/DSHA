@@ -322,3 +322,7 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - OPPO `3bf35552` 安装 `AppForge-Sprint1-LocalApk-v2.apk`，设备和候选 SHA-256 均为 `7213a1991602c611cc9ead4b3e743178a384f8ed1cc07607afaee6819bbdad1b`。62 项定向 JVM 测试通过。
 - 通过系统文件选择器导入签名有效、资源值为 `false` 的自有夹具。Android 显示「分析已停止。目标广告资源缺失或与配方不匹配。」任务 `72df769b-2031-4a71-b99d-1fe2e0efe4b9` 持久化 `ANALYZING → FAILED`，错误码为 `APPFORGE_HARNESS_ANALYZE_RECIPE_MISMATCH`，无签名输出。选择 APK 集合时，界面提示仅支持单 APK。
 - 通过同一文件入口导入原版逐字节副本，经审批后任务 `1db002d4-75c9-4c13-a24b-ff8e22b7d44d` 达到 `READY_TO_INSTALL`，签名产物 SHA-256 为 `20ece2dce31a0d6210308b171012e6e8da34e2fbb7834c5c1d960ce8cda947dc`。两次单 APK 快照的摘要均与所选文件相同，权限为 `0400`。本轮完成至签名，已安装原版和共存包前后摘要一致，App 回到受限模式。证据位于本地 `build/appforge/sprint1-saf-import/`。
+
+### 当前候选安装器限制与确认前中断（2026-11-18）
+
+OPPO 的 target22 负向夹具最终被 ColorOS 另装为基础包，原集合会话中止；该假设不能用于证明明确失败码，未卸载该自有夹具。新候选已按实际安装器前端、版本及 API 拦截已证实不兼容的 ColorOS/MIUI 组合，保留只读预览及单 APK 流程。两台主 QA 验证有效输入下的禁用按钮；OPPO 另验证 FULL 后端直接调用拒绝及 8 组布局，Pad 独立审计安装被系统拒绝。当前 QA 的确认前中断及受限主动核对为 UNCONFIRMED 已通过，日志导出绑定原任务和实际安装件。详见[完整边界与摘要](apk-set-installer-compatibility.md)。

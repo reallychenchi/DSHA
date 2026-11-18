@@ -12,6 +12,7 @@ import com.deepseekharness.app.backup.AndroidBackupFileSystem;
 import com.deepseekharness.app.backup.BackupJson;
 import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.core.DiagnosticLog;
+import com.deepseekharness.app.util.AppForgeApkSetCompatibility;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -246,10 +247,26 @@ public final class AppForgeApkSetInstaller {
 
   private void requireInstallAccess() throws IOException {
     requireAccess();
+    if (installationLimit() != AppForgeApkSetCompatibility.Limit.NONE)
+      throw new IOException("APPFORGE_APKSET_INSTALLER_UNSUPPORTED");
     if (!context.getPackageManager().canRequestPackageInstalls())
       throw new IOException("APPFORGE_APKSET_SOURCE_PERMISSION");
     if (context.checkSelfPermission("android.permission.INSTALL_PACKAGES") == PackageManager.PERMISSION_GRANTED)
       throw new IOException("APPFORGE_APKSET_PRIVILEGED_INSTALL");
+  }
+
+  public AppForgeApkSetCompatibility.Limit installationLimit() {
+    var pm = context.getPackageManager();
+    var frontend = new Intent(AppForgeApkSetCompatibility.CONFIRM_INSTALL).resolveActivity(pm);
+    return AppForgeApkSetCompatibility.limit(Build.VERSION.SDK_INT,
+        frontend == null ? "" : frontend.getPackageName(),
+        installerVersion(AppForgeApkSetCompatibility.COLOROS_INSTALLER),
+        installerVersion(AppForgeApkSetCompatibility.MIUI_INSTALLER));
+  }
+
+  private long installerVersion(String name) {
+    try { return context.getPackageManager().getPackageInfo(name, 0).getLongVersionCode(); }
+    catch (PackageManager.NameNotFoundException absent) { return -1; }
   }
 
   private static void requireAccess() throws IOException {

@@ -18,13 +18,14 @@ import com.deepseekharness.app.appforge.AppForgeApkStore;
 import com.deepseekharness.app.core.AppForgeAccess;
 import com.deepseekharness.app.core.DiagnosticLog;
 import com.deepseekharness.app.util.UiText;
+import com.deepseekharness.app.util.AppForgeApkSetCompatibility;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 
 @RequiresApi(30)
-public final class AppForgeApkSetInstallActivity extends AppCompatActivity {
+public class AppForgeApkSetInstallActivity extends AppCompatActivity {
   private final Handler handler = new Handler(Looper.getMainLooper());
   private final Runnable poll = this::refresh;
   private AppForgeApkSetInstaller installer;
@@ -106,7 +107,15 @@ public final class AppForgeApkSetInstallActivity extends AppCompatActivity {
     boolean pending = value != null && (value.outcome() == AppForgeApkSetInstaller.Outcome.WAITING
         || value.outcome() == AppForgeApkSetInstaller.Outcome.PENDING);
     boolean full = AppForgeAccess.allowsWorkbench();
+    var limit = installer.installationLimit();
     var text = new StringBuilder(t("APK 集合安装", "APK set installation"));
+    if (limit != AppForgeApkSetCompatibility.Limit.NONE) {
+      text.append("\n\n").append(limit == AppForgeApkSetCompatibility.Limit.COLOROS_BASE_ONLY
+          ? t("当前 ColorOS 安装器版本会把集合改成仅安装基础包，本版本在此设备上禁止集合安装。仍可预览集合；已安装应用可从应用列表只读提取。单 APK 安装不受影响。",
+              "This ColorOS installer version replaces a set with a base-only installation. APK set installation is blocked on this device. Set preview, extraction of installed apps and single APK installation remain available.")
+          : t("当前 MIUI 安装器版本拒绝此 Android 版本的集合安装，本版本在此设备上禁止提交集合。仍可预览集合；已安装应用可从应用列表只读提取。单 APK 安装不受影响。",
+              "This MIUI installer version rejects APK set sessions on this Android version. Set submission is blocked on this device. Set preview, extraction of installed apps and single APK installation remain available."));
+    }
     if (preview != null) {
       var identity = preview.identity();
       text.append("\n\n").append(identity.packageName()).append(" · ").append(identity.versionCode())
@@ -122,8 +131,8 @@ public final class AppForgeApkSetInstallActivity extends AppCompatActivity {
     }
     if (!android.text.TextUtils.equals(details.getText(), text)) details.setText(text);
     choose.setEnabled(full && !pending);
-    submit.setEnabled(full && !pending && preview != null);
-    confirm.setEnabled(full && pending && value.canConfirm());
+    submit.setEnabled(full && limit == AppForgeApkSetCompatibility.Limit.NONE && !pending && preview != null);
+    confirm.setEnabled(full && limit == AppForgeApkSetCompatibility.Limit.NONE && pending && value.canConfirm());
     abandon.setEnabled(pending);
     handler.removeCallbacks(poll);
     if (resumed && pending) handler.postDelayed(poll, 800);
