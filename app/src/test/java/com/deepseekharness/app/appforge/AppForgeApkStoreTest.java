@@ -37,6 +37,7 @@ public class AppForgeApkStoreTest {
     byte[] bytes = Files.readAllBytes(original);
     Path tasks = temporary.newFolder().toPath();
     var source = source(original, 0, 1);
+    long started = System.currentTimeMillis();
     var receipt = new AppForgeApkStore(tasks).extract(() -> source);
     Path task = tasks.resolve(receipt.taskId().toString());
     Path copy = task.resolve("input/base.apk");
@@ -47,6 +48,8 @@ public class AppForgeApkStoreTest {
     else assertFalse(Files.isWritable(copy));
     assertEquals(BackupArchive.hex(AppForgeAppInventory.sha256().digest(bytes)), receipt.sha256());
     var metadata = new JSONObject(Files.readString(task.resolve("task.json")));
+    assertTrue(metadata.getLong(AppForgeApkStore.CREATED_AT) >= started);
+    assertTrue(metadata.getLong(AppForgeApkStore.CREATED_AT) <= System.currentTimeMillis());
     assertEquals("EXTRACTED", metadata.getString("state"));
     assertEquals("installed", metadata.getString("origin"));
     assertEquals(receipt.sha256(), metadata.getString("sha256"));

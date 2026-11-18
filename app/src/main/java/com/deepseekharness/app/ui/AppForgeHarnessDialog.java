@@ -42,6 +42,11 @@ final class AppForgeHarnessDialog {
       case "READY_TO_INSTALL" -> UiText.choose("已签名", "Signed");
       case "ANALYZING" -> UiText.choose("正在分析", "Analyzing");
       case "BUILDING" -> UiText.choose("正在构建", "Building");
+      case "CREATED", "EXTRACTED" -> UiText.choose("输入已提取", "Input extracted");
+      case "PLAN_READY" -> UiText.choose("计划待审批", "Plan awaiting approval");
+      case "APPROVED", "PATCHING" -> UiText.choose("正在修改", "Patching");
+      case "SIGNING" -> UiText.choose("正在签名", "Signing");
+      case "VERIFIED" -> UiText.choose("产物已校验", "Artifact verified");
       default -> task.phase();
     };
   }

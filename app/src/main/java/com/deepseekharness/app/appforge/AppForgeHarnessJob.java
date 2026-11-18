@@ -285,7 +285,9 @@ public final class AppForgeHarnessJob {
           : AppForgeHarnessHistory.archiveVersion(choice.version().sha());
       var receipt = snapshot.call();
       synchronized (AppForgeHarnessJob.class) {
-        history().begin(receipt.taskId(), receipt.sha256(), name, version);
+        var source = AppForgeApkStore.boundMetadata(task(receipt.taskId()), receipt.taskId(), receipt.sha256());
+        history().beginDetailed(receipt.taskId(), receipt.sha256(), name, version,
+            com.deepseekharness.app.backup.BackupJson.number(source, AppForgeApkStore.CREATED_AT));
       }
       tracked = receipt.taskId();
       cancellation.check();
@@ -327,7 +329,7 @@ public final class AppForgeHarnessJob {
       verifyPlan(plan);
       cancellation.seal();
       synchronized (AppForgeHarnessJob.class) {
-        record(tracked, Phase.REVIEW, "", digest);
+        record(tracked, Phase.PLAN_READY, "", digest);
         pendingReviews.add(tracked);
       }
       return plan;
@@ -386,7 +388,6 @@ public final class AppForgeHarnessJob {
       synchronized (AppForgeHarnessJob.class) {
         current = requireReview(plan);
         pendingReviews.remove(plan.taskId());
-        record(plan.taskId(), Phase.BUILDING, "", "");
       }
       tracked = plan.taskId();
       cancellation.check();
@@ -398,15 +399,19 @@ public final class AppForgeHarnessJob {
       Path dir = Files.createDirectory(task(plan.taskId()).resolve(OUTPUT_DIR));
       Files.write(dir.resolve(APPROVED_PLAN), approvedPlan, StandardOpenOption.CREATE_NEW);
       decide(plan, "APPROVED");
+      record(tracked, Phase.APPROVED, "", "");
       cancellation.step = Step.REBUILD;
       JSONObject result = invoke("build", plan.runId(), plan.inputSha(), plan.digest(), plan.choice(), null,
-          plan.replannedFrom(), plan.change(), cancellation);
+          plan.replannedFrom(), plan.change(), cancellation, tracked);
+      if (history().read(tracked).latest().phase() != Phase.BUILDING)
+        throw new IOException("APPFORGE_HARNESS_PROGRESS_MISSING");
       Path unsigned = work(plan.runId()).resolve("rebuilt.apk");
       if (!plan.digest().equals(result.getString("approval"))
           || !hash(unsigned).equals(result.getString("unsignedSha")))
         throw new IOException("APPFORGE_HARNESS_ARTIFACT_MISMATCH");
       cancellation.seal();
       cancellation.step = Step.SIGN_AND_VERIFY;
+      record(tracked, Phase.SIGNING, "", "");
       Path staged = dir.resolve("unsigned.apk");
       Files.copy(unsigned, staged);
       if (!hash(staged).equals(result.getString("unsignedSha")))
@@ -416,6 +421,7 @@ public final class AppForgeHarnessJob {
       var signature = new AppForgeSigning(context).signHarnessVariant(staged, signed, target);
       String sha = signature.apkSha256();
       verifySource(plan.taskId(), plan.inputSha());
+      record(tracked, Phase.VERIFIED, "", "");
       Files.write(dir.resolve("signed.sha256"), sha.getBytes(StandardCharsets.UTF_8),
           StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
       synchronized (AppForgeHarnessJob.class) {
@@ -455,7 +461,7 @@ public final class AppForgeHarnessJob {
 
   private AppForgeHarnessHistory.Task requireReview(Plan plan) throws IOException {
     var current = history().read(plan.taskId());
-    if (!pendingReviews.contains(plan.taskId()) || current == null || current.latest().phase() != Phase.REVIEW
+    if (!pendingReviews.contains(plan.taskId()) || current == null || !current.latest().phase().review()
         || !current.latest().sha().equals(plan.digest()) || !current.inputSha().equals(plan.inputSha())
         || !current.skill().equals(plan.skillName()))
       throw new IOException("APPFORGE_HARNESS_APPROVAL_MISMATCH");
@@ -487,7 +493,7 @@ public final class AppForgeHarnessJob {
               + " · " + java.time.Instant.ofEpochMilli(e.time())).collect(Collectors.toList()));
           result.add(new TaskStatus(id, task.skill(), task.skillVersion(), task.inputSha(), last.phase().name(), last.code(),
               last.phase() == Phase.READY_TO_INSTALL ? last.sha() : "", last.time(), timeline,
-              task.events().stream().anyMatch(event -> event.phase() == Phase.BUILDING)));
+              task.events().stream().anyMatch(event -> event.phase() == Phase.BUILDING || event.phase() == Phase.APPROVED)));
         }
       }
       result.sort(java.util.Comparator.comparingLong(TaskStatus::updatedAt).reversed());
@@ -504,8 +510,8 @@ public final class AppForgeHarnessJob {
   }
 
   static Phase recoverPhase(Path path, AppForgeHarnessHistory.Event last, boolean liveReview) throws IOException {
-    if (last.phase() == Phase.ANALYZING || last.phase() == Phase.BUILDING) return Phase.INTERRUPTED;
-    if (last.phase() != Phase.REVIEW) return null;
+    if (!last.phase().active()) return null;
+    if (!last.phase().review()) return Phase.INTERRUPTED;
     Path decision = path.resolve(DECISION);
     if (Files.isRegularFile(decision, LinkOption.NOFOLLOW_LINKS)
         && Files.size(decision) <= 128 && ("CANCELLED\n" + last.sha()).equals(Files.readString(decision)))
@@ -659,6 +665,12 @@ public final class AppForgeHarnessJob {
   private JSONObject invoke(String phase, UUID id, String inputSha, String digest,
       AppForgeRecipeDiscovery.Choice choice, ModelInput model, UUID previous, Change change,
       Cancellation cancellation) throws Exception {
+    return invoke(phase, id, inputSha, digest, choice, model, previous, change, cancellation, null);
+  }
+
+  private JSONObject invoke(String phase, UUID id, String inputSha, String digest,
+      AppForgeRecipeDiscovery.Choice choice, ModelInput model, UUID previous, Change change,
+      Cancellation cancellation, UUID tracked) throws Exception {
     String directory = "/root/" + JOBS + "/" + id;
     String command = REPLAN_OF + "=" + ShellQuote.arg(previous == null ? "" : previous.toString()) + " "
         + "APPFORGE_FIXTURE_CHANGE=" + (change == Change.LABEL ? "label " : "ad ")
@@ -678,11 +690,17 @@ public final class AppForgeHarnessJob {
     BoundedProcessRunner.Result process;
     cancellation.enterGuest();
     try {
-      process = model == null ? proot.execAndReadWithProotResult(command, 150_000)
+      process = model == null ? (tracked == null ? proot.execAndReadWithProotResult(command, 150_000)
+          : proot.execAndReadWithProotResult(command, 150_000, Map.of(), line -> {
+            try { progress(tracked, line); }
+            catch (IOException failure) { throw new java.io.UncheckedIOException(failure); }
+          }))
           : proot.execAndReadWithProotResult(MODEL_KEY + "=\"$" + MODEL_KEY + "\" "
                   + MODEL_REQUEST + "=\"$" + MODEL_REQUEST + "\" "
                   + MODEL_REPLANS + "=" + model.replans() + " " + command,
               150_000, Map.of(MODEL_KEY, model.apiKey(), MODEL_REQUEST, model.request()));
+    } catch (java.io.UncheckedIOException failure) {
+      throw failure.getCause();
     } catch (InterruptedException interrupted) {
       cancellation.check();
       throw interrupted;
@@ -696,6 +714,21 @@ public final class AppForgeHarnessJob {
     var json = new JSONObject(lines[0].substring(MARKER.length()));
     if (!phase.equals(json.optString("phase"))) throw new IOException("APPFORGE_HARNESS_RECEIPT_MISMATCH");
     return json;
+  }
+
+  private void progress(UUID task, String line) throws IOException {
+    Phase phase = progressPhase(line);
+    if (phase != null) record(task, phase, "", "");
+  }
+
+  static Phase progressPhase(String line) throws IOException {
+    String marker = "APPFORGE_HARNESS_STAGE ";
+    if (!line.startsWith(marker)) return null;
+    return switch (line.substring(marker.length())) {
+      case "PATCHING" -> Phase.PATCHING;
+      case "BUILDING" -> Phase.BUILDING;
+      default -> throw new IOException("APPFORGE_HARNESS_PROGRESS_INVALID");
+    };
   }
 
   static String requireGuestOutput(BoundedProcessRunner.Result result, String phase) throws IOException {

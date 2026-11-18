@@ -143,7 +143,7 @@ public final class AppForgeTaskLog {
 
   static Map<String, ?> approvedPlan(BackupFileSystem fs, File taskDir,
       AppForgeHarnessHistory.Task task) {
-    if (task.events().stream().noneMatch(event -> event.phase() == Phase.BUILDING)) return Map.of();
+    if (task.events().stream().noneMatch(event -> event.phase() == Phase.BUILDING || event.phase() == Phase.APPROVED)) return Map.of();
     try {
       File output = fs.child(taskDir, AppForgeHarnessJob.OUTPUT_DIR);
       if (fs.stat(output).type.equals("MISSING")) return Map.of();
@@ -162,7 +162,7 @@ public final class AppForgeTaskLog {
       var change = AppForgeHarnessJob.Change.LABEL.recipe.equals(recipe)
           ? AppForgeHarnessJob.Change.LABEL : AppForgeHarnessJob.Change.AD;
       if (!("APPROVED\n" + digest).equals(decision)
-          || task.events().stream().noneMatch(event -> event.phase() == Phase.REVIEW
+          || task.events().stream().noneMatch(event -> event.phase().review()
               && digest.equals(event.sha()))
           || !task.inputSha().equals(plan.get("inputSha")) || !task.skill().equals(plan.get("skill"))
           || !AppForgeHarnessJob.SOURCE.equals(plan.get("sourcePackage"))

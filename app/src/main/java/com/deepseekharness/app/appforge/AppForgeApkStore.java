@@ -46,6 +46,7 @@ public final class AppForgeApkStore {
   private static final int MAX_MANIFEST_BYTES = 1024 * 1024;
   private static final long MAX_ARCHIVE_CONTENT_BYTES = 128L * 1024 * 1024;
   static final String NATIVE_LIBRARY_ABIS = "nativeLibraryAbis";
+  static final String CREATED_AT = "createdAtMs";
   private static final String ABI_NAME = "[a-z0-9][a-z0-9_-]{0,31}";
   private static final Pattern JNI_LIBRARY = Pattern.compile("lib/(" + ABI_NAME + ")/lib[^/\\\\]+\\.so");
   public record SplitReceipt(String name, String file, String sha256, long bytes) {}
@@ -150,6 +151,7 @@ public final class AppForgeApkStore {
     for (var split : source.splits()) snapshotBytes = Math.addExact(snapshotBytes, Files.size(split.apk().toPath()));
     if (availableBytes.applyAsLong(tasks) < snapshotBytes) throw new IOException(STORAGE_INSUFFICIENT);
     Path stage = Files.createDirectory(tasks.resolve(".staging-" + id));
+    long createdAt = System.currentTimeMillis();
     Path input = stage.resolve("input");
     Path apk = input.resolve("base.apk");
     Path manifest = stage.resolve("task.json");
@@ -168,7 +170,7 @@ public final class AppForgeApkStore {
         splits.add(new SplitReceipt(split.name(), "input/" + file, copy.sha(), copy.bytes()));
       }
       var receipt = new Receipt(id, source.entry().packageName(), base.sha(), base.bytes(), List.copyOf(splits));
-      publish(stage, apk, manifest, receipt, source, INSTALLED, sources);
+      publish(stage, apk, manifest, receipt, source, INSTALLED, sources, createdAt);
       return receipt;
     } catch (IOException | RuntimeException failure) {
       for (Path split : createdSplits) cleanup(failure, split);
@@ -210,6 +212,7 @@ public final class AppForgeApkStore {
     UUID id = UUID.randomUUID();
     Files.createDirectories(tasks);
     Path stage = Files.createDirectory(tasks.resolve(".staging-" + id));
+    long createdAt = System.currentTimeMillis();
     Path input = stage.resolve("input");
     Path apk = input.resolve("base.apk");
     Path manifest = stage.resolve("task.json");
@@ -218,7 +221,7 @@ public final class AppForgeApkStore {
       var copy = copyDocument(context, uri, apk, maxBytes, cancellation);
       var source = documentSource(context, apk, cancellation);
       var receipt = new Receipt(id, source.entry().packageName(), copy.sha(), copy.bytes(), List.of());
-      publish(stage, apk, manifest, receipt, source, IMPORTED, null);
+      publish(stage, apk, manifest, receipt, source, IMPORTED, null, createdAt);
       return receipt;
     } catch (Exception failure) {
       cleanup(failure, manifest, apk, input, stage);
@@ -260,9 +263,9 @@ public final class AppForgeApkStore {
   }
 
   private void publish(Path stage, Path apk, Path manifest, Receipt receipt,
-      AppForgeAppInventory.Source source, String origin, SourceReader installed) throws IOException {
+      AppForgeAppInventory.Source source, String origin, SourceReader installed, long createdAt) throws IOException {
     if (!apk.toFile().setReadOnly()) throw new IOException("APPFORGE_INPUT_READ_ONLY_FAILED");
-    byte[] record = metadata(stage, apk, receipt, source, origin).getBytes(StandardCharsets.UTF_8);
+    byte[] record = metadata(stage, apk, receipt, source, origin, createdAt).getBytes(StandardCharsets.UTF_8);
     if (record.length > METADATA_LIMIT) throw new IOException("APPFORGE_TASK_METADATA");
     try (var output = new FileOutputStream(manifest.toFile())) {
       output.write(record);
@@ -388,13 +391,14 @@ public final class AppForgeApkStore {
   }
 
   private static String metadata(Path stage, Path apk, Receipt receipt,
-      AppForgeAppInventory.Source source, String origin) throws IOException {
+      AppForgeAppInventory.Source source, String origin, long createdAt) throws IOException {
     var entry = source.entry();
     try {
       var metadata = new JSONObject()
           .put("schemaVersion", 1)
           .put("taskId", receipt.taskId().toString())
           .put("state", "EXTRACTED")
+          .put(CREATED_AT, createdAt)
           .put("origin", origin)
           .put("packageName", receipt.packageName())
           .put("versionCode", entry.versionCode())

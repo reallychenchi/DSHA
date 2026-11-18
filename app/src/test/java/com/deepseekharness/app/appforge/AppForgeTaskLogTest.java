@@ -180,6 +180,38 @@ public class AppForgeTaskLogTest {
   }
 
   @Test
+  public void detailedPatchFailureKeepsApprovedPlanAndActualStagesWithoutSigningSuccess() throws Exception {
+    UUID task = UUID.randomUUID();
+    var dir = temp.newFolder(task.toString());
+    var fs = new JvmBackupFileSystem();
+    var history = new AppForgeHarnessHistory(fs, temp.getRoot());
+    byte[] bytes = BackupJson.write(Map.of(
+        "inputSha", INPUT, "skill", "apk-ad-removal", "recipe", AppForgeHarnessJob.RECIPE,
+        "sourcePackage", AppForgeHarnessJob.SOURCE, "targetPackage", AppForgeHarnessJob.STANDARD_TARGET,
+        "resource", AppForgeHarnessJob.AD_RESOURCE, "before", true, "after", false), 4096);
+    String digest = AppForgeFixturePatch.digest(bytes);
+    var output = Files.createDirectory(dir.toPath().resolve(AppForgeHarnessJob.OUTPUT_DIR));
+    Files.write(output.resolve(AppForgeHarnessJob.APPROVED_PLAN), bytes);
+    Files.writeString(dir.toPath().resolve(AppForgeHarnessJob.DECISION), "APPROVED\n" + digest);
+    history.beginDetailed(task, INPUT, "apk-ad-removal", VERSION, 100);
+    history.advance(task, Phase.PLAN_READY, "", digest);
+    assertTrue(AppForgeTaskLog.approvedPlan(fs, dir, history.read(task)).isEmpty());
+    history.advance(task, Phase.APPROVED, "", "");
+    assertEquals(digest, AppForgeTaskLog.approvedPlan(fs, dir, history.read(task)).get("sha256"));
+    history.advance(task, Phase.PATCHING, "", "");
+    history.advance(task, Phase.FAILED, AppForgeHarnessJob.BUILD_PATCH_WRITE_FAILED, "");
+    var failed = history.read(task);
+    var report = AppForgeTaskLog.encode(failed, List.of(), SOURCE, AppForgeTaskLog.approvedPlan(fs, dir, failed));
+    var fields = BackupJson.read(report.bytes(), 16384);
+    assertEquals("FAILED", fields.get("phase"));
+    assertTrue(report.canExportRecovery());
+    assertEquals(digest, ((Map<?, ?>) fields.get("approvedPlan")).get("sha256"));
+    assertFalse(fields.containsKey("output"));
+    assertTrue(new String(report.bytes(), StandardCharsets.UTF_8).contains("PATCHING"));
+    assertFalse(new String(report.bytes(), StandardCharsets.UTF_8).contains("SIGNING"));
+  }
+
+  @Test
   public void failedTaskExportsStableCodeWithoutAnInstallAttempt() throws Exception {
     UUID task = UUID.randomUUID();
     temp.newFolder(task.toString());

@@ -24,17 +24,29 @@ final class AppForgeHarnessHistory {
   private final File tasks;
 
   enum Phase {
-    ANALYZING, REVIEW, BUILDING, READY_TO_INSTALL, CANCELLED, FAILED, INTERRUPTED;
+    CREATED, EXTRACTED, ANALYZING, PLAN_READY, APPROVED, PATCHING, BUILDING, SIGNING,
+    VERIFIED, REVIEW, READY_TO_INSTALL, CANCELLED, FAILED, INTERRUPTED;
+
+    boolean review() { return this == REVIEW || this == PLAN_READY; }
+
+    boolean active() {
+      return this != READY_TO_INSTALL && this != CANCELLED && this != FAILED && this != INTERRUPTED;
+    }
 
     boolean follows(Phase previous) {
       return switch (this) {
-        case ANALYZING -> previous == null;
+        case CREATED -> previous == null;
+        case EXTRACTED -> previous == CREATED;
+        case ANALYZING -> previous == null || previous == EXTRACTED;
+        case PLAN_READY -> previous == ANALYZING;
+        case APPROVED -> previous == PLAN_READY;
+        case PATCHING -> previous == APPROVED;
+        case SIGNING -> previous == BUILDING;
+        case VERIFIED -> previous == SIGNING;
         case REVIEW -> previous == ANALYZING;
-        case BUILDING -> previous == REVIEW;
-        case CANCELLED -> previous == REVIEW || previous == ANALYZING || previous == BUILDING;
-        case READY_TO_INSTALL -> previous == BUILDING;
-        case FAILED -> previous == ANALYZING || previous == BUILDING;
-        case INTERRUPTED -> previous == ANALYZING || previous == REVIEW || previous == BUILDING;
+        case BUILDING -> previous == REVIEW || previous == PATCHING;
+        case READY_TO_INSTALL -> previous == BUILDING || previous == VERIFIED;
+        case CANCELLED, FAILED, INTERRUPTED -> previous != null && previous.active();
       };
     }
   }
@@ -63,10 +75,21 @@ final class AppForgeHarnessHistory {
   static String archiveVersion(String sha) { return ARCHIVE_VERSION + sha; }
 
   void begin(UUID id, String inputSha, String skill, String skillVersion) throws IOException {
+    begin(id, inputSha, skill, skillVersion, List.of(event(Phase.ANALYZING, "", "")));
+  }
+
+  /** 提取仍是原子事务；只有已校验的快照发布后，才提交其实际创建/提取记录。 */
+  void beginDetailed(UUID id, String inputSha, String skill, String skillVersion, long createdAt) throws IOException {
+    if (createdAt < 0) throw new IOException("APPFORGE_HARNESS_HISTORY");
+    begin(id, inputSha, skill, skillVersion, List.of(new Event(Phase.CREATED, createdAt, "", ""),
+        event(Phase.EXTRACTED, "", ""), event(Phase.ANALYZING, "", "")));
+  }
+
+  private void begin(UUID id, String inputSha, String skill, String skillVersion, List<Event> events) throws IOException {
     if (read(id) != null || !validSha(inputSha) || !skill.matches("[a-z0-9][a-z0-9-]{0,63}")
         || !validVersion(skillVersion))
       throw new IOException("APPFORGE_HARNESS_HISTORY");
-    write(new Task(id, inputSha, skill, skillVersion, List.of(event(Phase.ANALYZING, "", "")), null));
+    write(new Task(id, inputSha, skill, skillVersion, events, null));
   }
 
   void advance(UUID id, Phase phase, String code, String sha) throws IOException {
@@ -79,7 +102,7 @@ final class AppForgeHarnessHistory {
 
   private void advance(UUID id, Phase phase, String code, String sha, Output output) throws IOException {
     Task current = read(id);
-    if (current == null || !phase.follows(current.latest().phase())
+    if (current == null || !transition(phase, current.latest().phase(), current.events().get(0).phase() == Phase.CREATED)
         || (phase == Phase.READY_TO_INSTALL && (output == null || !output.valid())))
       throw new IOException("APPFORGE_HARNESS_HISTORY");
     var events = new ArrayList<>(current.events());
@@ -106,6 +129,7 @@ final class AppForgeHarnessHistory {
     }
     var events = new ArrayList<Event>();
     Phase previous = null;
+    boolean detailed = false;
     if (!(json.get("events") instanceof List<?> rows)) throw new IOException("APPFORGE_HARNESS_HISTORY");
     for (Object value : rows) {
       if (!(value instanceof Map<?, ?> fields)) throw new IOException("APPFORGE_HARNESS_HISTORY");
@@ -119,7 +143,8 @@ final class AppForgeHarnessHistory {
       }
       String code = BackupJson.string(row, "code");
       String digest = BackupJson.string(row, "sha");
-      if (!phase.follows(previous) || !validEvent(phase, code, digest))
+      if (previous == null) detailed = phase == Phase.CREATED;
+      if (!transition(phase, previous, detailed) || !validEvent(phase, code, digest))
         throw new IOException("APPFORGE_HARNESS_HISTORY");
       events.add(new Event(phase, BackupJson.number(row, "time"), code, digest));
       previous = phase;
@@ -155,7 +180,18 @@ final class AppForgeHarnessHistory {
 
   private static boolean validEvent(Phase phase, String code, String sha) {
     return (phase == Phase.FAILED ? code.matches("APPFORGE_[A-Z0-9_]{1,80}") : code.isEmpty())
-        && (phase == Phase.READY_TO_INSTALL || phase == Phase.REVIEW ? validSha(sha) : sha.isEmpty());
+        && (phase == Phase.READY_TO_INSTALL || phase.review() ? validSha(sha) : sha.isEmpty());
+  }
+
+  private static boolean transition(Phase next, Phase previous, boolean detailed) {
+    if (!next.follows(previous)) return false;
+    if (detailed) return next != Phase.REVIEW
+        && !(next == Phase.READY_TO_INSTALL && previous == Phase.BUILDING);
+    return switch (next) {
+      case CREATED, EXTRACTED, PLAN_READY, APPROVED, PATCHING, SIGNING, VERIFIED -> false;
+      case FAILED -> previous == Phase.ANALYZING || previous == Phase.BUILDING;
+      default -> true;
+    };
   }
 
   private static boolean validSha(String sha) {

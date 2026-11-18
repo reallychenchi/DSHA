@@ -15,6 +15,17 @@ import static org.junit.Assert.*;
 
 public class BoundedProcessRunnerTest {
   @Test
+  public void progressPersistenceFailureClosesOnlyThisProcessAndDoesNotContinue() throws Exception {
+    Child process = new Child(new Pipe("APPFORGE_HARNESS_STAGE PATCHING\n"), 0);
+    var failure = new java.io.UncheckedIOException(new IOException("APPFORGE_HARNESS_HISTORY"));
+    assertSame(failure, assertThrows(java.io.UncheckedIOException.class,
+        () -> BoundedProcessRunner.collect(process, 1000, 4096, Process::destroy,
+            line -> { throw failure; })));
+    assertTrue(process.destroyed);
+    process.assertClosed();
+  }
+
+  @Test
   public void progressKeepsUtf8AcrossChunksAndReportsFinalLineAfterOutputCap() throws Exception {
     Child process =
         new Child(

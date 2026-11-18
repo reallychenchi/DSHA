@@ -317,6 +317,13 @@ public class ProotBootstrap {
     return execution.collectWithProot(command, timeoutMs, environment);
   }
 
+  /** 同一受管命令与收尾路径，仅增加有界输出行观察。 */
+  public BoundedProcessRunner.Result execAndReadWithProotResult(String command, long timeoutMs,
+      java.util.Map<String, String> environment, java.util.function.Consumer<String> onLine)
+      throws IOException, InterruptedException {
+    return execution.collectWithProot(command, timeoutMs, environment, onLine);
+  }
+
   public BoundedProcessRunner.Result collectAppForgeCommand(String command, long timeoutMs,
       File consentSdk, java.util.Map<String, String> environment) throws IOException, InterruptedException {
     return execution.collectAppForgeCommand(command, timeoutMs, consentSdk, environment);

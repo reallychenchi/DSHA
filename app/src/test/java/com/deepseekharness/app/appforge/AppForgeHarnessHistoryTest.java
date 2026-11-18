@@ -20,6 +20,69 @@ public class AppForgeHarnessHistoryTest {
   @Rule public TemporaryFolder temp = new TemporaryFolder();
 
   @Test
+  public void detailedPipelinePersistsRealBoundariesAndCannotSkipSigningOrReapprove() throws Exception {
+    UUID id = UUID.randomUUID();
+    var dir = temp.newFolder(id.toString());
+    var store = new AppForgeHarnessHistory(new JvmBackupFileSystem(), temp.getRoot());
+    long created = System.currentTimeMillis() - 100;
+    store.beginDetailed(id, INPUT, "apk-ad-removal", VERSION, created);
+    assertEquals(created, store.read(id).events().get(0).time());
+    store.advance(id, Phase.PLAN_READY, "", PLAN);
+    assertThrows(IOException.class, () -> store.advance(id, Phase.BUILDING, "", ""));
+    store.advance(id, Phase.APPROVED, "", "");
+    store.advance(id, Phase.PATCHING, "", "");
+    assertThrows(IOException.class, () -> store.advance(id, Phase.PATCHING, "", ""));
+    store.advance(id, Phase.BUILDING, "", "");
+    var output = new AppForgeHarnessHistory.Output(AppForgeHarnessJob.STANDARD_TARGET, "f".repeat(64));
+    assertThrows(IOException.class, () -> store.signed(id, INPUT, output));
+    store.advance(id, Phase.SIGNING, "", "");
+    assertEquals(Phase.INTERRUPTED, AppForgeHarnessJob.recoverPhase(dir.toPath(), store.read(id).latest(), false));
+    store.advance(id, Phase.VERIFIED, "", "");
+    store.signed(id, INPUT, output);
+    var reopened = new AppForgeHarnessHistory(new JvmBackupFileSystem(), temp.getRoot()).read(id);
+    assertEquals(List.of(Phase.CREATED, Phase.EXTRACTED, Phase.ANALYZING, Phase.PLAN_READY, Phase.APPROVED,
+        Phase.PATCHING, Phase.BUILDING, Phase.SIGNING, Phase.VERIFIED, Phase.READY_TO_INSTALL),
+        reopened.events().stream().map(AppForgeHarnessHistory.Event::phase).toList());
+    assertEquals(PLAN, reopened.events().get(3).sha());
+    assertNull(AppForgeHarnessJob.recoverPhase(dir.toPath(), reopened.latest(), false));
+    assertThrows(IOException.class, () -> store.advance(id, Phase.APPROVED, "", ""));
+  }
+
+  @Test
+  public void everyDetailedActiveStageRecoversWithoutReplayAndKeepsInput() throws Exception {
+    var phases = List.of(Phase.PLAN_READY, Phase.APPROVED, Phase.PATCHING, Phase.BUILDING, Phase.SIGNING, Phase.VERIFIED);
+    for (int end = 0; end < phases.size(); end++) {
+      UUID id = UUID.randomUUID();
+      var dir = temp.newFolder(id.toString());
+      var store = new AppForgeHarnessHistory(new JvmBackupFileSystem(), temp.getRoot());
+      store.beginDetailed(id, INPUT, "apk-ad-removal", VERSION, 100);
+      for (int n = 0; n <= end; n++) store.advance(id, phases.get(n), "", n == 0 ? PLAN : "");
+      if (end == 0) {
+        assertNull(AppForgeHarnessJob.recoverPhase(dir.toPath(), store.read(id).latest(), true));
+        var decision = dir.toPath().resolve(AppForgeHarnessJob.DECISION);
+        Files.writeString(decision, "CANCELLED\n" + PLAN);
+        assertEquals(Phase.CANCELLED, AppForgeHarnessJob.recoverPhase(dir.toPath(), store.read(id).latest(), false));
+        Files.delete(decision);
+      }
+      var recovered = AppForgeHarnessJob.recoverPhase(dir.toPath(), store.read(id).latest(), false);
+      assertEquals(Phase.INTERRUPTED, recovered);
+      store.advance(id, recovered, "", "");
+      assertEquals(INPUT, store.read(id).inputSha());
+      assertNull(store.read(id).output());
+      assertThrows(IOException.class, () -> store.advance(id, Phase.APPROVED, "", ""));
+    }
+  }
+
+  @Test
+  public void onlyManagedBuildProgressCanAdvanceThePipeline() throws Exception {
+    assertNull(AppForgeHarnessJob.progressPhase("ordinary output"));
+    assertEquals(Phase.PATCHING, AppForgeHarnessJob.progressPhase("APPFORGE_HARNESS_STAGE PATCHING"));
+    assertEquals(Phase.BUILDING, AppForgeHarnessJob.progressPhase("APPFORGE_HARNESS_STAGE BUILDING"));
+    for (String unsafe : List.of("APPROVED", "READY_TO_INSTALL", "BUILDING extra", "BUILDING\nSIGNING"))
+      assertThrows(IOException.class, () -> AppForgeHarnessJob.progressPhase("APPFORGE_HARNESS_STAGE " + unsafe));
+  }
+
+  @Test
   public void reopeningInterruptedBuildPreservesApprovalHistoryAndRejectsReplay() throws Exception {
     UUID id = UUID.randomUUID();
     temp.newFolder(id.toString());

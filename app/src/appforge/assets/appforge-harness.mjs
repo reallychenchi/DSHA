@@ -20,6 +20,7 @@ if (!['ad', 'label'].includes(changeMode) || (renameLabel
 const labelPatch = renameLabel ? await import('./appforge-label-change.mjs') : null;
 const resource = 'fixture_ad_enabled';
 const mismatchReceipt = 'APPFORGE_HARNESS_RECIPE_MISMATCH';
+const stageReceipt = 'APPFORGE_HARNESS_STAGE ';
 const recipe = renameLabel ? 'appforge-fixture-label-v1' : 'appforge-fixture-ad-v1';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const hex = /^[a-f0-9]{64}$/;
@@ -250,6 +251,7 @@ try {
           await buildStep('AAPT2_UNAVAILABLE', signal, () => run(aapt, ['version'], signal));
           const { tree, framework } = await buildStep('DECODE_FAILED', signal, () => decode('build', signal));
           const flag = await findAdFlag(tree);
+          console.log(stageReceipt + 'PATCHING');
           const manifest = join(tree, 'AndroidManifest.xml');
           let xml = await readFile(manifest, 'utf8');
           if (labelPatch) {
@@ -264,6 +266,7 @@ try {
           await buildStep('PATCH_WRITE_FAILED', signal,
             () => writeFile(manifest, xml.replace(old, `package="${targetPackage}"`)));
           const apk = join(directory, 'rebuilt.apk');
+          console.log(stageReceipt + 'BUILDING');
           await buildStep('REBUILD_FAILED', signal,
             () => apktool(['b', '-p', framework, '--aapt', aapt, '-o', apk, tree], signal));
           await buildStep('OUTPUT_CHECK_FAILED', signal, async () => {

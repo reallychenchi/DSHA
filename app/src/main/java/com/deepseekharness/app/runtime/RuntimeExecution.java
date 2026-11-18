@@ -252,6 +252,12 @@ final class RuntimeExecution {
     return collect(() -> install(command, false, environment), timeoutMs);
   }
 
+  BoundedProcessRunner.Result collectWithProot(String command, long timeoutMs,
+      Map<String, String> environment, java.util.function.Consumer<String> onLine)
+      throws IOException, InterruptedException {
+    return collect(() -> install(command, false, environment), timeoutMs, onLine);
+  }
+
   BoundedProcessRunner.Result collectAppForgeCommand(String command, long timeoutMs,
       File consentSdk, Map<String, String> environment) throws IOException, InterruptedException {
     return collect(() -> {
@@ -269,12 +275,17 @@ final class RuntimeExecution {
 
   private BoundedProcessRunner.Result collect(StartProcess starter, long timeoutMs)
       throws IOException, InterruptedException {
+    return collect(starter, timeoutMs, null);
+  }
+
+  private BoundedProcessRunner.Result collect(StartProcess starter, long timeoutMs,
+      java.util.function.Consumer<String> onLine) throws IOException, InterruptedException {
     RuntimeWorkPort.Work work = RuntimeWorkPort.begin("容器命令");
     Process process = null;
     Throwable original = null;
     try {
       process = starter.run();
-      return BoundedProcessRunner.collect(process, timeoutMs, 256 * 1024, Compat::destroy);
+      return BoundedProcessRunner.collect(process, timeoutMs, 256 * 1024, Compat::destroy, onLine);
     } catch (IOException | InterruptedException | RuntimeException | Error failure) {
       original = failure;
       throw failure;
