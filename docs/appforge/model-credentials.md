@@ -21,7 +21,7 @@
 - 新增 6 项 Robolectric 回归：输入保护、空白/非法值保全原记录、显式保存且保持受限、不可读记录的独立清除确认、存储失败显示错误且不重试或清除、Activity 销毁后的异步完成。与相关 AppForge/Skills 回归合计 26 类 119 项，零失败、错误和跳过。这些 UI 测试使用替身存储，不把它当成真实磁盘提交故障或 Keystore 联测。
 - 已构建非调试 AppForge 候选，并增加 `LayoutAuditInstrumentation` 的独立凭据表单场景。布局审计只使用合成状态，不读取或保存用户凭据；覆盖中英文、日夜、320×400 短屏及 1/1.3 字体，检查触摸、居中、裁切、对比度和输入区滚动。该场景强制独立包名 `.appforge.layoutaudit`，无需运行时初始化。
 - 非调试候选 `AppForge-ModelCredential-QA.apk`，包名 `dsh.android.client.appforge`，code190、minSdk30、arm64；SHA-256 `41e2ee348e79c54618c862e6a87e3e2afdac45de39718794e2bacb30e07e30d0`。APK 签名和 16 KiB 对齐检查通过，使用既有 QA 证书 `7a84f94245da4ec27d5b6bd6821db13d2a7917379fbdbcd271097bb93d3536fc`，不是 DSHA 正式发布证书。候选尚未覆盖设备上的 AppForge。
-- Pad 5 的审计包 USB 安装两次返回 `INSTALL_FAILED_USER_RESTRICTED`，后续转由已授权 OPPO 尝试。当前 OPPO 显示锁屏，已请求用户解锁并处理可能出现的 USB 安装确认。尚未执行布局仪表、真实 Keystore 保存/冷启动/清除或真实模型正向请求；不能将构建及 Robolectric 结果写成真机通过。
+- Pad 5 的审计包 USB 安装两次返回 `INSTALL_FAILED_USER_RESTRICTED`，后续转由已授权 OPPO 尝试。OPPO 的独立审计 APK 为 425,563,793 字节（与上方非调试候选不同），已完整传输；系统会话 `203072444` 为 committed/sealed、进度 0.9，系统安装器已打开但锁屏仍在，目标包尚未登记。已请求用户解锁并完成当前系统确认，沿用原会话，不因观察超时另起安装。尚未执行布局仪表、真实 Keystore 保存/冷启动/清除或真实模型正向请求；不能将构建及 Robolectric 结果写成真机通过。
 - 首次测试编译的 Robolectric 重载问题、后续异步断言和 API 35 单行编辑器截断造成的测试输入问题均已修正，最终按上述完整选择重跑通过；不是一次连续全绿。原始日志和最终日志分别保留。
 
 本地证据：`build/appforge/model-key-20261118/`，早期日志位于 `build/appforge/model-key-*.log`。这些设备与构建现场不提交 Git。
