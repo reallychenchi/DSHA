@@ -163,6 +163,8 @@ public final class AppForgeWorkbenchActivity extends AppCompatActivity {
     text(getPackageManager().canRequestPackageInstalls()
         ? t("安装来源：系统已允许请求安装", "Installer source: Android permits installation requests")
         : t("安装来源：系统未授权", "Installer source: Android permission missing"));
+    button(t("DeepSeek 模型凭据", "DeepSeek model credential"))
+        .setOnClickListener(v -> AppForgeModelKeyDialog.open(this));
     button(t("应用权限设置", "App permission settings"))
         .setOnClickListener(v -> AppForgeInstalledApkDialog.openPermissionSettings(this));
     button(t("安装来源设置", "Installer source settings"))

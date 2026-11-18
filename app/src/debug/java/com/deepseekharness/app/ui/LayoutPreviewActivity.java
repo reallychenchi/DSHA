@@ -43,6 +43,10 @@ public final class LayoutPreviewActivity extends AppCompatActivity {
         getSupportFragmentManager().findFragmentById(R.id.fragment_container);
     if (old != null) getSupportFragmentManager().beginTransaction().remove(old).commitNow();
     frame.removeAllViews();
+    if (scene.equals("appforge_credential_host")) {
+      canvas = frame;
+      return;
+    }
     if (scene.startsWith("recovery")) {
       StartupRecoveryLayout page =
           new StartupRecoveryLayout(

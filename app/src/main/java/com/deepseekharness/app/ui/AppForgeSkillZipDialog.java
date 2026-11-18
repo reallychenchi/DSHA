@@ -281,6 +281,11 @@ final class AppForgeSkillZipDialog {
   }
 
   static <T> void work(AppCompatActivity activity, Callable<T> action, Consumer<T> done) {
+    work(activity, action, done, UiText.choose("Skill 操作失败", "Skill operation failed"));
+  }
+
+  static <T> void work(AppCompatActivity activity, Callable<T> action, Consumer<T> done,
+      String errorTitle) {
     CompletableFuture.supplyAsync(() -> {
       try {
         return action.call();
@@ -298,7 +303,7 @@ final class AppForgeSkillZipDialog {
             ? detail : "SKILL_ZIP_IO";
         DiagnosticLog.record(activity, code,
             detail != null && detail.matches("[A-Z_0-9]{1,80}") ? detail : "Skill ZIP");
-        message(activity, UiText.choose("Skill 操作失败", "Skill operation failed"), code);
+        message(activity, errorTitle, code);
       }
     }));
   }

@@ -426,6 +426,11 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
 
   @Override
   public void onStart() {
+    if ("style".equals(args.getString("mode"))
+        && "appforge-model-key".equals(args.getString("scene"))) {
+      credentialStyle();
+      return;
+    }
     Bundle result = new Bundle();
     ConfigStore store = new ConfigStore(getTargetContext());
     String original = store.getUiTheme();
@@ -723,5 +728,117 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
     finish(
         "PASS".equals(result.getString("result")) ? Activity.RESULT_OK : Activity.RESULT_CANCELED,
         result);
+  }
+
+  /** 独立审计身份运行实际表单，只显示合成状态，不读写用户凭据或启动运行时。 */
+  private void credentialStyle() {
+    Bundle result = new Bundle();
+    String language = com.deepseekharness.app.util.UiText.language();
+    int night = AppCompatDelegate.getDefaultNightMode();
+    folder = new File(getTargetContext().getCacheDir(), "layout-audit-model-key");
+    folder.mkdirs();
+    LayoutPreviewActivity screen = null;
+    androidx.appcompat.app.AlertDialog dialog = null;
+    try {
+      require(getTargetContext().getPackageName().endsWith(".appforge.layoutaudit"),
+          "凭据布局验收必须使用独立审计包名");
+      var fakeStore = new AppForgeModelKeyDialog.Store() {
+        public com.deepseekharness.app.util.CredentialRead read() {
+          throw new AssertionError("布局验收不可读取凭据");
+        }
+        public boolean save(String value) {
+          throw new AssertionError("布局验收不可保存凭据");
+        }
+      };
+      for (String lang : new String[] {"zh", "en"})
+        for (boolean dark : new boolean[] {false, true}) {
+          ui(() -> {
+            com.deepseekharness.app.util.UiText.setLanguage(lang);
+            AppCompatDelegate.setDefaultNightMode(dark
+                ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
+          });
+          for (float font : new float[] {1f, 1.3f}) {
+            width = 320;
+            height = 400;
+            scale = font;
+            screen = (LayoutPreviewActivity) startActivitySync(
+                new Intent(getTargetContext(), LayoutPreviewActivity.class)
+                    .setAction("layout." + System.nanoTime())
+                    .putExtra("scene", "appforge_credential_host")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final var host = screen;
+            require(Math.abs(host.getResources().getConfiguration().fontScale - font) < 0.01,
+                "字体倍率未应用");
+            final androidx.appcompat.app.AlertDialog[] shown = {null};
+            ui(() -> shown[0] = AppForgeModelKeyDialog.show(host, fakeStore,
+                com.deepseekharness.app.util.CredentialRead.available("synthetic-never-displayed")));
+            dialog = shown[0];
+            waitForIdleSync();
+            Thread.sleep(220);
+            final var active = dialog;
+            String name = lang + "-" + (dark ? "dark" : "light") + "-320x400-font" + font;
+            ui(() -> {
+              View root = active.getWindow().getDecorView();
+              // 在真实 Pad 屏幕内约束为短屏视口，字体和对话框宽度沿用配置上下文。
+              active.getWindow().setLayout(Math.round(320 * host.getResources().getDisplayMetrics().density),
+                  Math.round(376 * host.getResources().getDisplayMetrics().density));
+            });
+            waitForIdleSync();
+            ui(() -> {
+              painted.clear();
+              audit(active.getWindow().getDecorView(), name);
+              for (int which : new int[] {-1, -2, -3}) {
+                var button = active.getButton(which);
+                Rect visible = new Rect();
+                require(button.isShown() && button.getGlobalVisibleRect(visible)
+                    && visible.height() >= button.getHeight(), "凭据操作按钮被裁切：" + which);
+              }
+              var editor = findEditor(active.getWindow().getDecorView());
+              require(editor != null && editor.length() == 0, "凭据输入必须为空");
+              editor.requestRectangleOnScreen(new Rect(0, 0, editor.getWidth(), editor.getHeight()), true);
+            });
+            waitForIdleSync();
+            ui(() -> {
+              var editor = findEditor(active.getWindow().getDecorView());
+              Rect visible = new Rect();
+              require(editor.getGlobalVisibleRect(visible) && visible.height() >= editor.getHeight(),
+                  "短屏中无法滚动到凭据输入");
+            });
+            save(active.getWindow().getDecorView(), name);
+            ui(active::dismiss);
+            dialog = null;
+            ui(host::finish);
+            screen = null;
+          }
+        }
+      require(failures.isEmpty(), String.join("\n", failures));
+      result.putString("result", "PASS");
+      result.putString("coverage", "8 profiles; zh/en, light/dark, 320x400, font 1/1.3; checks="
+          + checks + "; centered=" + centered + "; minimumContrast=" + minimum);
+    } catch (Throwable error) {
+      result.putString("result", "FAIL: " + android.util.Log.getStackTraceString(error));
+    } finally {
+      final var closingDialog = dialog;
+      final var closingScreen = screen;
+      try {
+        ui(() -> {
+          if (closingDialog != null) closingDialog.dismiss();
+          if (closingScreen != null) closingScreen.finish();
+          com.deepseekharness.app.util.UiText.setLanguage(language);
+          AppCompatDelegate.setDefaultNightMode(night);
+        });
+      } catch (Exception ignored) {}
+    }
+    finish("PASS".equals(result.getString("result")) ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+  }
+
+  private static EditText findEditor(View view) {
+    if (view instanceof EditText) return (EditText) view;
+    if (view instanceof ViewGroup group)
+      for (int i = 0; i < group.getChildCount(); i++) {
+        var editor = findEditor(group.getChildAt(i));
+        if (editor != null) return editor;
+      }
+    return null;
   }
 }
