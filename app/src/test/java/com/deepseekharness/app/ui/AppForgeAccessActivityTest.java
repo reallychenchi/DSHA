@@ -88,7 +88,7 @@ public class AppForgeAccessActivityTest {
   }
 
   @Test
-  public void recipeReanalysisRequiresFullAccessAndOpensSeparateModelConsent() throws Exception {
+  public void restrictedRecipeReanalysisStillRequiresSeparateModelConsent() throws Exception {
     var activity = Robolectric.buildActivity(AppForgeAccessActivity.class).setup().get();
     var inventory = new AppForgeAppInventory(activity);
     ShadowLooper main = Shadow.extract(Looper.getMainLooper());
@@ -102,7 +102,8 @@ public class AppForgeAccessActivityTest {
 
     AppForgeHarnessDialog.recipeDetails(activity, inventory, entry, candidate);
     var restricted = (AlertDialog) ShadowDialog.getLatestDialog();
-    assertFalse(restricted.getButton(DialogInterface.BUTTON_POSITIVE).isShown());
+    assertTrue(restricted.getButton(DialogInterface.BUTTON_POSITIVE).isShown());
+    assertFalse(AppForgeAccess.allowsWorkbench());
     restricted.dismiss();
 
     AppForgeAccess.confirmFullAccess(app);
@@ -127,6 +128,68 @@ public class AppForgeAccessActivityTest {
     var blocked = (AlertDialog) ShadowDialog.getLatestDialog();
     assertFalse(blocked.getButton(DialogInterface.BUTTON_POSITIVE).isShown());
     blocked.dismiss();
+  }
+
+  @Test
+  public void managedTasksAreIndependentOfFullAccessAndCancelledWhenAuthorityChanges() throws Exception {
+    var cancelled = new java.util.concurrent.atomic.AtomicInteger();
+    Runnable cancel = cancelled::incrementAndGet;
+    assertTrue(AppForgeAccess.allowsManagedApkTasks(app));
+    assertFalse(AppForgeAccess.allowsWorkbench());
+    AppForgeAccess.registerManagedApkTask(app, cancel);
+    assertThrows(IOException.class, () -> AppForgeAccess.registerManagedApkTask(app, () -> {}));
+    AppForgeAccess.confirmSupervised(app);
+    assertEquals(1, cancelled.get());
+    assertTrue(AppForgeAccess.allowsManagedApkTasks(app));
+    assertFalse(AppForgeAccess.allowsWorkbench());
+    AppForgeAccess.unregisterManagedApkTask(() -> {});
+    assertThrows(IOException.class, () -> AppForgeAccess.registerManagedApkTask(app, () -> {}));
+    AppForgeAccess.unregisterManagedApkTask(cancel);
+    AppForgeAccess.restrict(app).join();
+    AppForgeAccess.registerManagedApkTask(app, cancel);
+    AppForgeAccess.restrict(app).join();
+    assertEquals(2, cancelled.get());
+    AppForgeAccess.unregisterManagedApkTask(cancel);
+    assertTrue(marker.createNewFile());
+    assertFalse(AppForgeAccess.allowsManagedApkTasks(app));
+    assertThrows(IOException.class, () -> AppForgeAccess.registerManagedApkTask(app, cancel));
+  }
+
+  @Test
+  public void restrictedWorkbenchOffersManagedToolsButKeepsGeneralSkillAndSigningAdministrationClosed() {
+    var activity = Robolectric.buildActivity(AppForgeWorkbenchActivity.class).setup().get();
+    var decor = activity.getWindow().getDecorView();
+    assertTrue(button(decor, UiText.choose("Harness APK 改造", "Harness APK modification")).isEnabled());
+    assertTrue(button(decor, UiText.choose("导入本地 APK", "Import local APK")).isEnabled());
+    assertTrue(button(decor, UiText.choose("准备 APK 工具环境", "Prepare APK tool environment")).isEnabled());
+    assertFalse(AppForgeAccess.allowsWorkbench());
+  }
+
+  @Test
+  public void firstSetupKeepsTheOriginalFullAccessStartupContract() throws Exception {
+    var activity = Robolectric.buildActivity(AppForgeAccessActivity.class).setup().get();
+    assertFalse(AppForgeEnvironmentSetup.firstSetupIntent(activity).getBooleanExtra("first_setup", false));
+    AppForgeAccess.confirmSupervised(app);
+    assertFalse(AppForgeEnvironmentSetup.firstSetupIntent(activity).getBooleanExtra("first_setup", false));
+    AppForgeAccess.restrict(app).join();
+    AppForgeAccess.confirmFullAccess(app);
+    var original = AppForgeEnvironmentSetup.firstSetupIntent(activity);
+    assertTrue(original.getBooleanExtra("first_setup", false));
+    assertEquals(ExtractActivity.class.getName(), original.getComponent().getClassName());
+  }
+
+  @Test
+  public void restrictedAgentOffersManagedApkEntriesWithoutGeneralCommandTools() {
+    var activity = Robolectric.buildActivity(AppForgeAccessActivity.class).setup().get();
+    AppForgeAgentDialog.open(activity);
+    var dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+    var decor = dialog.getWindow().getDecorView();
+    assertNotNull(button(decor, UiText.choose("Harness APK 改造", "Harness APK modification")));
+    assertNotNull(button(decor, UiText.choose("导入本地 APK", "Import local APK")));
+    assertNull(button(decor, UiText.choose("Harness 扩展命令", "Harness extension command")));
+    assertNull(button(decor, UiText.choose("审核并运行 Skill 脚本", "Review and run skill script")));
+    assertFalse(AppForgeAccess.allowsWorkbench());
+    dialog.dismiss();
   }
 
   @Test

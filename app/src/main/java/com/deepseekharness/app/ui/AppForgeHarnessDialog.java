@@ -118,7 +118,7 @@ final class AppForgeHarnessDialog {
             .setMessage(selected.packageName() + "\n"
                 + UiText.choose("暂无已启用的适用 Recipe。", "No matching enabled Recipe.") + notes)
             .setNegativeButton(android.R.string.cancel, null);
-        if (supportsFreshAnalysis(selected) && AppForgeAccess.allowsWorkbench())
+        if (supportsFreshAnalysis(selected) && AppForgeAccess.allowsManagedApkTasks(activity))
           empty.setPositiveButton(UiText.choose("用 DeepSeek 分析当前 APK", "Analyze current APK with DeepSeek"),
               (dialog, which) -> requestModelPlan(activity, inventory, selected));
         empty.show();
@@ -146,7 +146,7 @@ final class AppForgeHarnessDialog {
 
   static void requestModelPlan(AppCompatActivity activity, AppForgeAppInventory inventory,
       AppForgeAppInventory.Entry selected) {
-    if (!AppForgeAccess.allowsWorkbench()) return;
+    if (!AppForgeAccess.allowsManagedApkTasks(activity)) return;
     if (!supportsFreshAnalysis(selected)) {
       message(activity, selected.label(), UiText.choose("模型规划当前仅支持自有广告夹具的版本 1 单 APK。",
           "Model planning currently supports version 1 of the standalone self-owned ad fixture."));
@@ -188,7 +188,7 @@ final class AppForgeHarnessDialog {
         .setView(scroll)
         .setNegativeButton(android.R.string.cancel, null)
         .setPositiveButton(UiText.choose("发送并生成计划", "Send and generate plan"), (dialog, which) -> {
-          if (!AppForgeAccess.allowsWorkbench()) return;
+          if (!AppForgeAccess.allowsManagedApkTasks(activity)) return;
           var job = new AppForgeHarnessJob(activity);
           String text = request.getText().toString();
           int replans = limit.getSelectedItemPosition();
@@ -204,7 +204,7 @@ final class AppForgeHarnessDialog {
     boolean exact = match == AppForgeRecipe.Match.EXACT;
     boolean reanalyze = supportsFreshAnalysis(selected)
         && (match == AppForgeRecipe.Match.VERSION_REVIEW || match == AppForgeRecipe.Match.INPUT_MISMATCH);
-    boolean full = AppForgeAccess.allowsWorkbench();
+    boolean managed = AppForgeAccess.allowsManagedApkTasks(activity);
     boolean label = choice.recipe().change() == AppForgeHarnessJob.Change.LABEL;
     String next = reanalyze ? "\n\n" + UiText.choose(
         "重新分析已安装的 APK，并生成一份需重新审批的计划。旧 Recipe 不会传入新任务。",
@@ -214,23 +214,23 @@ final class AppForgeHarnessDialog {
             + choice.version().origin().label() + "\n" + choice.recipe().id() + "\n" + selected.packageName()
             + "\n" + selected.versionCode() + "\nSkill ZIP SHA-256 " + choice.version().sha()
             + next
-            + ((exact || reanalyze) && !full ? "\n" + UiText.choose(
-                "开启完全访问后可分析。", "Enable full access to analyze.") : ""))
+            + ((exact || reanalyze) && !managed ? "\n" + UiText.choose(
+                "上次权限退出尚未完成，请先返回权限页。", "Return to access settings to finish the previous session.") : ""))
         .setNeutralButton(UiText.choose("查看归档规则", "Review archived rules"), (ignored, which) ->
             work(activity, () -> new AppForgeRecipeDiscovery(activity).review(choice),
                 contents -> recipeFiles(activity, choice.path(), contents,
                     () -> recipeDetails(activity, inventory, selected, choice))))
         .setNegativeButton(android.R.string.cancel, null);
-    if (full && exact) dialog.setPositiveButton(UiText.choose("分析匹配 Recipe", "Analyze matched Recipe"),
+    if (managed && exact) dialog.setPositiveButton(UiText.choose("分析匹配 Recipe", "Analyze matched Recipe"),
         (ignored, which) -> {
           var job = new AppForgeHarnessJob(activity);
           runTask(activity, UiText.choose("正在分析 APK", "Analyzing APK"),
               cancellation -> job.analyze(inventory, selected, choice, cancellation), plan -> review(activity, job, plan));
         });
-    if (full && reanalyze) dialog.setPositiveButton(label
+    if (managed && reanalyze) dialog.setPositiveButton(label
         ? UiText.choose("重新分析应用名称", "Analyze application label again")
         : UiText.choose("用 DeepSeek 分析当前 APK", "Analyze current APK with DeepSeek"), (ignored, which) -> {
-          if (!AppForgeAccess.allowsWorkbench()) return;
+          if (!AppForgeAccess.allowsManagedApkTasks(activity)) return;
           if (label) renameFixture(activity, inventory, selected);
           else requestModelPlan(activity, inventory, selected);
         });
@@ -446,6 +446,9 @@ final class AppForgeHarnessDialog {
     }
     android.util.Log.e("AppForge", code, error);
     String description = switch (code) {
+      case "APPFORGE_HARNESS_ENVIRONMENT_REQUIRED" -> UiText.choose(
+          "请从「应用 → 准备 APK 工具环境」完成环境检查和准备。无需开启完全访问或启动 DSH。",
+          "Use Apps → Prepare APK tool environment. Full access and a running DSH session are not required.");
       case "APPFORGE_HARNESS_START_REQUIRED" ->
           UiText.choose("请先在「启动」页启动 DSHA，再返回此任务。",
               "Start DSHA on the Launch tab before returning to this task.");

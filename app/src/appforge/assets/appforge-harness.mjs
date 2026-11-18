@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { buildFailureCode } from './appforge-build-error.mjs';
+import { managedTools } from './appforge-managed-tools.mjs';
 
 const exec = promisify(execFile);
 const sourcePackage = 'cn.appforge.sprint1.adfixture';
@@ -94,6 +95,7 @@ async function inputDigest() {
 }
 
 async function run(file, args, signal) {
+  await managed.verify();
   return (await exec(file, args, {
     cwd: directory, timeout: 60_000, maxBuffer: 1024 * 1024, signal,
     env: { PATH: '/usr/bin:/bin', HOME: home, LANG: 'C.UTF-8', JAVA_HOME: join(tools, 'jre') },
@@ -161,16 +163,13 @@ async function findAdFlag(tree) {
 
 const ctx = new Context();
 ctx.provide('systemPrompt', { tools() {}, context() {}, getContextOrder() { return 10; } });
-const runtime = new ToolRuntime(ctx, { mode: 'native' });
-const output = {
-  schema: { type: 'object' },
-  render: (_args, result) => [{ type: 'text', text: JSON.stringify(result) }],
-};
+const managed = await managedTools(ctx, ToolRuntime, directory, phase, skillName);
+const runtime = managed.runtime;
 function register(name, description, execute) {
-  runtime.register({ name, description, parameters: {}, output, execute });
+  managed.register(name, description, execute);
 }
 async function invoke(name, args) {
-  const result = await runtime.execute({ name, arguments: args, callId: name, signal: AbortSignal.timeout(100_000) });
+  const result = await managed.invoke(name, args);
   if (result.isError) throw Error(result.content[0].text);
   return JSON.parse(result.content[0].text);
 }
@@ -179,9 +178,7 @@ try {
   await ctx.plugin(SkillRegistry);
   await ctx.plugin(filesystem, { dshHome: home, agentsHome: join(home, 'agents'), watch: false });
   toolSkill.apply({ skills: ctx.skills, tools: runtime, on() {} });
-  const skillResult = await runtime.execute({
-    name: 'skill', arguments: { name: skillName }, callId: 'skill', signal: AbortSignal.timeout(5000),
-  });
+  const skillResult = await managed.invoke('skill', { name: skillName });
   const loaded = await ctx.skills.get(skillName, { signal: AbortSignal.timeout(5000) });
   if (skillResult.isError) throw Error(skillResult.error?.message ?? 'APPFORGE_HARNESS_SKILL_FAILED');
   if (loaded?.provider !== 'filesystem'

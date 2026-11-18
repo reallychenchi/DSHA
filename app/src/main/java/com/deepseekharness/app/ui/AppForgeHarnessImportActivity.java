@@ -14,7 +14,7 @@ import com.deepseekharness.app.util.UiText;
 public final class AppForgeHarnessImportActivity extends AppCompatActivity {
   private final androidx.activity.result.ActivityResultLauncher<String[]> picker =
       registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
-        if (uri != null && AppForgeAccess.allowsWorkbench()) AppForgeHarnessDialog.analyzeDocument(this, uri);
+        if (uri != null && AppForgeAccess.allowsManagedApkTasks(this)) AppForgeHarnessDialog.analyzeDocument(this, uri);
       });
 
   static void open(AppCompatActivity activity) {
@@ -24,7 +24,7 @@ public final class AppForgeHarnessImportActivity extends AppCompatActivity {
   @Override
   protected void onCreate(Bundle state) {
     super.onCreate(state);
-    if (!AppForgeAccess.enabled() || !AppForgeAccess.allowsWorkbench()) {
+    if (!AppForgeAccess.enabled() || !AppForgeAccess.allowsManagedApkTasks(this)) {
       finish();
       return;
     }
@@ -32,11 +32,13 @@ public final class AppForgeHarnessImportActivity extends AppCompatActivity {
     select.setText(UiText.choose("选择本地 APK 或 APK 集合", "Select a local APK or APK collection"));
     select.setOnClickListener(v -> picker.launch(new String[] {"*/*"}));
     var body = new android.widget.LinearLayout(this);
+    body.setOrientation(android.widget.LinearLayout.VERTICAL);
     int pad = Math.round(24 * getResources().getDisplayMetrics().density);
     body.setPadding(pad, pad, pad, pad);
     body.addView(select);
     var installSet = new Button(this);
     installSet.setText(UiText.choose("安装已配好的 APK 集合", "Install a prepared APK set"));
+    installSet.setEnabled(AppForgeAccess.allowsWorkbench());
     installSet.setOnClickListener(v -> AppForgeApkSetInstallActivity.open(this));
     body.addView(installSet);
     setContentView(body);

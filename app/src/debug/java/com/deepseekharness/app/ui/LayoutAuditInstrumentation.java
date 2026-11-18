@@ -427,6 +427,11 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
   @Override
   public void onStart() {
     if ("style".equals(args.getString("mode"))
+        && "appforge-managed-tools".equals(args.getString("scene"))) {
+      managedToolsStyle();
+      return;
+    }
+    if ("style".equals(args.getString("mode"))
         && "appforge-apkset-limit".equals(args.getString("scene"))) {
       apkSetLimitStyle();
       return;
@@ -833,6 +838,61 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
         if (closing != null) closing.dismiss(); if (host != null) host.finish();
         LanguageController.select(getTargetContext(), language); AppCompatDelegate.setDefaultNightMode(night);
       }); } catch (Exception ignored) {}
+    }
+    finish("PASS".equals(result.getString("result")) ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+  }
+
+  private void managedToolsStyle() {
+    var result = new Bundle();
+    String language = new ConfigStore(getTargetContext()).getUiLanguagePreference();
+    int night = AppCompatDelegate.getDefaultNightMode();
+    Activity screen = null;
+    folder = new File(getTargetContext().getCacheDir(), "layout-audit-managed-tools"); folder.mkdirs();
+    try {
+      require(getTargetContext().getPackageName().endsWith(".appforge.layoutaudit"), "工具布局必须使用独立审计身份");
+      require(!com.deepseekharness.app.core.AppForgeAccess.allowsWorkbench(), "审计不得授权通用工作台");
+      for (String lang : new String[] {"zh", "en"}) for (boolean dark : new boolean[] {false, true}) {
+        ui(() -> { LanguageController.select(getTargetContext(), lang);
+          AppCompatDelegate.setDefaultNightMode(dark ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO); });
+        for (float font : new float[] {1f, 1.3f}) {
+          width = 320; height = 400; scale = font;
+          screen = startActivitySync(new Intent(getTargetContext(), AppForgeWorkbenchAuditActivity.class)
+              .setAction("layout." + System.nanoTime()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+          var host = screen;
+          var config = host.getResources().getConfiguration();
+          require(Math.abs(config.fontScale - font) < .01 && config.getLocales().get(0).getLanguage().equals(lang), "字体或语言未应用");
+          require((config.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+              == (dark ? android.content.res.Configuration.UI_MODE_NIGHT_YES : android.content.res.Configuration.UI_MODE_NIGHT_NO), "主题未应用");
+          var content = host.findViewById(android.R.id.content);
+          ui(() -> { var params = content.getLayoutParams();
+            params.width = Math.round(320 * host.getResources().getDisplayMetrics().density);
+            params.height = Math.round(400 * host.getResources().getDisplayMetrics().density);
+            content.setLayoutParams(params); });
+          waitForIdleSync();
+          String name = lang + "-" + dark + "-font" + font;
+          ui(() -> { painted.clear(); audit(content, name); });
+          var buttons = new ArrayList<android.widget.Button>();
+          ui(() -> collectButtons(content, buttons));
+          require(buttons.size() == 10, "受管工具操作数变化");
+          for (var button : buttons) {
+            require(button.isEnabled(), "默认受限的受管入口未启用");
+            ui(() -> button.requestRectangleOnScreen(new Rect(0, 0, button.getWidth(), button.getHeight()), true));
+            waitForIdleSync();
+            ui(() -> { var visible = new Rect(); boolean shown = button.getGlobalVisibleRect(visible);
+              require(shown && visible.height() >= button.getHeight(), "受管工具按钮无法完整滚动到: "
+                  + name + " / " + button.getText() + " height=" + button.getHeight() + " visible=" + visible); });
+          }
+          save(content, "managed-" + name);
+          ui(host::finish); waitForIdleSync(); screen = null;
+        }
+      }
+      result.putString("result", "PASS");
+      result.putString("coverage", "8 profiles; real restricted workbench; zh/en light/dark 320x400 font1/1.3; checks=" + checks);
+    } catch (Throwable failure) { result.putString("result", android.util.Log.getStackTraceString(failure)); }
+    finally {
+      var host = screen;
+      try { ui(() -> { if (host != null) host.finish(); LanguageController.select(getTargetContext(), language);
+        AppCompatDelegate.setDefaultNightMode(night); }); } catch (Exception ignored) {}
     }
     finish("PASS".equals(result.getString("result")) ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
   }

@@ -51,7 +51,7 @@ public final class OnboardingPrepareActivity extends AppCompatActivity {
             : UiText.choose("安装内置环境", "Install bundled runtime"),
         () -> {
           new ConfigStore(this).setWelcomed(true);
-          startActivity(new Intent(this, ExtractActivity.class).putExtra("first_setup", true));
+          startActivity(AppForgeEnvironmentSetup.firstSetupIntent(this));
           finish();
         });
     ui.secondary(UiText.choose("返回介绍", "Back to introduction"), this::finish);

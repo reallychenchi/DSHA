@@ -157,11 +157,11 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
         }
       }
       if (receipts.isEmpty()) text.append("\n\n").append(t("尚无安装回执。", "No installation receipts yet."));
-      if (!AppForgeAccess.allowsWorkbench())
-        text.append("\n\n").append(t("开启完全访问后可请求安装。", "Enable full access to request installation."));
+      if (!AppForgeAccess.allowsManagedApkTasks(this))
+        text.append("\n\n").append(t("上次权限退出尚未完成，请先返回权限页。", "Return to access settings to finish the previous session."));
       details.setText(text.toString());
       launch.setEnabled(!busy && approvedExport == null && pending == null && attempt == null
-          && AppForgeAccess.allowsWorkbench());
+          && AppForgeAccess.allowsManagedApkTasks(this));
       saveApk.setEnabled(!busy && approvedExport == null && attempt == null);
       UUID pendingId = pending == null ? null : pending.attempt();
       reconcile.setVisibility(pendingId != null && attempt == null ? android.view.View.VISIBLE : android.view.View.GONE);
@@ -169,7 +169,7 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
       reconcile.setOnClickListener(v -> reviewReconcile(pendingId));
       var current = view.current();
       boolean canCheck = current != null && !busy && approvedExport == null && attempt == null
-          && AppForgeAccess.allowsWorkbench();
+          && AppForgeAccess.allowsManagedApkTasks(this);
       openVariant.setVisibility(canCheck ? android.view.View.VISIBLE : android.view.View.GONE);
       openVariant.setEnabled(canCheck);
       openVariant.setOnClickListener(canCheck ? v -> openVariant(current.attempt()) : null);
@@ -236,9 +236,9 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
   }
 
   private void openVariant(UUID id) {
-    if (busy || approvedExport != null || attempt != null || !AppForgeAccess.allowsWorkbench()) return;
+    if (busy || approvedExport != null || attempt != null || !AppForgeAccess.allowsManagedApkTasks(this)) return;
     AppForgeSkillZipDialog.work(this, () -> install.runtimeLaunchIntent(task, id), intent -> {
-      if (busy || attempt != null || !AppForgeAccess.allowsWorkbench()) return;
+      if (busy || attempt != null || !AppForgeAccess.allowsManagedApkTasks(this)) return;
       try {
         startActivity(intent);
       } catch (android.content.ActivityNotFoundException | SecurityException error) {
@@ -248,7 +248,7 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
   }
 
   private void reviewRuntime(UUID id, boolean label) {
-    if (busy || attempt != null || !AppForgeAccess.allowsWorkbench()) return;
+    if (busy || attempt != null || !AppForgeAccess.allowsManagedApkTasks(this)) return;
     var results = AppForgeHarnessInstall.RuntimeResult.values();
     String[] labels = java.util.Arrays.stream(results).map(result -> runtimeLabel(result, label)).toArray(String[]::new);
     new DshaDialogBuilder(this).setTitle(t("你实际观察到的结果", "What did you observe?"))
@@ -271,7 +271,7 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
     new DshaDialogBuilder(this).setTitle(t("保存人工验证？", "Save manual verification?"))
         .setMessage(label).setNegativeButton(android.R.string.cancel, null)
         .setPositiveButton(t("保存", "Save"), (dialog, which) -> {
-          if (busy || attempt != null || !AppForgeAccess.allowsWorkbench()) return;
+          if (busy || attempt != null || !AppForgeAccess.allowsManagedApkTasks(this)) return;
           AppForgeSkillZipDialog.work(this, () -> {
             install.recordRuntimeCheck(task, id, result);
             return result;
@@ -332,7 +332,7 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
   }
 
   private void prepare() {
-    if (busy || approvedExport != null || attempt != null || !AppForgeAccess.allowsWorkbench()) return;
+    if (busy || approvedExport != null || attempt != null || !AppForgeAccess.allowsManagedApkTasks(this)) return;
     boolean canInstall = getPackageManager().canRequestPackageInstalls();
     busy = true;
     launch.setEnabled(false);
@@ -356,7 +356,7 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
       }
       if (receipt == null) {
         refresh();
-        if (AppForgeAccess.allowsWorkbench()) AppForgeInstallFlow.requestSourcePermission(this);
+        if (AppForgeAccess.allowsManagedApkTasks(this)) AppForgeInstallFlow.requestSourcePermission(this);
         return;
       }
       attempt = receipt.attempt();

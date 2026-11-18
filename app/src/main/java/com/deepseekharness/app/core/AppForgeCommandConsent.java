@@ -16,15 +16,15 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
-/** 只为单次监督调用提供原生身份。此端口不能批准或执行命令。 */
-final class AppForgeCommandConsent implements AutoCloseable {
+/** 为监督调用或固定 APK 任务提供短期原生身份；全局授权始终关闭，端口不能批准或执行。 */
+public final class AppForgeCommandConsent implements AutoCloseable {
   private static final HttpProtocol.Limits LIMITS = new HttpProtocol.Limits(256, 1024, 4096, 12, 700);
   private final ServerSocket listener;
   private final byte[] authorization, body;
   private final Map<String, String> environment;
   private final BooleanSupplier current;
 
-  AppForgeCommandConsent(Context context, UUID run, BooleanSupplier current) throws IOException {
+  public AppForgeCommandConsent(Context context, UUID run, BooleanSupplier current) throws IOException {
     this.current = current;
     byte[] entropy = new byte[32];
     new SecureRandom().nextBytes(entropy);
@@ -50,7 +50,7 @@ final class AppForgeCommandConsent implements AutoCloseable {
     }
   }
 
-  Map<String, String> environment() { return environment; }
+  public Map<String, String> environment() { return environment; }
 
   private void serve() {
     while (!listener.isClosed()) {

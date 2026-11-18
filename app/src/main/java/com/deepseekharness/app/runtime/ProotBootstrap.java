@@ -329,6 +329,12 @@ public class ProotBootstrap {
     return execution.collectAppForgeCommand(command, timeoutMs, consentSdk, environment);
   }
 
+  public BoundedProcessRunner.Result collectAppForgeCommand(String command, long timeoutMs,
+      File consentSdk, java.util.Map<String, String> environment,
+      java.util.function.Consumer<String> onLine) throws IOException, InterruptedException {
+    return execution.collectAppForgeCommand(command, timeoutMs, consentSdk, environment, onLine);
+  }
+
   public void prepareDataMaintenance() throws IOException {
     recovery.prepareData();
   }

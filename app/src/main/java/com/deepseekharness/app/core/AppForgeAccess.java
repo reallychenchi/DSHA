@@ -27,6 +27,7 @@ public final class AppForgeAccess {
   private static AppForgeScriptRun script;
   private static AppForgeApproval.Request scriptRequest;
   private static AppForgeHarnessCommand command;
+  private static Runnable managedCancellation;
 
   record Probe(Process process, long generation) {}
 
@@ -42,6 +43,22 @@ public final class AppForgeAccess {
 
   public static Mode mode() {
     return mode;
+  }
+
+  /** 固定 APK 工具的准入独立于通用工作台；旧完全访问尚未收尾时不接新任务。 */
+  public static synchronized boolean allowsManagedApkTasks(Context context) {
+    return enabled() && (mode == Mode.FULL || !needsRetirement(context));
+  }
+
+  public static synchronized void registerManagedApkTask(Context context, Runnable cancel)
+      throws IOException {
+    if (!allowsManagedApkTasks(context)) throw new IOException("APPFORGE_ACCESS_NOT_READY");
+    if (managedCancellation != null) throw new IOException("APPFORGE_HARNESS_BUSY");
+    managedCancellation = java.util.Objects.requireNonNull(cancel);
+  }
+
+  public static synchronized void unregisterManagedApkTask(Runnable cancel) {
+    if (managedCancellation == cancel) managedCancellation = null;
   }
 
   public static synchronized boolean needsRetirement(Context context) {
@@ -67,6 +84,7 @@ public final class AppForgeAccess {
   }
 
   public static synchronized CompletableFuture<Void> restrict(Context context) {
+    if (managedCancellation != null) managedCancellation.run();
     changeMode(context, Mode.RESTRICTED);
     Context app = context.getApplicationContext();
     if (retirement != null && !retirement.isDone()) return retirement;
@@ -115,6 +133,7 @@ public final class AppForgeAccess {
 
   private static void changeMode(Context context, Mode next) {
     if (mode == next) return;
+    if (managedCancellation != null) managedCancellation.run();
     mode = next;
     generation++;
     approval.clear();

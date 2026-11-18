@@ -17,7 +17,7 @@ import java.util.EnumMap;
 
 /** AppForge 的原生导航，具体操作沿用各自的权限检查。 */
 @RequiresApi(30)
-public final class AppForgeWorkbenchActivity extends AppCompatActivity {
+public class AppForgeWorkbenchActivity extends AppCompatActivity {
   private static final String SELECTED_TAB = "appforge.workbench.tab";
   private enum Tab { APPS, TASKS, SKILLS, PROFILE }
 
@@ -51,6 +51,7 @@ public final class AppForgeWorkbenchActivity extends AppCompatActivity {
     scroll.addView(body);
 
     var navigation = new LinearLayout(this);
+    navigation.setBaselineAligned(false);
     navigation.setGravity(Gravity.BOTTOM);
     root.addView(navigation, new LinearLayout.LayoutParams(-1, -2));
     for (Tab tab : Tab.values()) {
@@ -108,30 +109,33 @@ public final class AppForgeWorkbenchActivity extends AppCompatActivity {
     var label = button(t("修改自有夹具名称", "Rename the owned fixture"));
     var plan = button(t("用 DeepSeek 生成 APK 计划", "Plan APK changes with DeepSeek"));
     var local = button(t("导入本地 APK", "Import local APK"));
-    boolean full = AppForgeAccess.allowsWorkbench();
-    modify.setEnabled(full);
-    label.setEnabled(full);
-    plan.setEnabled(full);
-    local.setEnabled(full);
+    boolean managed = AppForgeAccess.allowsManagedApkTasks(this);
+    modify.setEnabled(managed);
+    label.setEnabled(managed);
+    plan.setEnabled(managed);
+    local.setEnabled(managed);
     modify.setOnClickListener(v -> {
-      if (AppForgeAccess.allowsWorkbench())
+      if (AppForgeAccess.allowsManagedApkTasks(this))
         AppForgeInstalledApkDialog.select(this, modify, (inventory, entry) ->
             AppForgeHarnessDialog.open(this, inventory, entry));
     });
     label.setOnClickListener(v -> {
-      if (AppForgeAccess.allowsWorkbench())
+      if (AppForgeAccess.allowsManagedApkTasks(this))
         AppForgeInstalledApkDialog.select(this, label, (inventory, entry) ->
             AppForgeHarnessDialog.renameFixture(this, inventory, entry));
     });
     plan.setOnClickListener(v -> {
-      if (AppForgeAccess.allowsWorkbench())
+      if (AppForgeAccess.allowsManagedApkTasks(this))
         AppForgeInstalledApkDialog.select(this, plan, (inventory, entry) ->
             AppForgeHarnessDialog.requestModelPlan(this, inventory, entry));
     });
     local.setOnClickListener(v -> {
-      if (AppForgeAccess.allowsWorkbench()) AppForgeHarnessImportActivity.open(this);
+      if (AppForgeAccess.allowsManagedApkTasks(this)) AppForgeHarnessImportActivity.open(this);
     });
-    if (!full) text(t("开启完全访问后可以分析和改造 APK。", "Enable full access to analyze and modify an APK."));
+    text(t("固定工具可在受限模式分析和构建；修改计划仍须批准，安装仍由系统确认。",
+        "Managed tools analyze and build in restricted mode. Plans require approval; Android confirms installation."));
+    button(t("准备 APK 工具环境", "Prepare APK tool environment"))
+        .setOnClickListener(v -> AppForgeEnvironmentSetup.open(this));
   }
 
   private void tasks() {

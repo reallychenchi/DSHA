@@ -260,13 +260,19 @@ final class RuntimeExecution {
 
   BoundedProcessRunner.Result collectAppForgeCommand(String command, long timeoutMs,
       File consentSdk, Map<String, String> environment) throws IOException, InterruptedException {
+    return collectAppForgeCommand(command, timeoutMs, consentSdk, environment, null);
+  }
+
+  BoundedProcessRunner.Result collectAppForgeCommand(String command, long timeoutMs,
+      File consentSdk, Map<String, String> environment, java.util.function.Consumer<String> onLine)
+      throws IOException, InterruptedException {
     return collect(() -> {
       try (RuntimeHostPorts.Scope ignored = ports.open()) {
         nativeFiles();
         return start(command, launch(proot()).environment(environment)
             .bind(consentSdk.getAbsolutePath(), RuntimeLauncherAssets.GUEST + "/native-consent.cjs").build());
       }
-    }, timeoutMs);
+    }, timeoutMs, onLine);
   }
 
   private interface StartProcess {

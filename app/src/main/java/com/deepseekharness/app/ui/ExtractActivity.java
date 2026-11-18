@@ -39,7 +39,7 @@ public class ExtractActivity extends AppCompatActivity {
   @Override
   protected void onCreate(@Nullable Bundle saved) {
     super.onCreate(saved);
-    if (AppForgeAccessActivity.redirectRestricted(this)) return;
+    if (!AppForgeEnvironmentSetup.allows(this) && AppForgeAccessActivity.redirectRestricted(this)) return;
     setContentView(R.layout.activity_extract);
     controller = HarnessController.get(this);
     task = BackupTask.get(this);
@@ -78,6 +78,7 @@ public class ExtractActivity extends AppCompatActivity {
     emergency.setAllCaps(false);
     emergency.setOnClickListener(v -> startActivity(new Intent(this, RecoveryActivity.class)));
     content.addView(emergency, new LinearLayout.LayoutParams(-1, -2));
+    if (AppForgeEnvironmentSetup.allows(this)) emergency.setVisibility(View.GONE);
     Button logs = new androidx.appcompat.widget.AppCompatButton(this);
     logs.setText(com.deepseekharness.app.util.UiText.choose("查看本次维护记录", "View maintenance record"));
     logs.setOnClickListener(v -> startActivity(DiagnosticActivity.downloadLogs(this)));
@@ -298,6 +299,12 @@ public class ExtractActivity extends AppCompatActivity {
     boolean limited =
         task.maintenanceBusy() || task.pendingMaintenance() || !controller.isEnvironmentReady();
     if (limited) controller.config().allowLimitedEntry(controller.proot().environmentIdentity());
+    if (AppForgeEnvironmentSetup.allows(this)) {
+      startActivity(new Intent(this, AppForgeWorkbenchActivity.class)
+          .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+      finish();
+      return;
+    }
     Intent intent =
         FirstRunWebStart.mainIntent(
             this, getIntent().getBooleanExtra("first_setup", false) && !limited);
@@ -319,7 +326,8 @@ public class ExtractActivity extends AppCompatActivity {
   @Override
   protected void onResume() {
     super.onResume();
-    if (task == null || AppForgeAccessActivity.redirectRestricted(this)) return;
+    if (task == null || !AppForgeEnvironmentSetup.allows(this)
+        && AppForgeAccessActivity.redirectRestricted(this)) return;
     cachedReady = null;
     main.post(refresh);
   }

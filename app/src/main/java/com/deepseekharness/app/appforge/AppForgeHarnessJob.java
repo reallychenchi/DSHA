@@ -10,6 +10,7 @@ import com.deepseekharness.app.backup.AndroidBackupFileSystem;
 import com.deepseekharness.app.backup.BackupControl;
 import com.deepseekharness.app.backup.DocumentStreams;
 import com.deepseekharness.app.core.AppForgeAccess;
+import com.deepseekharness.app.core.AppForgeCommandConsent;
 import com.deepseekharness.app.core.ConfigStore;
 import com.deepseekharness.app.core.HarnessController;
 import com.deepseekharness.app.core.RuntimeTasks;
@@ -53,6 +54,7 @@ public final class AppForgeHarnessJob {
   private static final String LABEL_SKILL_ASSET = "appforge-apk-label.SKILL.md";
   private static final String RUNNER = "appforge-harness.mjs";
   private static final String BUILD_ERRORS = "appforge-build-error.mjs";
+  private static final String CONSENT_SDK = "appforge-command-consent.cjs";
   private static final String MARKER = "APPFORGE_HARNESS ";
   private static final String MODEL_ERROR = "APPFORGE_HARNESS_MODEL_ERROR ";
   private static final String BUILD_ERROR = "APPFORGE_HARNESS_BUILD_ERROR ";
@@ -158,6 +160,7 @@ public final class AppForgeHarnessJob {
 
   /** 只中断本次任务的 guest 等待。进入结果提交后，取消不再改变结果。 */
   public static final class Cancellation {
+    private final Runnable revoke = this::request;
     private boolean requested, sealed;
     private Thread guestWaiter;
     private volatile Step step;
@@ -176,6 +179,8 @@ public final class AppForgeHarnessJob {
     synchronized void check() throws Cancelled {
       if (requested) throw new Cancelled();
     }
+
+    synchronized boolean active() { return !requested && !sealed; }
 
     synchronized void seal() throws Cancelled {
       check();
@@ -213,14 +218,17 @@ public final class AppForgeHarnessJob {
     return true;
   }
 
-  private static synchronized void begin() throws IOException {
-    if (!AppForgeAccess.enabled() || !AppForgeAccess.allowsWorkbench())
-      throw new IOException("APPFORGE_HARNESS_FULL_ACCESS_REQUIRED");
-    if (running) throw new IOException("APPFORGE_HARNESS_BUSY");
-    running = true;
+  private void begin(Cancellation cancellation) throws IOException {
+    synchronized (AppForgeHarnessJob.class) {
+      cancellation.check();
+      if (running) throw new IOException("APPFORGE_HARNESS_BUSY");
+      AppForgeAccess.registerManagedApkTask(context, cancellation.revoke);
+      running = true;
+    }
   }
 
-  private static synchronized void finish() {
+  private static synchronized void finish(Cancellation cancellation) {
+    AppForgeAccess.unregisterManagedApkTask(cancellation.revoke);
     running = false;
   }
 
@@ -273,10 +281,10 @@ public final class AppForgeHarnessJob {
       AppForgeRecipeDiscovery.Choice choice, SkillLoader loader, ModelPlan model,
       Change change, Cancellation cancellation)
       throws Exception {
-    begin();
+    begin(cancellation);
     UUID tracked = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("分析 APK")) {
-      requireHarness();
+      requireToolEnvironment();
       cancellation.check();
       cancellation.step = Step.READ_INPUT;
       byte[] builtin = choice == null ? builtinSkill(change) : null;
@@ -302,6 +310,8 @@ public final class AppForgeHarnessJob {
       Files.copy(task(receipt.taskId()).resolve("input/base.apk"), work.resolve("input.apk"));
       copyAsset(RUNNER, work.resolve(RUNNER));
       copyAsset(BUILD_ERRORS, work.resolve(BUILD_ERRORS));
+      copyAsset("appforge-managed-tools.mjs", work.resolve("appforge-managed-tools.mjs"));
+      copyAsset(CONSENT_SDK, work.resolve(CONSENT_SDK));
       if (change == Change.LABEL) copyAsset("appforge-label-change.mjs", work.resolve("appforge-label-change.mjs"));
       Path document = skillDocument(work, name);
       Files.createDirectories(document.getParent());
@@ -337,7 +347,7 @@ public final class AppForgeHarnessJob {
       recordFailure(tracked, failure);
       throw failure;
     } finally {
-      finish();
+      finish(cancellation);
     }
   }
 
@@ -381,7 +391,7 @@ public final class AppForgeHarnessJob {
   }
 
   private Artifact approveAndBuild(Plan plan, Cancellation cancellation) throws Exception {
-    begin();
+    begin(cancellation);
     UUID tracked = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("按已批准计划重建 APK")) {
       AppForgeHarnessHistory.Task current;
@@ -393,7 +403,7 @@ public final class AppForgeHarnessJob {
       cancellation.check();
       cancellation.step = Step.VERIFY_APPROVAL;
       byte[] approvedPlan = verifyPlan(plan);
-      requireHarness();
+      requireToolEnvironment();
       verifySource(plan.taskId(), plan.inputSha());
       verifySkillVersion(plan, current.skillVersion());
       Path dir = Files.createDirectory(task(plan.taskId()).resolve(OUTPUT_DIR));
@@ -432,7 +442,7 @@ public final class AppForgeHarnessJob {
       recordFailure(tracked, failure);
       throw failure;
     } finally {
-      finish();
+      finish(cancellation);
     }
   }
 
@@ -525,37 +535,43 @@ public final class AppForgeHarnessJob {
         StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
   }
 
-  private void requireHarness() throws IOException {
-    if (!HarnessController.get(context).isWebRunning())
-      throw new IOException("APPFORGE_HARNESS_START_REQUIRED");
+  private void requireToolEnvironment() throws IOException {
+    var proot = HarnessController.get(context).proot();
+    if (!proot.isEnvironmentReady()) throw new IOException("APPFORGE_HARNESS_ENVIRONMENT_REQUIRED");
+    proot.requireUserRuntime();
   }
 
   public Path stageInstall(Artifact artifact) throws Exception {
-    begin();
+    var cancellation = new Cancellation();
+    begin(cancellation);
     try {
       Path apk = verifiedInstallSource(artifact);
+      cancellation.check();
       Path cache = context.getCacheDir().toPath().resolve("appforge-install");
       Files.createDirectories(cache);
       Path copy = Files.createTempFile(cache, "harness-", ".apk");
       try {
         Files.copy(apk, copy, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         if (!hash(copy).equals(artifact.sha())) throw new IOException("APPFORGE_HARNESS_SIGNED_MISMATCH");
+        cancellation.seal();
         return copy;
       } catch (Exception error) {
         Files.deleteIfExists(copy);
         throw error;
       }
     } finally {
-      finish();
+      finish(cancellation);
     }
   }
 
   void checkInstall(UUID taskId) throws Exception {
-    begin();
+    var cancellation = new Cancellation();
+    begin(cancellation);
     try {
       verifiedInstallSource(signedArtifact(taskId));
+      cancellation.seal();
     } finally {
-      finish();
+      finish(cancellation);
     }
   }
 
@@ -671,34 +687,52 @@ public final class AppForgeHarnessJob {
   private JSONObject invoke(String phase, UUID id, String inputSha, String digest,
       AppForgeRecipeDiscovery.Choice choice, ModelInput model, UUID previous, Change change,
       Cancellation cancellation, UUID tracked) throws Exception {
+    var proot = HarnessController.get(context).proot();
     String directory = "/root/" + JOBS + "/" + id;
-    String command = REPLAN_OF + "=" + ShellQuote.arg(previous == null ? "" : previous.toString()) + " "
+    String command = "exec /usr/bin/env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="
+        + ShellQuote.arg(directory + "/skill-home")
+        + " DSHA_ANDROID_RUNTIME=1 NARB_DISABLE_NATIVE_CACHE=1"
+        + " DSHA_DNS_MODE=\"$DSHA_DNS_MODE\" NODE_EXTRA_CA_CERTS=\"$NODE_EXTRA_CA_CERTS\""
+        + " APPFORGE_CONSENT_ID=\"$APPFORGE_CONSENT_ID\""
+        + " APPFORGE_CONSENT_TOKEN=\"$APPFORGE_CONSENT_TOKEN\""
+        + " APPFORGE_CONSENT_PACKAGE=\"$APPFORGE_CONSENT_PACKAGE\""
+        + " APPFORGE_CONSENT_PORT=\"$APPFORGE_CONSENT_PORT\" "
+        + (model == null ? "" : MODEL_KEY + "=\"$" + MODEL_KEY + "\" "
+            + MODEL_REQUEST + "=\"$" + MODEL_REQUEST + "\" "
+            + MODEL_REPLANS + "=" + model.replans() + " ")
+        + REPLAN_OF + "=" + ShellQuote.arg(previous == null ? "" : previous.toString()) + " "
         + "APPFORGE_FIXTURE_CHANGE=" + (change == Change.LABEL ? "label " : "ad ")
         + "APPFORGE_TARGET_PACKAGE=" + ShellQuote.arg(change.target())
-        + " node " + ShellQuote.arg(directory + "/" + RUNNER) + " " + ShellQuote.arg(phase)
+        + ("appforge".equals(BuildConfig.BUILD_TYPE) ? " APPFORGE_TOOLCHAIN=\"$APPFORGE_TOOLCHAIN\"" : "")
+        + " /usr/local/bin/node"
+        + (new java.io.File(proot.getRootfsDir(), "usr/local/share/dsha/dns-compat.cjs").isFile()
+            ? " --require=/usr/local/share/dsha/dns-compat.cjs" : "") + " "
+        + ShellQuote.arg(directory + "/" + RUNNER) + " " + ShellQuote.arg(phase)
         + " " + ShellQuote.arg(directory) + " " + ShellQuote.arg(inputSha)
         + (digest == null ? "" : " " + ShellQuote.arg(digest));
     if (choice != null) {
       if (digest == null) command += " -";
       command += " " + ShellQuote.arg(choice.version().name()) + " " + ShellQuote.arg(choice.binding());
     }
-    var proot = HarnessController.get(context).proot();
+    var environment = new java.util.HashMap<String, String>();
     if ("appforge".equals(BuildConfig.BUILD_TYPE)) {
       String tools = AppForgeToolchain.prepare(context, proot.getRootfsDir(), cancellation);
-      command = "APPFORGE_TOOLCHAIN=" + ShellQuote.arg(tools) + " " + command;
+      environment.put("APPFORGE_TOOLCHAIN", tools);
+    }
+    if (model != null) {
+      environment.put(MODEL_KEY, model.apiKey());
+      environment.put(MODEL_REQUEST, model.request());
     }
     BoundedProcessRunner.Result process;
     cancellation.enterGuest();
-    try {
-      process = model == null ? (tracked == null ? proot.execAndReadWithProotResult(command, 150_000)
-          : proot.execAndReadWithProotResult(command, 150_000, Map.of(), line -> {
+    try (var consent = new AppForgeCommandConsent(context, id, cancellation::active)) {
+      environment.putAll(consent.environment());
+      proot.requireUserRuntime();
+      process = proot.collectAppForgeCommand(command, 150_000, work(id).resolve(CONSENT_SDK).toFile(),
+          environment, tracked == null ? null : line -> {
             try { progress(tracked, line); }
             catch (IOException failure) { throw new java.io.UncheckedIOException(failure); }
-          }))
-          : proot.execAndReadWithProotResult(MODEL_KEY + "=\"$" + MODEL_KEY + "\" "
-                  + MODEL_REQUEST + "=\"$" + MODEL_REQUEST + "\" "
-                  + MODEL_REPLANS + "=" + model.replans() + " " + command,
-              150_000, Map.of(MODEL_KEY, model.apiKey(), MODEL_REQUEST, model.request()));
+          });
     } catch (java.io.UncheckedIOException failure) {
       throw failure.getCause();
     } catch (InterruptedException interrupted) {
