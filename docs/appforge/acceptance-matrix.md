@@ -7,7 +7,7 @@
 | 用例 | 已观察到的结果 | 尚需验收 |
 | --- | --- | --- |
 | E01 单 APK 改造 | OPPO 先前通过系统取消和首次安装；本轮由用户关闭调试，手工从应用列表完成审批、改造、签名、共存更新和双包效果观察。USB 重连后，核对同一任务的安装回执、审批绑定和安装件摘要，原版摘要保持不变。[OPPO 无调试回归](standard-candidate.md#oppo-e01-无调试正式回归) · [首次安装](standard-candidate.md#oppo-e01-同一产物首次安装) · [Android 11](standard-candidate.md#android-11-webview-91-冷启动) | 已验证；无调试轮是同签名更新，首次安装为独立记录。 |
-| E02 Split APK | 模拟器已有三成员集合的首次安装、取消、只读提取和重复拦截记录。OPPO 两个独立自有包名均复现系统取消原三成员会话、另装基础包；AppForge 显示完整结果无法核对，没有误报成功。Pad 5 当前 MIUI 安装器在 API 33 拒绝集合会话，未安装目标。广告原版及既有共存包摘要未变。[OPPO 和 Pad 系统安装](sprint-1.md#oppo-e02-集合安装) | 两台真机的集合安装均未通过，三成员已安装应用的真机只读提取仍待验证。保留各自 ROM 现场和版本边界，不将基础包单独安装当成集合成功。 |
+| E02 Split APK | 模拟器已有三成员集合的首次安装、取消、只读提取和重复拦截记录。OPPO 两个独立自有包名均复现系统取消原三成员会话、另装基础包；AppForge 显示完整结果无法核对，没有误报成功。Pad 5 当前 MIUI 安装器在 API 33 拒绝集合会话，未安装目标。广告原版及既有共存包摘要未变。[OPPO 和 Pad 系统安装](sprint-1.md#oppo-e02-集合安装) | 两台真机的产品集合安装均未通过。Pad 5 用 ADB 仅准备三成员输入后，AppForge 真机只读提取及单 APK 流程拒绝通过，三项大小/hash 与输入、系统安装件一致。[提取证据](split-fixture.md)保留各自 ROM 现场和版本边界，不将基础包单独安装当成集合成功。 |
 | E03 异签名覆盖 | App 预检拦截，Android Package Manager 的隔离负向返回 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。已安装原版摘要一致。[签名与安装记录](sprint-1.md#续跑记录) | 独立候选已复验同包名、同版本异签名在授权前被拦截，显示数据风险。[真机证据](standard-candidate.md#安装前冲突检查) |
 | E04 资源失配 | OPPO 从系统文件入口导入自有负向夹具，Android 展示分析阶段失配，记录稳定错误码并停止生成签名产物。当前非调试候选在断网 Android 15 模拟器复验，并从受限模式导出同一失败任务。[阶段证据](sprint-1.md#f02-本地-apk-与-e04-android-界面) · [失败日志](sprint-1.md#f11-脱敏任务日志导出) | 后续出包时复跑。 |
 | E05 取消、终止和断网 | 早期 OPPO 候选验证构建期间取消、安装回调中断后的主动核对，以及分析断网后完成审批和签名。非调试候选在 Android 15 模拟器验证未更新和已更新两种回调中断，核对均从受限模式执行。当前 OPPO 候选收到 ColorOS 取消安装回执并保全原版。Android 11 模拟器验证拆分集合确认前强停，重开后可结束原会话并重新安装。 Android 15 模拟器复验审批前强停，冷启动后区分已签名、已取消和已中断任务，导出保留未审批计划摘要。[审批前中断](sprint-1.md#harness-任务记录与中断恢复)[集合恢复](sprint-1.md#已配好-apk-集合的系统安装) · [OPPO 回调记录](sprint-1.md#e05-安装器回调中断后的核对) · [模拟器](standard-candidate.md#系统安装回调中断回归) · [当前 OPPO](standard-candidate.md#oppo-e01-系统安装取消) | 当前候选已验证 ColorOS 成功回执。中断后的 ColorOS 回执仍待复验。 |
@@ -19,12 +19,12 @@
 
 ## 设备兼容性
 
-2026-11-18 追加真实模型进度：OPPO 任务 `7bdb4881-6013-417e-8587-16a206263d7f` 已从原生凭据调用 DeepSeek，审批计划后生成签名产物 `034b6c6b35e34edc1eda302f5ac01284a9529585d67d6c4f20fe935d261e9e0a`。当前系统安装等待设备身份确认，安装件仍是旧版，因此本轮真实模型的安装、运行和效果未验收。凭据未硬编码；错误分类、短屏布局及受限模式前台恢复回归见 [原生模型凭据](model-credentials.md)。
+2026-11-18 追加真实模型结果：OPPO 任务 `7bdb4881-6013-417e-8587-16a206263d7f` 已从原生凭据调用 DeepSeek，经审批、签名和系统确认安装，安装件与签名产物均为 `034b6c6b35e34edc1eda302f5ac01284a9529585d67d6c4f20fe935d261e9e0a`。双包冷启动正文正常、横幅仅在原版显示，原版摘要未变。同一回执的 `INSTALLED`、`EFFECT_PASSED` 和导出 JSON 已核对。[真实模型闭环及日志边界](sprint-1.md#f03-自有夹具的模型规划) · [原生模型凭据](model-credentials.md)
 
 | 环境 | 当前已验证范围 | 缺项 |
 | --- | --- | --- |
 | OPPO PEUM00 `3bf35552`，Android 14/API 34，主 ABI arm64-v8a | 已验证 Sprint 0 工具链、Sprint 1 单 APK 链路和无调试 E01、Sprint 2 本地 ZIP、ClawHub 在线获取、GitHub 固定提交导入和 Recipe、Sprint 3 本地生成与发布预检及向 Pad 5 导出复用。 | 最终候选回归、Split 首次安装及提取仍待验。公开发布和公开版本获取按最新范围延期；本地 ZIP 的第二台真机复用已通过。 |
-| Xiaomi Pad 5 `3aad7953`，Android 13/API 33，arm64-v8a | 已验证包内环境、默认受限、用户独立授予来源与应用列表权限，以及 OPPO ZIP 的审核、加载、匹配、审批、签名、系统首次安装、双包效果和脱敏日志。 | 当前 MIUI 安装器拒绝会话安装，E02 未通过；本轮公开版本获取按用户决定延期。 |
+| Xiaomi Pad 5 `3aad7953`，Android 13/API 33，arm64-v8a | 已验证包内环境、默认受限、用户独立授予来源与应用列表权限，以及 OPPO ZIP 的审核、加载、匹配、审批、签名、系统首次安装、双包效果和脱敏日志。 | 当前 MIUI 安装器拒绝产品集合会话安装；以 ADB 准备三成员输入后，产品只读提取及单 APK 流程拒绝通过。公开版本获取按用户决定延期。 |
 | MIX 2S `adb2e01f`，Android 10/API 29，arm64-v8a | 用户曾指定，读取版本后发现低于 Standard 最低 API 30，未安装候选或夹具。随后用户改选 Pad 5。 | 不作为 Android 11+ MVP 接收端，不降低最低版本。 |
 | Android 15 arm64 模拟器 | APK 选择和提取、默认受限派发、Android 权限探针预检。修复候选在无默认网络时完成包内环境首启、系统安装和双包效果回归。恢复默认网络后完成 ClawHub 在线获取及 GitHub 固定提交导入和加载。[断网首启回归](standard-candidate.md#无默认网络的首启回归) · [在线获取](mvp-exec-plan.md#sprint-2-clawhub-公开获取) | 修复候选的 OPPO 真机复验、其他 ROM 的冷启动、性能及跨设备联网复用。 |
 | Android 11/API 30 arm64 模拟器，WebView 91 | 修复候选完成断网首启、E01 安装取消、首次安装和双包效果。另从系统选择器导入自有 ZIP，启用后由 Harness 加载，从精确匹配的 Recipe 改造、签名及更新共存版。独立候选通过拆分集合安装、取消及重复安装拦截。[E01 证据](standard-candidate.md#android-11-webview-91-冷启动) · [本地 Skill 回归](mvp-exec-plan.md#android-11-本地-skill-和-recipe-回归) · [集合安装](sprint-1.md#已配好-apk-集合的系统安装) | 系统下载页触控选包、Android 11 真机和其他 ROM 尚待验收。 |

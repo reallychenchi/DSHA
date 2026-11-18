@@ -139,6 +139,47 @@ public class AppForgeTaskLogTest {
   }
 
   @Test
+  public void modelSourceRequiresReviewedBytesAndExportsOnlyKnownPlanner() throws Exception {
+    for (String planner : List.of("deepseek", "private-provider-value")) {
+      UUID task = UUID.randomUUID();
+      var dir = temp.newFolder(task.toString());
+      var fs = new JvmBackupFileSystem();
+      var history = new AppForgeHarnessHistory(fs, temp.getRoot());
+      var plan = new java.util.TreeMap<String, Object>(Map.of(
+          "inputSha", INPUT, "skill", "apk-ad-removal", "recipe", AppForgeHarnessJob.RECIPE,
+          "sourcePackage", AppForgeHarnessJob.SOURCE, "targetPackage", AppForgeHarnessJob.STANDARD_TARGET,
+          "resource", AppForgeHarnessJob.AD_RESOURCE, "before", true, "after", false));
+      plan.put("planner", planner);
+      plan.put("rawModelReply", "Bearer private-reply /data/user/private");
+      byte[] bytes = BackupJson.write(plan, 4096);
+      String digest = AppForgeFixturePatch.digest(bytes);
+      var output = Files.createDirectory(dir.toPath().resolve(AppForgeHarnessJob.OUTPUT_DIR));
+      var saved = Files.write(output.resolve(AppForgeHarnessJob.APPROVED_PLAN), bytes);
+      var decision = Files.writeString(dir.toPath().resolve(AppForgeHarnessJob.DECISION), "APPROVED\n" + digest);
+      history.begin(task, INPUT, "apk-ad-removal", VERSION);
+      history.advance(task, Phase.REVIEW, "", digest);
+      history.advance(task, Phase.BUILDING, "", "");
+      history.signed(task, ARTIFACT, new AppForgeHarnessHistory.Output(AppForgeHarnessJob.STANDARD_TARGET, SIGNER));
+      var signed = history.read(task);
+      var projected = AppForgeTaskLog.approvedPlan(fs, dir, signed);
+      if (planner.equals("deepseek")) {
+        assertEquals("deepseek", projected.get("planner"));
+        plan.remove("planner");
+        byte[] changed = BackupJson.write(plan, 4096);
+        Files.write(saved, changed);
+        Files.writeString(decision, "APPROVED\n" + AppForgeFixturePatch.digest(changed));
+        // 替换审批文件也不能补造原审核事件中没有批准的来源。
+        assertEquals(Map.of("errorCode", "APPFORGE_LOG_PLAN_UNVERIFIED"),
+            AppForgeTaskLog.approvedPlan(fs, dir, signed));
+      } else assertEquals(Map.of("errorCode", "APPFORGE_LOG_PLAN_UNVERIFIED"), projected);
+      String exported = new String(AppForgeTaskLog.encode(signed, List.of(), SOURCE, projected).bytes(), StandardCharsets.UTF_8);
+      assertFalse(exported.contains("private-provider-value"));
+      assertFalse(exported.contains("private-reply"));
+      assertFalse(exported.contains("rawModelReply"));
+    }
+  }
+
+  @Test
   public void failedTaskExportsStableCodeWithoutAnInstallAttempt() throws Exception {
     UUID task = UUID.randomUUID();
     temp.newFolder(task.toString());

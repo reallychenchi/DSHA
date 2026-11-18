@@ -24,6 +24,7 @@ import java.util.zip.ZipOutputStream;
 public final class AppForgeTaskLog {
   private static final int LIMIT = 1024 * 1024;
   private static final int PLAN_LIMIT = 4096;
+  private static final String MODEL_PLANNER = "deepseek";
   private final AppForgeHarnessJob job;
   private final AppForgeHarnessInstall install;
   private final File noBackup;
@@ -173,9 +174,15 @@ public final class AppForgeTaskLog {
           "sha256", digest, "recipe", change.recipe,
           "sourcePackage", AppForgeHarnessJob.SOURCE, "targetPackage", target,
           "resource", change.resource, "before", change.before, "after", change.after));
+      if (plan.containsKey("planner")) {
+        // 只导出与审批摘要绑定的已知来源；不透传任意模型字段或原始回复。
+        if (change != AppForgeHarnessJob.Change.AD || !MODEL_PLANNER.equals(plan.get("planner")))
+          throw new IOException("APPFORGE_LOG_PLAN_MISMATCH");
+        fields.put("planner", MODEL_PLANNER);
+      }
       if (plan.containsKey("replanOf") || plan.containsKey("previousFailure")) {
         String previous = BackupJson.string(plan, "replanOf");
-        if (change != AppForgeHarnessJob.Change.AD || !"deepseek".equals(plan.get("planner"))
+        if (change != AppForgeHarnessJob.Change.AD || !MODEL_PLANNER.equals(plan.get("planner"))
             || !previous.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
             || previous.equals(task.id().toString())
             || !AppForgeHarnessJob.BUILD_REBUILD_FAILED.equals(plan.get("previousFailure")))
