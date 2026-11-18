@@ -427,6 +427,11 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
   @Override
   public void onStart() {
     if ("style".equals(args.getString("mode"))
+        && "appforge-draft-model".equals(args.getString("scene"))) {
+      draftModelStyle();
+      return;
+    }
+    if ("style".equals(args.getString("mode"))
         && "appforge-model-key".equals(args.getString("scene"))) {
       credentialStyle();
       return;
@@ -728,6 +733,103 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
     finish(
         "PASS".equals(result.getString("result")) ? Activity.RESULT_OK : Activity.RESULT_CANCELED,
         result);
+  }
+
+  private void draftModelStyle() {
+    Bundle result = new Bundle();
+    String language = new ConfigStore(getTargetContext()).getUiLanguagePreference();
+    int night = AppCompatDelegate.getDefaultNightMode();
+    folder = new File(getTargetContext().getCacheDir(), "layout-audit-draft-model");
+    folder.mkdirs();
+    LayoutPreviewActivity screen = null;
+    androidx.appcompat.app.AlertDialog dialog = null;
+    try {
+      require(getTargetContext().getPackageName().endsWith(".appforge.layoutaudit"), "AI 布局验收必须使用独立审计身份");
+      var edits = new com.deepseekharness.app.appforge.AppForgeSkillComposer.Edits(
+          "合成说明：核对身份，审批后只改副本；保留原版，安装与效果需分别验证。".repeat(4),
+          "自有夹具方法", "a".repeat(64));
+      var draft = new com.deepseekharness.app.appforge.AppForgeSkillComposer.Draft(
+          "---\nname: owned-synthetic\ndescription: Synthetic layout audit\n---\n",
+          "{\"title\":\"synthetic audit\"}", null, edits,
+          com.deepseekharness.app.appforge.AppForgeHarnessJob.Change.AD);
+      var seed = new com.deepseekharness.app.appforge.AppForgeSkillComposer.ModelSeed(
+          java.util.UUID.randomUUID(), draft,
+          "{\"sourcePackage\":\"cn.appforge.sprint1.adfixture\",\"versionCodes\":[1],"
+              + "\"resource\":\"fixture_ad_enabled\",\"before\":true,\"after\":false,"
+              + "\"recipeToolVersions\":{\"jadx\":\"1.5.6\",\"apktool\":\"3.0.3\",\"aapt2\":\"ReVanced v1.1.0\"},"
+              + "\"validation\":{\"buildSigned\":true,\"testedDevices\":0,\"adGoneVerified\":false}}", "a".repeat(64));
+      var proposal = new com.deepseekharness.app.appforge.AppForgeSkillSynthesis.Proposal(seed, draft, edits.notes(), edits.recipeTitle());
+      Runnable forbidden = () -> { throw new AssertionError("布局验收不可发请求或保存"); };
+      for (String lang : new String[] {"zh", "en"})
+        for (boolean dark : new boolean[] {false, true}) {
+          ui(() -> {
+            LanguageController.select(getTargetContext(), lang);
+            AppCompatDelegate.setDefaultNightMode(dark ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
+          });
+          for (float font : new float[] {1f, 1.3f}) {
+            width = 320; height = 400; scale = font;
+            screen = (LayoutPreviewActivity) startActivitySync(new Intent(getTargetContext(), LayoutPreviewActivity.class)
+                .setAction("layout." + System.nanoTime()).putExtra("scene", "appforge_credential_host")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final var host = screen;
+            require(Math.abs(host.getResources().getConfiguration().fontScale - font) < .01, "字体倍率未应用");
+            require(host.getResources().getConfiguration().getLocales().get(0).getLanguage().equals(lang), "资源语言未应用");
+            for (boolean candidate : new boolean[] {false, true}) {
+              final androidx.appcompat.app.AlertDialog[] shown = {null};
+              ui(() -> shown[0] = candidate ? AppForgeDraftModelDialog.proposal(host, proposal, forbidden, () -> {})
+                  : AppForgeDraftModelDialog.scope(host, seed, forbidden, () -> {}));
+              dialog = shown[0];
+              var active = dialog;
+              String name = lang + "-" + dark + "-font" + font + (candidate ? "-candidate" : "-scope");
+              ui(() -> active.getWindow().setLayout(Math.round(320 * host.getResources().getDisplayMetrics().density),
+                  Math.round(376 * host.getResources().getDisplayMetrics().density)));
+              waitForIdleSync();
+              save(active.getWindow().getDecorView(), name + "-before-check");
+              ui(() -> {
+                painted.clear(); audit(active.getWindow().getDecorView(), name);
+                for (int which : new int[] {-2}) {
+                  var button = active.getButton(which); Rect visible = new Rect();
+                  require(button.getGlobalVisibleRect(visible) && visible.height() >= button.getHeight(), "AI 操作按钮被裁切：" + which);
+                }
+              });
+              int[] ids = candidate ? new int[] {R.id.appforge_draft_preview_skill, R.id.appforge_draft_preview_recipe,
+                  R.id.appforge_draft_model_save}
+                  : new int[] {R.id.appforge_draft_model_facts, R.id.appforge_draft_model_send};
+              for (int id : ids) {
+                ui(() -> {
+                  View view = active.findViewById(id);
+                  view.requestRectangleOnScreen(new Rect(0, Math.max(0, view.getHeight() - 20), view.getWidth(), view.getHeight()), true);
+                });
+                waitForIdleSync();
+                save(active.getWindow().getDecorView(), name + "-scroll-" + id);
+                ui(() -> {
+                  View view = active.findViewById(id); Rect visible = new Rect();
+                  var origin = new android.graphics.Point();
+                  require(view.getGlobalVisibleRect(visible, origin) && visible.bottom >= origin.y + view.getHeight() - 1,
+                      "AI 内容底部无法滚动到：" + name + "; id=" + id + "; height=" + view.getHeight()
+                          + "; origin=" + origin + "; visible=" + visible);
+                });
+              }
+              save(active.getWindow().getDecorView(), name);
+              ui(active::dismiss); dialog = null;
+            }
+            ui(host::finish); screen = null;
+          }
+        }
+      require(failures.isEmpty(), String.join("\n", failures));
+      result.putString("result", "PASS");
+      result.putString("coverage", "16 profiles; scope/candidate, zh/en, light/dark, 320x400, font 1/1.3; checks="
+          + checks + "; centered=" + centered + "; minimumContrast=" + minimum);
+    } catch (Throwable error) {
+      result.putString("result", "FAIL: " + android.util.Log.getStackTraceString(error));
+    } finally {
+      var closing = dialog; var host = screen;
+      try { ui(() -> {
+        if (closing != null) closing.dismiss(); if (host != null) host.finish();
+        LanguageController.select(getTargetContext(), language); AppCompatDelegate.setDefaultNightMode(night);
+      }); } catch (Exception ignored) {}
+    }
+    finish("PASS".equals(result.getString("result")) ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
   }
 
   /** 独立审计身份运行实际表单，只显示合成状态，不读写用户凭据或启动运行时。 */

@@ -3,7 +3,7 @@ const providerFailures = new Set(['AUTH', 'QUOTA', 'RATE_LIMIT', 'SERVER', 'INVA
   'CONTEXT_WINDOW_EXCEEDED', 'TIMEOUT', 'NETWORK']);
 
 // 独立的 Harness 模型会话，只挂载调用者提供的一个受管工具。
-export async function runModelTurn(load, { id, directory, prompt, model, baseURL, apiKey, tool, signal }) {
+export async function runModelTurn(load, { id, directory, prompt, model, baseURL, apiKey, tool, signal, maxTokens = 1024 }) {
   const { Context } = await load('cordis');
   const { createUserMessage } = await load('dsh-llm');
   const { DeepSeekAdapter, resolveAdapterOptions } = await load('dsh-llm-deepseek');
@@ -46,7 +46,7 @@ export async function runModelTurn(load, { id, directory, prompt, model, baseURL
       },
     });
     const handle = await context.agents.create({
-      sessionId: id, meta: { cwd: directory }, agentOptions: { provider: 'deepseek', model, maxTokens: 1024 }, signal,
+      sessionId: id, meta: { cwd: directory }, agentOptions: { provider: 'deepseek', model, maxTokens }, signal,
     });
     const { agent } = handle;
     const cancel = () => agent.cancel({ kind: 'user' });

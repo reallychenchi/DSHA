@@ -37,6 +37,9 @@ public final class AppForgeSkillComposer {
   private static final String LABEL_RECIPE = "recipes/" + LABEL_RECIPE_ID + ".json";
   private static final String OUTPUT = "harness-output";
   private static final String EDITS = "draft-edits.json";
+  private static final String GENERATOR = "generator";
+  private static final String MODEL_FACTS_SHA = "modelFactsSha256";
+  private static final String MODEL_GENERATOR = "deepseek";
   public static final int MAX_NOTES_BYTES = 4096;
   public static final int MAX_RECIPE_TITLE = 128;
   private static final Pattern PRIVATE_PATH =
@@ -46,9 +49,13 @@ public final class AppForgeSkillComposer {
 
   public enum Format { SKILL, RECIPE, COMBINED }
 
-  public record Edits(String notes, String recipeTitle) {
+  public record Edits(String notes, String recipeTitle, String modelFactsSha) {
+    public Edits(String notes, String recipeTitle) { this(notes, recipeTitle, ""); }
     private static final Edits EMPTY = new Edits("", "");
+    public boolean fromModel() { return !modelFactsSha.isEmpty(); }
   }
+
+  public record ModelSeed(UUID task, Draft draft, String factsJson, String factsSha) {}
 
   public record Draft(String skill, String recipe, RuntimeResult manualObservation, Edits edits,
       AppForgeHarnessJob.Change change) {
@@ -67,6 +74,8 @@ public final class AppForgeSkillComposer {
           || text.codePoints().anyMatch(c -> Character.isISOControl(c) && c != '\n' && c != '\t')
           || title.length() > MAX_RECIPE_TITLE || title.codePoints().anyMatch(Character::isISOControl))
         throw new IOException("APPFORGE_DRAFT_EDIT_FORMAT");
+      if (value.fromModel() && (!value.modelFactsSha().matches("[a-f0-9]{64}") || AppForgeText.isBlank(text)))
+        throw new IOException("APPFORGE_DRAFT_EDIT_FORMAT");
       scanText(text);
       scanText(title);
       String content = recipe;
@@ -76,7 +85,7 @@ public final class AppForgeSkillComposer {
         content = recipeJson(fields);
       }
       var draft = new Draft(skill, content, manualObservation,
-          new Edits(AppForgeText.isBlank(text) ? "" : text, title), change);
+          new Edits(AppForgeText.isBlank(text) ? "" : text, title, value.modelFactsSha()), change);
       scan(draft.files(Format.COMBINED));
       return draft;
     }
@@ -84,7 +93,8 @@ public final class AppForgeSkillComposer {
     public Map<String, String> files(Format format) {
       var files = new LinkedHashMap<String, String>();
       if (format != Format.RECIPE)
-        files.put(SKILL, edits.notes().isEmpty() ? skill : skill + "\n## User notes\n\n" + edits.notes() + "\n");
+        files.put(SKILL, edits.notes().isEmpty() ? skill : skill
+            + (edits.fromModel() ? "\n## DeepSeek notes\n\n" : "\n## User notes\n\n") + edits.notes() + "\n");
       if (format != Format.SKILL)
         files.put(change == AppForgeHarnessJob.Change.LABEL ? LABEL_RECIPE : AD_RECIPE, recipe);
       return java.util.Collections.unmodifiableMap(files);
@@ -153,7 +163,7 @@ public final class AppForgeSkillComposer {
         ? AppForgeHarnessJob.Change.LABEL : AppForgeHarnessJob.Change.AD;
     if (!id.toString().equals(metadata.get("taskId"))
         || !AppForgeHarnessJob.SOURCE.equals(metadata.get("packageName"))
-        || !Long.valueOf(1).equals(metadata.get("versionCode"))
+        || !Long.valueOf(AppForgeHarnessJob.FIXTURE_VERSION).equals(metadata.get("versionCode"))
         || !"EXTRACTED".equals(metadata.get("state"))
         || !AppForgeHarnessJob.SOURCE.equals(plan.get("sourcePackage"))
         || !change.matches(recipe, target, plan.get("resource"), plan.get("before"), plan.get("after"))
@@ -171,18 +181,64 @@ public final class AppForgeSkillComposer {
       var task = tasks.resolve(id.toString());
       var current = readEdits(task);
       if (!current.equals(expected)) throw new IOException("APPFORGE_DRAFT_CHANGED");
-      var changed = composeBase(id).withEdits(value);
-      if (!changed.edits().equals(current)) {
-        var fs = new AndroidBackupFileSystem();
-        try {
-          fs.atomic(task.toFile(), EDITS, BackupJson.write(Map.of(
-              "notes", changed.edits().notes(), "recipeTitle", changed.edits().recipeTitle()), RECORD_LIMIT));
-        } catch (IOException failure) {
-          throw new IOException("APPFORGE_DRAFT_STORAGE", failure);
-        }
-      }
-      return changed;
+      return writeEdits(task, composeBase(id), current, value);
     }
+  }
+
+  /** 只选取已核验的操作和验证事实；旧笔记、任务身份、APK 与私密路径不进入请求。 */
+  public ModelSeed prepareModelSeed(UUID id) throws Exception {
+    return modelSeed(id, compose(id));
+  }
+
+  static ModelSeed modelSeed(UUID id, Draft draft) throws IOException {
+    var recipe = BackupJson.read(draft.recipe().getBytes(StandardCharsets.UTF_8), RECORD_LIMIT);
+    String facts = new String(BackupJson.write(new java.util.TreeMap<>(Map.of(
+        "sourcePackage", AppForgeHarnessJob.SOURCE, "versionCodes", List.of(AppForgeHarnessJob.FIXTURE_VERSION),
+        "resource", draft.change().resource, "before", draft.change().before, "after", draft.change().after,
+        "recipeToolVersions", recipe.get("toolVersions"), "validation", recipe.get("validation"))), RECORD_LIMIT),
+        StandardCharsets.UTF_8);
+    return new ModelSeed(id, draft, facts, AppForgeFixturePatch.digest(facts.getBytes(StandardCharsets.UTF_8)));
+  }
+
+  public Draft previewModel(ModelSeed expected, String notes, String title) throws Exception {
+    var current = prepareModelSeed(expected.task());
+    requireSameSeed(expected, current);
+    return current.draft().withEdits(new Edits(notes, title, expected.factsSha()));
+  }
+
+  public Draft saveModel(ModelSeed expected, String notes, String title) throws Exception {
+    synchronized (AppForgeSkillComposer.class) {
+      var current = prepareModelSeed(expected.task());
+      requireSameSeed(expected, current);
+      return writeEdits(tasks.resolve(expected.task().toString()), current.draft(), current.draft().edits(),
+          new Edits(notes, title, expected.factsSha()));
+    }
+  }
+
+  static void requireSameSeed(ModelSeed expected, ModelSeed current) throws IOException {
+    if (!expected.task().equals(current.task()) || !expected.factsSha().equals(current.factsSha())
+        || !expected.factsJson().equals(current.factsJson())
+        || !expected.draft().edits().equals(current.draft().edits()))
+      throw new IOException("APPFORGE_DRAFT_CHANGED");
+  }
+
+  private Draft writeEdits(Path task, Draft base, Edits current, Edits value) throws Exception {
+    var changed = base.withEdits(value);
+    if (!changed.edits().equals(current)) {
+      var fs = new AndroidBackupFileSystem();
+      var fields = new java.util.TreeMap<String, Object>(Map.of(
+          "notes", changed.edits().notes(), "recipeTitle", changed.edits().recipeTitle()));
+      if (changed.edits().fromModel()) {
+        fields.put(GENERATOR, MODEL_GENERATOR);
+        fields.put(MODEL_FACTS_SHA, changed.edits().modelFactsSha());
+      }
+      try {
+        fs.atomic(task.toFile(), EDITS, BackupJson.write(fields, RECORD_LIMIT));
+      } catch (IOException failure) {
+        throw new IOException("APPFORGE_DRAFT_STORAGE", failure);
+      }
+    }
+    return changed;
   }
 
   private static Edits readEdits(Path task) throws IOException {
@@ -191,7 +247,13 @@ public final class AppForgeSkillComposer {
     if (fs.stat(file).type.equals("MISSING")) file = fs.child(task.toFile(), EDITS + ".previous");
     if (fs.stat(file).type.equals("MISSING")) return Edits.EMPTY;
     var record = BackupJson.read(fs.small(file, RECORD_LIMIT), RECORD_LIMIT);
-    return new Edits(BackupJson.string(record, "notes"), BackupJson.string(record, "recipeTitle"));
+    String factsSha = "";
+    if (record.containsKey(GENERATOR) || record.containsKey(MODEL_FACTS_SHA)) {
+      factsSha = BackupJson.string(record, MODEL_FACTS_SHA);
+      if (!MODEL_GENERATOR.equals(record.get(GENERATOR)) || !factsSha.matches("[a-f0-9]{64}"))
+        throw new IOException("APPFORGE_DRAFT_EDIT_FORMAT");
+    }
+    return new Edits(BackupJson.string(record, "notes"), BackupJson.string(record, "recipeTitle"), factsSha);
   }
 
   static RuntimeResult observationForArtifact(AppForgeHarnessInstall.Receipt receipt, String target,
@@ -231,7 +293,7 @@ public final class AppForgeSkillComposer {
         """.formatted(label ? LABEL_SKILL : AD_SKILL, change.recipe, label
             ? "Confirm launch and check the new launcher label on the device before claiming an effect."
             : "Confirm launch and compare the article and banner on the device before claiming an effect.");
-    var target = fields(Map.of("packageName", AppForgeHarnessJob.SOURCE, "versionCodes", List.of(1),
+    var target = fields(Map.of("packageName", AppForgeHarnessJob.SOURCE, "versionCodes", List.of(AppForgeHarnessJob.FIXTURE_VERSION),
         "originalSignerSha256", signer, "apkSha256", inputSha, "apkStructure", "single-apk"));
     var recipe = new LinkedHashMap<String, Object>();
     recipe.put("schemaVersion", 1);

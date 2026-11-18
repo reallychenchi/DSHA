@@ -35,6 +35,7 @@ public final class AppForgeDraftActivity extends AppCompatActivity {
   private Pending pending;
   private LinearLayout body;
   private boolean savingEdits;
+  private AppForgeDraftModelDialog modelDraft;
 
   private final androidx.activity.result.ActivityResultLauncher<String> exporter =
       registerForActivityResult(new ActivityResultContracts.CreateDocument("application/zip"), uri -> {
@@ -56,6 +57,8 @@ public final class AppForgeDraftActivity extends AppCompatActivity {
       finish();
       return;
     }
+    modelDraft = new AppForgeDraftModelDialog(this, this::showDraft, value -> savingEdits = value,
+        () -> !savingEdits && pending == null);
     if (state != null && state.getString("export-task") != null) {
       pending = new Pending(UUID.fromString(state.getString("export-task")),
           AppForgeSkillComposer.Format.valueOf(state.getString("export-format")), state.getString("export-sha"));
@@ -70,6 +73,24 @@ public final class AppForgeDraftActivity extends AppCompatActivity {
     String id = state == null ? getIntent().getStringExtra("task") : state.getString("task");
     if (id == null) selectTask();
     else openDraft(UUID.fromString(id));
+  }
+
+  @Override
+  protected void onPause() {
+    if (modelDraft != null) modelDraft.cancel();
+    super.onPause();
+  }
+
+  @Override
+  public void onTopResumedActivityChanged(boolean top) {
+    super.onTopResumedActivityChanged(top);
+    if (!top && modelDraft != null) modelDraft.cancel();
+  }
+
+  @Override
+  protected void onDestroy() {
+    if (modelDraft != null) modelDraft.cancel();
+    super.onDestroy();
   }
 
   @Override
@@ -100,9 +121,12 @@ public final class AppForgeDraftActivity extends AppCompatActivity {
   private void showDraft(UUID task, AppForgeSkillComposer.Draft draft) {
     header(t("Skill / Recipe 草稿", "Skill / Recipe draft"));
     text(validationSummary(draft));
+    if (draft.edits().fromModel()) text(t("补充说明由 DeepSeek 提炼并经确认保存。手工编辑后会标为用户说明。",
+        "Additional notes were drafted with DeepSeek and saved after confirmation. Manual edits become user notes."));
     for (var file : draft.files(AppForgeSkillComposer.Format.COMBINED).entrySet())
       button(file.getKey(), () -> preview(this, file.getKey(), file.getValue(), null));
     button(t("编辑草稿", "Edit draft"), () -> editDraft(task, draft));
+    modelDraft.addButton(body, task);
     button(t("选择 ZIP 导出范围", "Choose ZIP export contents"), () -> selectFormat(task, draft));
     button(t("ClawHub 发布预检", "ClawHub publish dry run"), () -> AppForgePublishDialog.open(this, draft));
   }

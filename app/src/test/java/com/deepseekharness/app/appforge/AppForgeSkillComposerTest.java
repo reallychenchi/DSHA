@@ -18,6 +18,47 @@ import org.junit.Test;
 
 public class AppForgeSkillComposerTest {
   @Test
+  public void modelFactsExcludeTaskIdentityInputDigestsAndExistingUserNotes() throws Exception {
+    UUID task = UUID.randomUUID();
+    var draft = AppForgeSkillComposer.render("a".repeat(64), "b".repeat(64), RuntimeResult.EFFECT_PASSED)
+        .withEdits(new AppForgeSkillComposer.Edits("private-old-notes", "Old manual title"));
+    var seed = AppForgeSkillComposer.modelSeed(task, draft);
+    assertFalse(seed.factsJson().contains(task.toString()));
+    assertFalse(seed.factsJson().contains("a".repeat(64)));
+    assertFalse(seed.factsJson().contains("b".repeat(64)));
+    assertFalse(seed.factsJson().contains("private-old-notes"));
+    assertFalse(seed.factsJson().contains("Old manual title"));
+    var facts = BackupJson.read(seed.factsJson().getBytes(StandardCharsets.UTF_8), 16384);
+    assertTrue(facts.containsKey("recipeToolVersions"));
+    assertEquals("EFFECT_PASSED", ((Map<?, ?>) facts.get("validation")).get("manualObservation"));
+    var generated = draft.withEdits(new AppForgeSkillComposer.Edits("Review approval, preserve the original.", "Model title", seed.factsSha()));
+    assertTrue(generated.edits().fromModel());
+    assertTrue(generated.files(AppForgeSkillComposer.Format.SKILL).get("SKILL.md").contains("## DeepSeek notes"));
+    var oldRecipe = BackupJson.read(draft.recipe().getBytes(StandardCharsets.UTF_8), 16384);
+    var newRecipe = BackupJson.read(generated.recipe().getBytes(StandardCharsets.UTF_8), 16384);
+    oldRecipe.remove("title"); newRecipe.remove("title");
+    assertEquals(oldRecipe, newRecipe);
+    var manual = generated.withEdits(new AppForgeSkillComposer.Edits("Edited by the user.", "User title"));
+    assertFalse(manual.edits().fromModel());
+    assertTrue(manual.files(AppForgeSkillComposer.Format.SKILL).get("SKILL.md").contains("## User notes"));
+  }
+
+  @Test
+  public void modelSeedRejectsChangedVerificationFactsEditsAndSpoofedPayload() throws Exception {
+    UUID task = UUID.randomUUID();
+    var draft = AppForgeSkillComposer.render("a".repeat(64), "b".repeat(64));
+    var original = AppForgeSkillComposer.modelSeed(task, draft);
+    AppForgeSkillComposer.requireSameSeed(original, AppForgeSkillComposer.modelSeed(task, draft));
+    var verified = AppForgeSkillComposer.modelSeed(task, AppForgeSkillComposer.render("a".repeat(64), "b".repeat(64), RuntimeResult.EFFECT_PASSED));
+    var edited = AppForgeSkillComposer.modelSeed(task, draft.withEdits(new AppForgeSkillComposer.Edits("New user notes.", "")));
+    var spoofed = new AppForgeSkillComposer.ModelSeed(task, draft, "{\"extra\":\"private-notes\"}", original.factsSha());
+    for (var changed : List.of(verified, edited, spoofed))
+      assertThrows(IOException.class, () -> AppForgeSkillComposer.requireSameSeed(original, changed));
+    assertThrows(IOException.class, () -> draft.withEdits(new AppForgeSkillComposer.Edits("Text", "Title", "invalid")));
+    assertThrows(IOException.class, () -> draft.withEdits(new AppForgeSkillComposer.Edits("", "Title", original.factsSha())));
+  }
+
+  @Test
   public void userNotesChangeSkillExportAndDryRunWithoutChangingRecipeEvidence() throws Exception {
     var format = AppForgeSkillComposer.Format.COMBINED;
     var base = AppForgeSkillComposer.render("a".repeat(64), "b".repeat(64),

@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item name="appforge_draft_model_facts" type="id" />
+    <item name="appforge_draft_model_send" type="id" />
+    <item name="appforge_draft_model_save" type="id" />
+    <item name="appforge_draft_preview_skill" type="id" />
+    <item name="appforge_draft_preview_recipe" type="id" />
     <item name="overlay_confirm_allow" type="id" />
     <item name="overlay_confirm_deny" type="id" />
     <item name="overlay_preview_button" type="id" />

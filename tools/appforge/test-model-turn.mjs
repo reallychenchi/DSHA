@@ -8,6 +8,7 @@ import test, { after } from 'node:test';
 import { testRuntime } from '../test-runtime-fixture.mjs';
 import { runModelTurn } from '../../app/src/appforge/assets/appforge-model-turn.mjs';
 import { proposeFixturePatch } from '../../app/src/appforge/assets/appforge-patch-planner.mjs';
+import { proposeDraftNotes } from '../../app/src/appforge/assets/appforge-draft-model.mjs';
 
 const require = createRequire(join(testRuntime('managed'), 'package.json'));
 const load = name => import(pathToFileURL(require.resolve('@deepseek-ai/' + name)));
@@ -82,6 +83,59 @@ function stream(res, blocks, stop) {
   send('message_delta', { delta: { stop_reason: stop }, usage: { output_tokens: 5 } });
   send('message_stop', {});
   res.end();
+}
+
+for (const scenario of ['valid', 'extra-operation', 'private-path', 'credential', 'code-block', 'oversized',
+  'tools', 'invalid-facts', 'unverified-claim', 'cancel']) {
+  test('Skill AI 提炼只产生受审文档候选：' + scenario, { timeout: 12_000 }, async () => {
+    const facts = {
+      sourcePackage: 'cn.appforge.sprint1.adfixture', versionCodes: [1],
+      resource: 'fixture_ad_enabled', before: true, after: false,
+      recipeToolVersions: { jadx: '1.5.6', apktool: '3.0.3', aapt2: 'ReVanced v1.1.0' },
+      validation: { buildSigned: true, testedDevices: 0, adGoneVerified: false },
+    };
+    if (scenario === 'invalid-facts') facts.privateNotes = 'private-old-notes';
+    if (scenario === 'unverified-claim') facts.validation.adGoneVerified = true;
+    const reply = { title: '自有夹具方法', notes: '先核对身份，分析后审批，只改副本，签名后由系统安装。保留原版，效果需要另行核对。' };
+    if (scenario === 'extra-operation') reply.operation = 'unapproved';
+    if (scenario === 'private-path') reply.notes = 'Read /data/user/0/private-data';
+    if (scenario === 'credential') reply.notes = 'Authorization: Bearer fixture-secret';
+    if (scenario === 'code-block') reply.notes = '```sh\necho unapproved\n```';
+    if (scenario === 'oversized') reply.notes = '字'.repeat(1100);
+    let requests = 0;
+    const abort = new AbortController();
+    const server = createServer(async (req, res) => {
+      const chunks = [];
+      for await (const data of req) chunks.push(data);
+      const body = JSON.parse(Buffer.concat(chunks));
+      requests++;
+      assert.equal(body.tools?.length ?? 0, 0);
+      assert.equal(body.max_tokens, 4096);
+      const sent = JSON.stringify(body);
+      assert.ok(sent.includes('recipeToolVersions'));
+      assert.ok(!sent.includes('private-old-notes'));
+      assert.ok(!sent.includes('originalSignerSha256'));
+      if (scenario === 'cancel') abort.abort();
+      stream(res, scenario === 'tools' ? [{ type: 'tool_use', id: 'forbidden', name: toolName, input: {} }]
+        : [{ type: 'text', text: JSON.stringify(reply) }], scenario === 'tools' ? 'tool_use' : 'end_turn');
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const pending = proposeDraftNotes(load, {
+        facts, id: randomUUID(), directory: '/owned-appforge-draft', model: 'owned-local',
+        baseURL: 'http://127.0.0.1:' + server.address().port, apiKey: 'owned-fixture', signal: abort.signal,
+      });
+      if (scenario === 'valid') assert.deepEqual(await pending, reply);
+      else if (['invalid-facts', 'unverified-claim'].includes(scenario))
+        await assert.rejects(pending, /APPFORGE_DRAFT_MODEL_INPUT/);
+      else if (scenario === 'cancel') await assert.rejects(pending, { name: 'AbortError' });
+      else await assert.rejects(pending, scenario === 'tools' ? /APPFORGE_MODEL_INCOMPLETE/ : /APPFORGE_DRAFT_MODEL_INVALID/);
+      assert.equal(requests, ['invalid-facts', 'unverified-claim'].includes(scenario) ? 0 : 1);
+    } finally {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
 }
 
 for (const scenario of ['approve', 'deny', 'repeat', 'text', 'no-consent', 'cancel']) {
@@ -180,6 +234,7 @@ for (const scenario of ['valid', 'unsupported', 'extra-field', 'wrong-resource',
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       requests.push({ path: req.url, body: JSON.parse(Buffer.concat(chunks)) });
+      assert.equal(requests.at(-1).body.max_tokens, 1024);
       if (scenario === 'transport-error') {
         res.writeHead(503, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: { message: 'owned transient failure' } }));
