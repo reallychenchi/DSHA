@@ -80,7 +80,21 @@ final class AppForgeHarnessDialog {
   }
   private AppForgeHarnessDialog() {}
 
-  static void analyzeDocument(AppCompatActivity activity, android.net.Uri uri) {
+  static androidx.appcompat.app.AlertDialog analyzeDocument(AppCompatActivity activity, android.net.Uri uri) {
+    if (!AppForgeAccess.allowsManagedApkTasks(activity)) return null;
+    return AppForgeGeneralDialog.builder(activity).setTitle(UiText.choose("分析本地文件", "Analyze local file"))
+        .setMessage(UiText.choose("单 APK 可进入去广告或文字改造：先本地分析，发送内容和构建计划分别审核。"
+                + "自有广告夹具的快速验证及 APK 集合信息检查仍可单独选择。原文件不会被覆盖。",
+            "Analyze a single APK for ad or text changes; review model input and the build plan separately. "
+                + "Owned ad fixture quick checks and APK collection inspection are also available. The source file is retained."))
+        .setNegativeButton(android.R.string.cancel, null)
+        .setNeutralButton(UiText.choose("夹具或集合检查", "Fixture or collection check"),
+            (ignored, which) -> analyzeFixtureDocument(activity, uri))
+        .setPositiveButton(UiText.choose("通用 APK 分析", "General APK analysis"),
+            (ignored, which) -> AppForgeGeneralDialog.requestDocument(activity, uri)).show();
+  }
+
+  private static void analyzeFixtureDocument(AppCompatActivity activity, android.net.Uri uri) {
     var job = new AppForgeHarnessJob(activity);
     runTask(activity, UiText.choose("正在分析 APK", "Analyzing APK"),
         cancellation -> job.analyzeDocument(uri, cancellation), plan -> review(activity, job, plan));

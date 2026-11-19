@@ -31,6 +31,11 @@ public class AppForgeManagedEnvironmentTest {
     var failure = assertThrows(IOException.class,
         () -> job.analyzeDocument(Uri.parse("content://unopened/input.apk"), new AppForgeHarnessJob.Cancellation()));
     assertEquals("APPFORGE_HARNESS_ENVIRONMENT_REQUIRED", failure.getMessage());
+    var general = new AppForgeGeneralJob(app);
+    var imported = assertThrows(IOException.class,
+        () -> general.analyzeDocument(Uri.parse("content://unopened/reader.apk"),
+            "Remove the sponsored card", 1, new AppForgeHarnessJob.Cancellation()));
+    assertEquals("APPFORGE_HARNESS_ENVIRONMENT_REQUIRED", imported.getMessage());
     assertFalse(HarnessController.get(app).isWebRunning());
     assertTrue(job.listHistory().isEmpty());
     assertFalse(RuntimeTasks.isBusy());

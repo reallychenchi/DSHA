@@ -102,6 +102,48 @@ public class AppForgeApkStoreTest {
   }
 
   @Test
+  public void generalDocumentCopyAcceptsMoreThanLegacyLimitAndRejectsExcessWithoutPublishing() throws Exception {
+    var context = RuntimeEnvironment.getApplication();
+    var uri = Uri.parse("content://fixture/general-reader.apk");
+    ShadowContentResolver resolver = Shadow.extract(context.getContentResolver());
+    byte[] bytes = new byte[9 * 1024 * 1024];
+    bytes[bytes.length - 1] = 7;
+    Path copied = temporary.newFile("general-copy.apk").toPath();
+    resolver.registerInputStream(uri, new java.io.ByteArrayInputStream(bytes));
+    var copy = AppForgeApkStore.copyDocument(context, uri, copied,
+        com.deepseekharness.app.util.AppForgeApkIntegrity.MAX_APK_BYTES, new AppForgeHarnessJob.Cancellation());
+    assertEquals(bytes.length, copy.bytes());
+    assertArrayEquals(bytes, Files.readAllBytes(copied));
+    assertEquals(BackupArchive.hex(AppForgeAppInventory.sha256().digest(bytes)), copy.sha());
+    var tasks = temporary.newFolder().toPath();
+    resolver.registerInputStream(uri, new java.io.ByteArrayInputStream(bytes));
+    assertEquals("APPFORGE_IMPORT_LIMIT", assertThrows(IOException.class,
+        () -> new AppForgeApkStore(tasks).importDocument(context, uri, 8 * 1024 * 1024,
+            new AppForgeHarnessJob.Cancellation())).getMessage());
+    assertArrayEquals(new String[0], tasks.toFile().list());
+  }
+
+  @Test
+  public void cancelledDocumentCopyClosesTheProviderAndLeavesNoTask() throws Exception {
+    var context = RuntimeEnvironment.getApplication();
+    var uri = Uri.parse("content://fixture/cancelled.apk");
+    ShadowContentResolver resolver = Shadow.extract(context.getContentResolver());
+    var closed = new java.util.concurrent.atomic.AtomicBoolean();
+    var input = new java.io.ByteArrayInputStream(new byte[1024]) {
+      @Override public void close() throws IOException { closed.set(true); super.close(); }
+    };
+    resolver.registerInputStream(uri, input);
+    var cancellation = new AppForgeHarnessJob.Cancellation();
+    cancellation.request();
+    var tasks = temporary.newFolder().toPath();
+    assertEquals("APPFORGE_HARNESS_CANCELLED", assertThrows(IOException.class,
+        () -> new AppForgeApkStore(tasks).importDocument(context, uri,
+            com.deepseekharness.app.util.AppForgeApkIntegrity.MAX_APK_BYTES, cancellation)).getMessage());
+    assertTrue(closed.get());
+    assertArrayEquals(new String[0], tasks.toFile().list());
+  }
+
+  @Test
   public void archiveDirectorySeparatesStandaloneCollectionsAndInvalidInputs() throws Exception {
     var standalone = writeApk(temporary.newFile("single.apk").toPath(), "AndroidManifest.xml", "assets/example.apk");
     assertNull(AppForgeApkStore.inspectDocumentArchive(standalone));

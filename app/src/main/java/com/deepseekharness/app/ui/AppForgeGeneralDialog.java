@@ -23,7 +23,7 @@ final class AppForgeGeneralDialog {
   private AppForgeGeneralDialog() {}
   private static String t(String zh, String en) { return UiText.choose(zh, en); }
 
-  private static DshaDialogBuilder builder(AppCompatActivity activity) {
+  static DshaDialogBuilder builder(AppCompatActivity activity) {
     var builder = new DshaDialogBuilder(activity);
     // Material 默认上下各 80 dp 留白，短屏需要把空间留给输入和审核内容。
     if (activity.getResources().getConfiguration().screenHeightDp < COMPACT_HEIGHT_DP) {
@@ -44,13 +44,41 @@ final class AppForgeGeneralDialog {
       AppForgeHarnessDialog.message(activity, selected.label(), t("通用改造仅接受单 APK；请先查看拆分信息。", "General modification requires a single APK. Review split information first."));
       return null;
     }
+    return requestForm(activity, selected.label() + "\n" + selected.packageName() + " · " + selected.versionCode(), initialRequest,
+        (text, replans) -> {
+          var job = new AppForgeGeneralJob(activity);
+          AppForgeHarnessDialog.runTask(activity, t("正在本地分析", "Analyzing locally"),
+              cancellation -> job.analyze(inventory, selected, text, replans, cancellation),
+              analysis -> reviewPayload(activity, job, analysis));
+        });
+  }
+
+  static androidx.appcompat.app.AlertDialog requestDocument(AppCompatActivity activity, android.net.Uri uri) {
+    if (!AppForgeAccess.allowsManagedApkTasks(activity)) return null;
+    return requestForm(activity,
+        t("系统选择的本地文件。最多 64 MiB；读取后核验单 APK、包名、版本和签名，并保留只读副本。",
+            "The local file selected in Android. Up to 64 MiB; verify the single APK, package, version and signature, and retain a read-only copy."),
+        t("移除可见广告，保留正文和其他功能。", "Remove visible advertising and preserve the article and other features."),
+        (text, replans) -> {
+          var job = new AppForgeGeneralJob(activity);
+          AppForgeHarnessDialog.runTask(activity, t("正在本地分析", "Analyzing locally"),
+              cancellation -> job.analyzeDocument(uri, text, replans, cancellation),
+              analysis -> reviewPayload(activity, job, analysis));
+        });
+  }
+
+  @FunctionalInterface
+  private interface RequestAction { void analyze(String text, int replans); }
+
+  private static androidx.appcompat.app.AlertDialog requestForm(AppCompatActivity activity, String source,
+      String initialRequest, RequestAction action) {
     var builder = builder(activity);
     var body = new LinearLayout(builder.getContext());
     body.setOrientation(LinearLayout.VERTICAL);
     int padding = Math.round(20 * activity.getResources().getDisplayMetrics().density);
     body.setPadding(padding, 0, padding, 0);
     var notes = new TextView(builder.getContext());
-    notes.setText(selected.label() + "\n" + selected.packageName() + " · " + selected.versionCode() + "\n\n"
+    notes.setText(source + "\n\n"
         + t("先在本机分析 APK。分析完成后可查看将发给 DeepSeek 的实际需求、候选与有限代码摘要，确认后才发送。模型返回计划后仍需单独批准构建。原版保留。",
             "Analyze locally first. Review the actual request, candidates and limited code excerpts before sending them to DeepSeek. Building requires separate plan approval. The original app is retained."));
     body.addView(notes);
@@ -80,12 +108,9 @@ final class AppForgeGeneralDialog {
     return builder.setTitle(t("分析单 APK", "Analyze single APK")).setView(scroll)
         .setNegativeButton(android.R.string.cancel, null)
         .setPositiveButton(t("开始本地分析", "Analyze locally"), (ignored, which) -> {
-          var job = new AppForgeGeneralJob(activity);
           String text = request.getText().toString();
           int replans = limit.getSelectedItemPosition();
-          AppForgeHarnessDialog.runTask(activity, t("正在本地分析", "Analyzing locally"),
-              cancellation -> job.analyze(inventory, selected, text, replans, cancellation),
-              analysis -> reviewPayload(activity, job, analysis));
+          action.analyze(text, replans);
         }).show();
   }
 

@@ -44,6 +44,8 @@ public final class AppForgeGeneralJob {
     }
   }
   public record Plan(Analysis analysis, AppForgeStructuredPlan details) {}
+  @FunctionalInterface
+  private interface InputCopy { AppForgeApkStore.Receipt copy() throws Exception; }
   private final Context context;
   private final AppForgeHarnessJob base;
 
@@ -58,6 +60,17 @@ public final class AppForgeGeneralJob {
 
   public Analysis analyze(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
       String request, int replans, AppForgeHarnessJob.Cancellation cancellation) throws Exception {
+    return analyze(installedInput(inventory, selected), request, replans, cancellation);
+  }
+
+  public Analysis analyzeDocument(android.net.Uri uri, String request, int replans,
+      AppForgeHarnessJob.Cancellation cancellation) throws Exception {
+    return analyze(() -> new AppForgeApkStore(context).importDocument(context, uri,
+        AppForgeApkIntegrity.MAX_APK_BYTES, cancellation), request, replans, cancellation);
+  }
+
+  private Analysis analyze(InputCopy input, String request, int replans,
+      AppForgeHarnessJob.Cancellation cancellation) throws Exception {
     if (request == null || AppForgeText.isBlank(request) || request.indexOf(0) >= 0
         || request.getBytes(StandardCharsets.UTF_8).length > 1024 || replans < 0 || replans > 2)
       throw new IOException("APPFORGE_MODEL_PLAN_INPUT");
@@ -65,7 +78,7 @@ public final class AppForgeGeneralJob {
     Analysis analysis = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("分析 APK")) {
       base.requireToolEnvironment();
-      analysis = scan(inventory, selected, request, replans, null, cancellation);
+      analysis = scan(input, request, replans, null, cancellation);
       cancellation.seal();
       base.record(analysis.task(), Phase.ANALYSIS_READY, "", analysis.payloadSha());
       return analysis;
@@ -83,7 +96,7 @@ public final class AppForgeGeneralJob {
     Analysis analysis = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("分析 APK 配方")) {
       base.requireToolEnvironment();
-      analysis = scan(inventory, selected, choice.recipe().title(), 0, choice, cancellation);
+      analysis = scan(installedInput(inventory, selected), choice.recipe().title(), 0, choice, cancellation);
       cancellation.step(AppForgeHarnessJob.Step.VERIFY_PLAN);
       var receipt = invoke("plan", analysis.task(), analysis.run(), analysis.inputSha(), analysis.payloadSha(), null, cancellation);
       byte[] bytes = small(base.work(analysis.run()).resolve("plan.json"), AppForgeStructuredPlan.LIMIT);
@@ -102,7 +115,16 @@ public final class AppForgeGeneralJob {
     } finally { AppForgeHarnessJob.finish(cancellation); }
   }
 
-  private Analysis scan(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected, String request, int replans,
+  private InputCopy installedInput(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected) {
+    return () -> new AppForgeApkStore(context).extract(() -> {
+      var source = inventory.source(selected);
+      if (Files.size(source.apk().toPath()) > AppForgeApkIntegrity.MAX_APK_BYTES)
+        throw new IOException("APPFORGE_GENERAL_APK_LIMIT");
+      return source;
+    });
+  }
+
+  private Analysis scan(InputCopy input, String request, int replans,
       AppForgeRecipeDiscovery.Choice choice, AppForgeHarnessJob.Cancellation cancellation) throws Exception {
     UUID tracked = null;
     try {
@@ -113,18 +135,14 @@ public final class AppForgeGeneralJob {
       var reference = choice == null ? null : AppForgeRecipeDiscovery.Reference.read(AppForgeRecipeDiscovery.Reference.of(choice).fields());
       cancellation.step(AppForgeHarnessJob.Step.READ_INPUT);
       cancellation.check();
-      var receipt = new AppForgeApkStore(context).extract(() -> {
-        var source = inventory.source(selected);
-        if (Files.size(source.apk().toPath()) > AppForgeApkIntegrity.MAX_APK_BYTES)
-          throw new IOException("APPFORGE_GENERAL_APK_LIMIT");
-        return source;
-      });
+      var receipt = input.copy();
       tracked = receipt.taskId();
       var source = metadata(tracked, receipt.sha256());
       base.history().beginDetailed(tracked, receipt.sha256(), skillName, choice == null
           ? AppForgeHarnessHistory.documentVersion(skillSha) : AppForgeHarnessHistory.archiveVersion(choice.version().sha()),
           BackupJson.number(source, AppForgeApkStore.CREATED_AT));
-      if (choice != null) discovery.requireMatch(inventory, selected, choice, receipt.sha256());
+      // 匹配已完整复制并核验的输入身份；安装来源仍在扫描结束及构建前检查当前安装件。
+      if (choice != null) requireRecipeInput(choice, source, receipt.sha256());
       String pkg = BackupJson.string(source, "packageName"), target = AppForgePackageIdentity.coexist(pkg);
       long version = BackupJson.number(source, "versionCode");
       if (version < 0 || version > 9_007_199_254_740_991L) throw new IOException("APPFORGE_COEXIST_VERSION_UNSUPPORTED");
@@ -342,9 +360,14 @@ public final class AppForgeGeneralJob {
     if (analysis.recipe() == null) return;
     var choice = new AppForgeRecipeDiscovery(context).resolve(analysis.recipe());
     var source = metadata(analysis.task(), analysis.inputSha());
+    requireRecipeInput(choice, source, analysis.inputSha());
+  }
+
+  private static void requireRecipeInput(AppForgeRecipeDiscovery.Choice choice, Map<String, Object> source,
+      String inputSha) throws IOException {
     @SuppressWarnings("unchecked") var signers = (List<String>) source.get("signerSha256");
     if (choice.recipe().structured() == null || choice.recipe().match(BackupJson.string(source, "packageName"),
-        BackupJson.number(source, "versionCode"), signers, analysis.inputSha()) != AppForgeRecipe.Match.EXACT)
+        BackupJson.number(source, "versionCode"), signers, inputSha) != AppForgeRecipe.Match.EXACT)
       throw new IOException("APPFORGE_RECIPE_INPUT_CHANGED");
   }
 
