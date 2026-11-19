@@ -89,6 +89,32 @@ Android 实现放在 `app/src/main/java/com/deepseekharness/app/appforge/`。第
 - 用界面生成的身份执行去广告任务 `3f0b5aaa-15b0-410a-b86a-78ed9bd13c4a`。从安装来源设置返回后进入受限模式，重新开启完全访问并从历史继续同一任务。系统安装器取消后共存包仍未安装，再次确认后安装成功。安装件 SHA-256 为 `96014e17a6f790efb0ae1e40647d4d0bdaeb014fe3527a9f7160dbdcd4d2e27e`，与签名产物一致，证书摘要与签名设置页一致。两版均能显示正文，仅原版显示广告横幅。原版摘要与 DEX 对照均通过，效果已写回该任务。ADB 用于模拟器操作与取证。
 - 界面验收发现密码弹窗的独立窗口未设置防截图标志。已在弹窗显示前补齐，修复候选的 Standard 构建和 JVM 回归通过，修复候选的窗口状态仍待设备复验。[Android FLAG_SECURE](https://developer.android.com/reference/android/view/WindowManager.LayoutParams#FLAG_SECURE)
 
+### F05 双真机验收的独立输入（2026-11-19）
+
+用户已授权在 OPPO `3bf35552` 和 Pad 5 `3aad7953` 创建、切换并清理本轮临时用户；设备独占时间仍待确认。只使用新用户与新包名，不替换主用户的签名或应用。只读查询时两台仅有用户 0，拟用新包名在各用户的含未安装记录清单中均未出现，实际安装前仍须复查。
+
+`tools/appforge/build-reader-fixture.sh` 默认仍生成原 Reader 命名空间；可选参数只接受 `org.appforge.signerprobe.<name>`。`tools/appforge/prepare-signer-fixture.py --package org.appforge.signerprobe.r20261119a` 复用该构建，生成单独的原始 APK、两个文件的离线 Skill ZIP 及摘要证明，不调用 ADB、不读取 AppForge 密钥。构建原 APK 的临时测试私钥由原构建器删除，与将在手机上新建并备份的 AppForge 签名身份不是同一件事。每次重新构建会得到新的测试证书/输入摘要，真机轮必须冻结并使用同一份 APK 和 ZIP。
+
+本轮冻结输入在本地 `build/appforge/signer-fixture.sjnm4qmw/`：
+
+- 原包 `org.appforge.signerprobe.r20261119a`，版本 7，标签 AppForge Signer Fixture；APK SHA-256 `c0db8c8c98f91a37966822e48536979eb389892d00201ce2ff5b2936a816048b`，原证书 `1a40f7653f8e3dcab55999694a6c812c60481e5850699e49cc1ef5aaccd50951`。
+- 共存目标 `org.appforge.signerprobe.r20261119a.appforge`。Recipe 仅将该命名空间的 `ReaderActivity.showSponsoredCard()Z` 从 true 改为 false，精确绑定原包、版本、原证书及 APK 摘要。验证字段明确是未做手机测试。
+- `AppForge-Signer-Portability.zip` SHA-256 `d277f7599595b21700ee7b37c6a1512f5f634974856b9b7aedcb36a3dd896e82`；只有 `SKILL.md` 与 `recipes/appforge-signer-portability.json`，没有 APK、脚本、私钥或模型凭据。
+
+默认与新命名空间的真实构建均通过，4 个非法参数在工具调用前被拒绝。原始 Reader 源文件与已冻结的 `e4d7c2f2…` APK 保持不变，两份新签名输入的 ZIP 对齐检查通过，自己的输出树未留下私钥文件。使用生产 `SkillZip.inspect`/`AppForgeRecipe.parse` 及实际 APK 验签、二进制 Manifest 读取，归档和精确匹配通过，错包名/版本/证书/摘要均拒绝。
+
+另以锁定 Apktool 3.0.3/JADX 1.5.6、生产扫描器、Recipe 解析器和补丁器实际重建新夹具。重新解码/扫描只发现广告布尔方法变为 false，正文开关、文字和 assets 保留，共存 Manifest 仍指向源类。产物只保留为宿主未签名验证件，不用于手机安装。首次宿主适配器将 CLI 行尾换行计入审批摘要而被正确拒绝；按生产同样的规范字节去掉行尾后，在新目录重跑通过，未放宽审批校验。宿主使用本机 JDK/SDK AAPT2，不外推 Android arm64 工具、Keystore、系统安装或运行效果通过。完整证据在 `build/appforge/signer-portable-preflight-20261119/`。
+
+真机执行顺序：
+
+1. 确认独占并记录主用户的现有包、证书、UID、首次安装时间和当前用户列表；只操作本轮创建回执中的新用户 ID，不能把 0 或已有用户当测试用户。
+2. 在 OPPO 新用户显式开启完全访问，再进入「我的 → 本地签名身份」确认身份为空并创建可备份身份。密码仅保存在测试进程内存和安全输入框，核对防截图窗口；如看到已有设备专用身份立即停止，不能删除旧身份。
+3. 系统选择器保存加密备份并读回核对。只传输这份新测试身份的加密归档至 Pad 新用户；先以错误密码确认拒绝且身份仍空，再以正确密码恢复，核对两端证书相同及冷启动保持。
+4. 两端导入、审核、显式启用同一 ZIP，实际 Harness 加载后为新源夹具单独审批、构建/签名。可返回默认受限执行；系统安装仍单独确认。核对两端产物证书与新可备份身份相同，原包保全，正文保留且仅原版有广告卡片。
+5. 记录同任务的工具/签名、安装及人工效果，正常退出并切回原用户，只清理本轮新建用户。复查主用户原签名与应用状态；密码、加密签名归档和私钥不进入共享证据。
+
+尚未创建/切换用户或安装本轮输入，上述真机步骤未验收。公开发布仍延期。准备中另发现通用目标未进入恢复前冲突检查，修复与回归单独记录在[执行计划](mvp-exec-plan.md#f05-通用共存包的恢复前兼容检查2026-11-19基线-a6b55ce9)。
+
 ## E01 同一候选的干净目标首次安装
 
 - 2026-11-09，OPPO PEUM00（`3bf35552`，Android 14、arm64）使用上述 v3 候选。从受限模式进入 App，启动 DSHA，从已安装应用列表选中 `cn.appforge.sprint1.adfixture`。对任务 `d42e08d2-3a7a-4ff9-8700-0ba847711f93` 审批 `fixture_ad_enabled: true → false`。阶段记录依次为 `ANALYZING → REVIEW → BUILDING → READY_TO_INSTALL`，输入摘要与已安装原版一致。
