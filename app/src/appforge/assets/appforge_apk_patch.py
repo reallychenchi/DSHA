@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 import xml.parsers.expat
 from xml.sax.saxutils import escape
 
@@ -275,4 +276,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if os.environ.get("APPFORGE_TOOL_RECEIPTS") == "1":
+        print("APPFORGE_PYTHON_RUNTIME " + ".".join(map(str, sys.version_info[:3])), file=sys.stderr, flush=True)
     main()

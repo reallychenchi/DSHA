@@ -15,6 +15,7 @@ import zipfile
 LOCK = Path(__file__).with_name("toolchain.lock.json")
 ARCHIVE = "appforge-toolchain.bin"
 INDEX = "appforge-toolchain.index"
+IDENTITIES = "appforge-tool-identities.json"
 MAX_DOWNLOAD = 100 * 1024 * 1024
 
 
@@ -77,7 +78,7 @@ def prepare(inputs, output, fetch):
         inputs.mkdir(parents=True, exist_ok=True)
     pinned = {name: source(inputs, spec, fetch) for name, spec in lock.items()}
     output.mkdir(parents=True, exist_ok=True)
-    if any(entry.name not in {ARCHIVE, INDEX} for entry in output.iterdir()):
+    if any(entry.name not in {ARCHIVE, INDEX, IDENTITIES} for entry in output.iterdir()):
         raise ValueError("APPFORGE_TOOLCHAIN_UNEXPECTED_OUTPUT")
     rows = {}
     with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
@@ -108,8 +109,27 @@ def prepare(inputs, output, fetch):
 
         with (staged / INDEX).open("w", encoding="ascii", newline="\n") as index:
             index.writelines(rows[name] for name in sorted(rows))
+        # 独立资产，不加入原归档/索引：旧任务持有的工具身份不因增加诊断而改变。
+        versions = {
+            "java": ("jre", "jre/bin/java", r"OpenJDK17U-jre_aarch64_linux_hotspot_(.+)\.tar\.gz"),
+            "apktool": ("apktool", "lib/apktool.jar", r"apktool_(.+)\.jar"),
+            "jadx": ("jadx", "lib/jadx.jar", r"jadx-(.+)\.zip"),
+            "aapt2": ("aapt2", "bin/aapt2", None),
+        }
+        identities = {}
+        for name, (upstream, member, pattern) in versions.items():
+            spec = lock[upstream]
+            match = re.fullmatch(pattern, spec["file"]) if pattern else re.search(r"/download/v([^/]+)/", spec["url"])
+            if not match or not re.fullmatch(r"[0-9A-Za-z_.+-]{1,64}", match[1]):
+                raise ValueError("APPFORGE_TOOLCHAIN_VERSION")
+            identities[name] = {"file": member, "sha256": rows[member].split()[1], "version": match[1],
+                                "upstreamSha256": spec["sha256"], "versionSource": "verified-release-asset"}
+        (staged / IDENTITIES).write_text(json.dumps({"schema": 1,
+            "toolchainSha256": hashlib.sha256((staged / INDEX).read_bytes()).hexdigest(), "tools": identities},
+            sort_keys=True, separators=(",", ":")) + "\n")
         (staged / ARCHIVE).replace(output / ARCHIVE)
         (staged / INDEX).replace(output / INDEX)
+        (staged / IDENTITIES).replace(output / IDENTITIES)
     print(f"AppForge toolchain: {len(rows)} files, {(output / ARCHIVE).stat().st_size} compressed bytes")
 
 

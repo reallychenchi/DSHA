@@ -22,7 +22,7 @@ import java.util.zip.ZipOutputStream;
 /** 按字段重建分享报告，原始诊断、工具输出和私有路径不进入导出。 */
 @RequiresApi(30)
 public final class AppForgeTaskLog {
-  private static final int LIMIT = 1024 * 1024;
+  private static final int LIMIT = 3 * 1024 * 1024;
   private static final int PLAN_LIMIT = 4096;
   private static final String MODEL_PLANNER = "deepseek";
   private final AppForgeHarnessJob job;
@@ -36,7 +36,7 @@ public final class AppForgeTaskLog {
   }
 
   public record Report(byte[] bytes, String sha, String phase, int stages, int attempts,
-      String inputSha, boolean canExportRecovery) {}
+      String inputSha, boolean canExportRecovery, String toolsStatus, int toolCalls, int toolIssues) {}
   public record Recovery(byte[] bytes, String sha, String inputSha) {}
 
   public Report read(UUID task) throws IOException {
@@ -47,7 +47,10 @@ public final class AppForgeTaskLog {
     var directory = fs.child(noBackup.getCanonicalFile(), "appforge/tasks/" + task);
     var source = AppForgeApkStore.boundMetadata(directory.toPath(), task, history.inputSha());
     var plan = approvedPlan(fs, directory, history);
-    return encode(history, attempts, source, plan);
+    Map<String, Object> tools;
+    try { tools = new AppForgeToolReceipts(fs).read(directory, task, history.inputSha()); }
+    catch (IOException invalid) { tools = Map.of("status", "unverified", "errorCode", "APPFORGE_TOOL_RECEIPT_INVALID", "phases", List.of()); }
+    return encode(history, attempts, source, plan, tools);
   }
 
   public Recovery recovery(UUID task) throws IOException {
@@ -83,6 +86,12 @@ public final class AppForgeTaskLog {
   static Report encode(AppForgeHarnessHistory.Task task,
       List<AppForgeHarnessInstall.Receipt> attempts, Map<String, ?> source,
       Map<String, ?> approvedPlan) throws IOException {
+    return encode(task, attempts, source, approvedPlan, Map.of());
+  }
+
+  static Report encode(AppForgeHarnessHistory.Task task,
+      List<AppForgeHarnessInstall.Receipt> attempts, Map<String, ?> source,
+      Map<String, ?> approvedPlan, Map<String, ?> tools) throws IOException {
     var stages = new ArrayList<Map<String, Object>>();
     var events = task.events();
     for (int i = 0; i < events.size(); i++) {
@@ -134,11 +143,22 @@ public final class AppForgeTaskLog {
     }
     if (!approvedPlan.isEmpty()) report.put("approvedPlan", approvedPlan);
     report.put("input", input(source));
+    if (!tools.isEmpty()) report.put("externalTools", tools);
     byte[] bytes = BackupJson.write(report, LIMIT);
     boolean recovery = (task.latest().phase() == Phase.FAILED || task.latest().phase() == Phase.INTERRUPTED)
         && AppForgeHarnessJob.SOURCE.equals(source.get("packageName")) && approvedPlan.containsKey("sha256");
+    int calls = 0, issues = 0;
+    if (tools.get("phases") instanceof List<?> phases) for (Object value : phases) {
+      var toolPhase = com.deepseekharness.app.util.AppForgeToolReceipt.object(value);
+      if (!"captured".equals(toolPhase.get("status"))) issues++;
+      if (toolPhase.get("executions") instanceof List<?> rows) for (Object item : rows) {
+        var execution = com.deepseekharness.app.util.AppForgeToolReceipt.object(item);
+        calls++;
+        if (!"SUCCEEDED".equals(execution.get("outcome")) || execution.containsKey("warningCode")) issues++;
+      }
+    }
     return new Report(bytes, AppForgeFixturePatch.digest(bytes), phase, stages.size(), installs.size(),
-        task.inputSha(), recovery);
+        task.inputSha(), recovery, tools.get("status") instanceof String status ? status : "unavailable", calls, issues);
   }
 
   static Map<String, ?> approvedPlan(BackupFileSystem fs, File taskDir,

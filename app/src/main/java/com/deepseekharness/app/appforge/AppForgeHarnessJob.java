@@ -320,6 +320,9 @@ public final class AppForgeHarnessJob {
       copyAsset(BUILD_ERRORS, work.resolve(BUILD_ERRORS));
       copyAsset("appforge-managed-tools.mjs", work.resolve("appforge-managed-tools.mjs"));
       copyAsset("appforge-tool-profile.mjs", work.resolve("appforge-tool-profile.mjs"));
+      copyAsset("appforge-tool-receipts.mjs", work.resolve("appforge-tool-receipts.mjs"));
+      if ("appforge".equals(BuildConfig.BUILD_TYPE))
+        copyAsset(AppForgeToolReceipts.IDENTITIES, work.resolve(AppForgeToolReceipts.IDENTITIES));
       copyAsset(CONSENT_SDK, work.resolve(CONSENT_SDK));
       if (change == Change.LABEL) copyAsset("appforge-label-change.mjs", work.resolve("appforge-label-change.mjs"));
       Path document = skillDocument(work, name);
@@ -329,7 +332,7 @@ public final class AppForgeHarnessJob {
       ModelPlan continuation = null;
       if (model == null) {
         cancellation.step = Step.ANALYZE;
-        result = invoke("analyze", run, receipt.sha256(), null, choice, null, null, change, cancellation);
+        result = invoke("analyze", run, receipt.sha256(), null, choice, null, null, change, cancellation, tracked);
       } else {
         cancellation.step = Step.PLAN_WITH_MODEL;
         var key = new ConfigStore(context).readApiKey();
@@ -338,7 +341,7 @@ public final class AppForgeHarnessJob {
         copyAsset("appforge-model-turn.mjs", work.resolve("appforge-model-turn.mjs"));
         copyAsset("appforge-patch-planner.mjs", work.resolve("appforge-patch-planner.mjs"));
         result = invoke("analyze", run, receipt.sha256(), null, choice,
-            new ModelInput(model.request, key.requireValue(), model.remaining), model.previous, change, cancellation);
+            new ModelInput(model.request, key.requireValue(), model.remaining), model.previous, change, cancellation, tracked);
         int remaining = remainingReplans(model.remaining, result.opt("replansUsed"));
         continuation = new ModelPlan(model.selected, model.request, remaining, model.previous, model.previousInput);
       }
@@ -734,6 +737,8 @@ public final class AppForgeHarnessJob {
       AppForgeRecipeDiscovery.Choice choice, ModelInput model, UUID previous, Change change,
       Cancellation cancellation, UUID tracked) throws Exception {
     var proot = HarnessController.get(context).proot();
+    String identitySha = Files.isRegularFile(work(id).resolve(AppForgeToolReceipts.IDENTITIES), LinkOption.NOFOLLOW_LINKS)
+        ? AppForgeFixturePatch.digest(AppForgeGeneralJob.small(work(id).resolve(AppForgeToolReceipts.IDENTITIES), 16 * 1024)) : null;
     String directory = "/root/" + JOBS + "/" + id;
     String command = "exec /usr/bin/env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="
         + ShellQuote.arg(directory + "/skill-home")
@@ -750,6 +755,7 @@ public final class AppForgeHarnessJob {
         + "APPFORGE_FIXTURE_CHANGE=" + (change == Change.LABEL ? "label " : "ad ")
         + "APPFORGE_TARGET_PACKAGE=" + ShellQuote.arg(change.target())
         + ("appforge".equals(BuildConfig.BUILD_TYPE) ? " APPFORGE_TOOLCHAIN=\"$APPFORGE_TOOLCHAIN\"" : "")
+        + (identitySha == null ? "" : " APPFORGE_TOOL_IDENTITIES_SHA=" + ShellQuote.arg(identitySha))
         + " /usr/local/bin/node"
         + (new java.io.File(proot.getRootfsDir(), "usr/local/share/dsha/dns-compat.cjs").isFile()
             ? " --require=/usr/local/share/dsha/dns-compat.cjs" : "") + " "
@@ -769,31 +775,42 @@ public final class AppForgeHarnessJob {
       environment.put(MODEL_KEY, model.apiKey());
       environment.put(MODEL_REQUEST, model.request());
     }
-    BoundedProcessRunner.Result process;
+    var receipts = AppForgeToolReceipts.recording();
+    var ticket = tracked != null && "appforge".equals(BuildConfig.BUILD_TYPE)
+        ? receipts.begin(task(tracked).toFile(), tracked, work(id).toFile(), id, phase, inputSha, RUNNER) : null;
+    BoundedProcessRunner.Result process = null;
+    Exception primary = null;
+    IOException persistenceFailure = null;
     cancellation.enterGuest();
-    try (var consent = new AppForgeCommandConsent(context, id, cancellation::active)) {
-      environment.putAll(consent.environment());
-      proot.requireUserRuntime();
-      process = proot.collectAppForgeCommand(command, 150_000, work(id).resolve(CONSENT_SDK).toFile(),
-          environment, tracked == null ? null : line -> {
-            try { progress(tracked, line); }
-            catch (IOException failure) { throw new java.io.UncheckedIOException(failure); }
-          });
-    } catch (java.io.UncheckedIOException failure) {
-      throw failure.getCause();
-    } catch (InterruptedException interrupted) {
-      cancellation.check();
-      throw interrupted;
+    try {
+      try (var consent = new AppForgeCommandConsent(context, id, cancellation::active)) {
+        environment.putAll(consent.environment());
+        proot.requireUserRuntime();
+        process = proot.collectAppForgeCommand(command, 150_000, work(id).resolve(CONSENT_SDK).toFile(),
+            environment, tracked == null || !"build".equals(phase) ? null : line -> {
+              try { progress(tracked, line); }
+              catch (IOException failure) { throw new java.io.UncheckedIOException(failure); }
+            });
+      } catch (java.io.UncheckedIOException failure) {
+        throw failure.getCause();
+      } catch (InterruptedException interrupted) {
+        cancellation.check(); throw interrupted;
+      }
+    } catch (Exception failure) { primary = failure; throw failure;
     } finally {
       cancellation.leaveGuest();
+      try { receipts.capture(ticket, process, primary); } catch (IOException failure) { persistenceFailure = failure; }
     }
-    cancellation.check();
-    String output = requireGuestOutput(process, phase);
-    var lines = AppForgeText.lines(output).filter(line -> line.startsWith(MARKER)).toArray(String[]::new);
-    if (lines.length != 1) throw new IOException("APPFORGE_HARNESS_RECEIPT_MISSING");
-    var json = new JSONObject(lines[0].substring(MARKER.length()));
-    if (!phase.equals(json.optString("phase"))) throw new IOException("APPFORGE_HARNESS_RECEIPT_MISMATCH");
-    return json;
+    var collected = process;
+    return AppForgeToolReceipts.complete(persistenceFailure, () -> {
+      cancellation.check();
+      String output = requireGuestOutput(collected, phase);
+      var lines = AppForgeText.lines(output).filter(line -> line.startsWith(MARKER)).toArray(String[]::new);
+      if (lines.length != 1) throw new IOException("APPFORGE_HARNESS_RECEIPT_MISSING");
+      var json = new JSONObject(lines[0].substring(MARKER.length()));
+      if (!phase.equals(json.optString("phase"))) throw new IOException("APPFORGE_HARNESS_RECEIPT_MISMATCH");
+      return json;
+    });
   }
 
   void progress(UUID task, String line) throws IOException {

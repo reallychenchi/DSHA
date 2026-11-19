@@ -44,7 +44,8 @@ const toolSkill = await load('dsh-tool-skill');
 const ctx = new Context();
 ctx.provide('systemPrompt', { tools() {}, context() {}, getContextOrder() { return 10; } });
 const managed = await managedTools(ctx, ToolRuntime, directory, phase === 'build' ? 'build' : 'analyze', skill);
-const tools = await generalTools(directory, process.env.APPFORGE_TOOLCHAIN, phase, managed.verify);
+const tools = await generalTools(directory, process.env.APPFORGE_TOOLCHAIN, phase, managed.verify,
+  { inputSha: expected, identitiesSha: metadata.toolIdentitiesSha });
 const input = join(directory, 'input.apk');
 async function fileSha(path) {
   let size = 0;
@@ -185,4 +186,4 @@ try {
   const message = failure?.message ?? '';
   console.log('APPFORGE_GENERAL_ERROR ' + (/^APPFORGE_[A-Z0-9_]+$/.test(message) ? message : 'APPFORGE_HARNESS_FAILED'));
   process.exitCode = 1;
-} finally { await ctx.fiber.dispose(); }
+} finally { try { await ctx.fiber.dispose(); } finally { await tools.close(); } }

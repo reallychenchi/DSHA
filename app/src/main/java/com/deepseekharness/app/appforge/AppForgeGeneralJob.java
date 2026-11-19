@@ -35,7 +35,8 @@ public final class AppForgeGeneralJob {
   private static final String SKILL_ASSET = "appforge-apk-structured.SKILL.md";
   private static final int PAYLOAD_LIMIT = 68 * 1024;
   private static final List<String> ASSETS = List.of(RUNNER, "appforge-general-tools.mjs", "appforge-general-planner.mjs",
-      "appforge-general-recipe.mjs", "appforge-model-turn.mjs", "appforge-managed-tools.mjs", "appforge-tool-profile.mjs", "appforge-command-consent.cjs",
+      "appforge-general-recipe.mjs", "appforge-model-turn.mjs", "appforge-managed-tools.mjs", "appforge-tool-profile.mjs",
+      "appforge-tool-receipts.mjs", "appforge-tool-identities.json", "appforge-command-consent.cjs",
       "appforge_apk_analysis.py", "appforge_dex_analysis.py", "appforge_apk_patch.py", "appforge_apk_coexist.py");
   public record Analysis(UUID task, UUID run, String inputSha, String payloadSha, int maxReplans,
       AppForgeRecipeDiscovery.Reference recipe) {
@@ -158,6 +159,7 @@ public final class AppForgeGeneralJob {
       Files.write(doc, skill, StandardOpenOption.CREATE_NEW);
       var workMetadata = new java.util.TreeMap<String, Object>(Map.of("sourcePackage", pkg, "targetPackage", target,
           "inputSha", receipt.sha256(), "versionCode", version, "skillSha", skillSha, "skillName", skillName, "maxReplans", replans));
+      workMetadata.put("toolIdentitiesSha", AppForgeFixturePatch.digest(asset("appforge-tool-identities.json")));
       if (reference != null) {
         byte[] recipeBytes = discovery.review(choice).recipe().getBytes(StandardCharsets.UTF_8);
         if (!AppForgeFixturePatch.digest(recipeBytes).equals(reference.recipeSha())) throw new IOException("APPFORGE_RECIPE_SKILL_CHANGED");
@@ -454,31 +456,43 @@ public final class AppForgeGeneralJob {
     var env = new java.util.HashMap<String, String>();
     env.put("APPFORGE_TOOLCHAIN", AppForgeToolchain.prepare(context, proot.getRootfsDir(), cancellation));
     if (modelKey != null) env.put(MODEL_KEY, modelKey);
+    var receipts = AppForgeToolReceipts.recording();
+    var ticket = receipts.begin(base.task(task).toFile(), task, base.work(run).toFile(), run, phase, expected, RUNNER);
     cancellation.enterGuest();
-    com.deepseekharness.app.util.BoundedProcessRunner.Result result;
-    try (var consent = new AppForgeCommandConsent(context, run, cancellation::active)) {
-      env.putAll(consent.environment());
-      proot.requireUserRuntime();
-      result = proot.collectAppForgeCommand(command, 150_000, base.work(run).resolve("appforge-command-consent.cjs").toFile(), env,
-          "build".equals(phase) ? line -> {
-            try { base.progress(task, line); } catch (IOException failure) { throw new java.io.UncheckedIOException(failure); }
-          } : null);
-    } catch (java.io.UncheckedIOException error) { throw error.getCause(); }
-    catch (InterruptedException error) { cancellation.check(); throw error; }
-    finally { cancellation.leaveGuest(); }
-    cancellation.check();
-    if (result.exitCode == 1 && !result.timedOut && !result.truncated) {
-      var errors = AppForgeText.lines(result.output).filter(line -> line.startsWith("APPFORGE_GENERAL_ERROR ")).collect(java.util.stream.Collectors.toList());
-      if (errors.size() == 1) {
-        String code = errors.get(0).substring("APPFORGE_GENERAL_ERROR ".length());
-        if (code.matches("APPFORGE_[A-Z0-9_]+")) throw new IOException(code);
-      }
+    com.deepseekharness.app.util.BoundedProcessRunner.Result result = null;
+    Exception primary = null;
+    IOException persistenceFailure = null;
+    try {
+      try (var consent = new AppForgeCommandConsent(context, run, cancellation::active)) {
+        env.putAll(consent.environment());
+        proot.requireUserRuntime();
+        result = proot.collectAppForgeCommand(command, 150_000, base.work(run).resolve("appforge-command-consent.cjs").toFile(), env,
+            "build".equals(phase) ? line -> {
+              try { base.progress(task, line); } catch (IOException failure) { throw new java.io.UncheckedIOException(failure); }
+            } : null);
+      } catch (java.io.UncheckedIOException error) { throw error.getCause(); }
+      catch (InterruptedException error) { cancellation.check(); throw error; }
+    } catch (Exception failure) { primary = failure; throw failure; }
+    finally {
+      cancellation.leaveGuest();
+      try { receipts.capture(ticket, result, primary); } catch (IOException failure) { persistenceFailure = failure; }
     }
-    String output = GuestCommandOutcome.requireCompleted(result, "APPFORGE_HARNESS");
-    var lines = AppForgeText.lines(output).filter(line -> line.startsWith("APPFORGE_HARNESS ")).collect(java.util.stream.Collectors.toList());
-    if (lines.size() != 1) throw new IOException("APPFORGE_HARNESS_RECEIPT_MISSING");
-    var data = new JSONObject(lines.get(0).substring("APPFORGE_HARNESS ".length()));
-    if (!phase.equals(data.optString("phase"))) throw new IOException("APPFORGE_HARNESS_RECEIPT_MISMATCH");
-    return data;
+    var collected = result;
+    return AppForgeToolReceipts.complete(persistenceFailure, () -> {
+      cancellation.check();
+      if (collected.exitCode == 1 && !collected.timedOut && !collected.truncated) {
+        var errors = AppForgeText.lines(collected.output).filter(line -> line.startsWith("APPFORGE_GENERAL_ERROR ")).collect(java.util.stream.Collectors.toList());
+        if (errors.size() == 1) {
+          String code = errors.get(0).substring("APPFORGE_GENERAL_ERROR ".length());
+          if (code.matches("APPFORGE_[A-Z0-9_]+")) throw new IOException(code);
+        }
+      }
+      String output = GuestCommandOutcome.requireCompleted(collected, "APPFORGE_HARNESS");
+      var lines = AppForgeText.lines(output).filter(line -> line.startsWith("APPFORGE_HARNESS ")).collect(java.util.stream.Collectors.toList());
+      if (lines.size() != 1) throw new IOException("APPFORGE_HARNESS_RECEIPT_MISSING");
+      var data = new JSONObject(lines.get(0).substring("APPFORGE_HARNESS ".length()));
+      if (!phase.equals(data.optString("phase"))) throw new IOException("APPFORGE_HARNESS_RECEIPT_MISMATCH");
+      return data;
+    });
   }
 }

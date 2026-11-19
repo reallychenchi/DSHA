@@ -20,6 +20,29 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 public class AppForgeTaskLogTest {
+  @Test public void externalToolExportKeepsNativeEvidenceAndUnknownHistoryDistinct() throws Exception {
+    UUID id = UUID.randomUUID(), run = UUID.randomUUID();
+    var directory = temp.newFolder("tool-task"); var work = temp.newFolder("tool-work");
+    Files.write(work.toPath().resolve("appforge-tool-receipts.mjs"), new byte[] {1});
+    Files.write(work.toPath().resolve("appforge-general-harness.mjs"), new byte[] {2});
+    Files.write(work.toPath().resolve(AppForgeToolReceipts.IDENTITIES), com.deepseekharness.app.util.AppForgeToolReceiptTest.identities());
+    String input = com.deepseekharness.app.util.AppForgeToolReceiptTest.INPUT;
+    var store = new AppForgeToolReceipts(new JvmBackupFileSystem());
+    var ticket = store.begin(directory, id, work, run, "scan", input, "appforge-general-harness.mjs");
+    Files.write(work.toPath().resolve("tool-receipts-scan.json"), com.deepseekharness.app.util.AppForgeToolReceiptTest.journal(
+        ticket.binding(), List.of(com.deepseekharness.app.util.AppForgeToolReceiptTest.execution()), true));
+    store.capture(ticket, com.deepseekharness.app.util.BoundedProcessRunner.localCompletion("private host output"));
+    var task = new Task(id, input, "apk-ad-removal", VERSION,
+        List.of(new Event(Phase.ANALYZING, 1, "", ""), new Event(Phase.FAILED, 2, "APPFORGE_HARNESS_FAILED", "")), null);
+    var report = AppForgeTaskLog.encode(task, List.of(), SOURCE, Map.of(), store.read(directory, id, input));
+    assertEquals("captured", report.toolsStatus()); assertEquals(1, report.toolCalls()); assertEquals(0, report.toolIssues());
+    String text = new String(report.bytes(), StandardCharsets.UTF_8);
+    assertTrue(text.contains("externalTools") && text.contains("verified-release-asset"));
+    assertFalse(text.contains("private host output") || text.contains(work.toString()) || text.contains("/data/user/0"));
+    var old = AppForgeTaskLog.encode(task, List.of(), SOURCE, Map.of());
+    assertEquals("unavailable", old.toolsStatus()); assertEquals(0, old.toolCalls());
+    assertFalse(new String(old.bytes(), StandardCharsets.UTF_8).contains("exitCode"));
+  }
   @Test public void generalPlanExportBindsVersionApprovalAndRedactsOperationValues() throws Exception {
     assertGeneralPlanExport(false);
   }

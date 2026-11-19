@@ -239,6 +239,11 @@ public final class AppForgeTaskLogActivity extends AppCompatActivity {
     var report = new AppForgeTaskLog(context).read(task);
     return new Snapshot(report.bytes(), report.sha(), task + "\n" + report.phase() + "\n"
         + UiText.choose("阶段记录数 ", "Stage records ") + report.stages() + "\n"
+        + UiText.choose("外部工具记录：", "External tool evidence: ") + switch (report.toolsStatus()) {
+          case "captured" -> UiText.choose("已留存", "Captured");
+          case "unavailable" -> UiText.choose("未留存，不能推定工具版本或退出码", "Unavailable; tool versions and exit codes are unknown");
+          default -> UiText.choose("存在未完成或未核验记录", "Contains unfinished or unverified records");
+        } + " · " + report.toolCalls() + UiText.choose(" 次调用，异常/缺失项 ", " calls, issues ") + report.toolIssues() + "\n"
         + UiText.choose("安装回执数 ", "Installation receipts ") + report.attempts());
   }
 

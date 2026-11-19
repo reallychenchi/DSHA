@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { buildFailureCode } from './appforge-build-error.mjs';
 import { managedTools } from './appforge-managed-tools.mjs';
 import { taskToolProfile } from './appforge-tool-profile.mjs';
+import { toolReceipts } from './appforge-tool-receipts.mjs';
 
 const exec = promisify(execFile);
 const sourcePackage = 'cn.appforge.sprint1.adfixture';
@@ -98,14 +99,24 @@ async function inputDigest() {
 async function run(file, args, signal) {
   await managed.verify();
   await toolProfile.verify();
-  return (await exec(file, args, {
+  const action = () => exec(file, args, {
     cwd: directory, timeout: 60_000, maxBuffer: 1024 * 1024, signal,
     env: toolProfile.env,
-  })).stdout;
+  });
+  const tool = file === join(tools, 'bin/aapt2') ? 'aapt2' : args.includes('-jar') ? 'apktool' : 'jadx';
+  const artifact = tool === 'aapt2' ? file : join(tools, 'lib', tool + '.jar');
+  return (await (receipts ? receipts.run({ tool, executable: file, artifact, args, signal }, action) : action())).stdout;
 }
 
 const java = join(tools, 'jre/bin/java');
 const toolProfile = await taskToolProfile(directory, phase, join(tools, 'jre'));
+let receipts = null;
+if (bundledTools) {
+  const identities = await readFile(join(directory, 'appforge-tool-identities.json'));
+  if (sha(identities) !== process.env.APPFORGE_TOOL_IDENTITIES_SHA) throw Error('APPFORGE_HARNESS_TOOLCHAIN_MISMATCH');
+  receipts = await toolReceipts(directory, phase, expected, 'appforge-harness.mjs', identities);
+  if (receipts.identities.toolchainSha256 !== bundledTools.split('/').pop()) throw Error('APPFORGE_HARNESS_TOOLCHAIN_MISMATCH');
+}
 const aapt = join(tools, 'bin/aapt2');
 const apktool = (args, signal) => run(java, [...toolProfile.javaArgs, '-jar', join(tools, 'lib/apktool.jar'), ...args], signal);
 async function checkIdentity(apk, pkg, signal) {
@@ -290,5 +301,5 @@ try {
   else throw error;
   process.exitCode = 1;
 } finally {
-  await ctx.fiber.dispose();
+  try { await ctx.fiber.dispose(); } finally { if (receipts) await receipts.close(); }
 }
