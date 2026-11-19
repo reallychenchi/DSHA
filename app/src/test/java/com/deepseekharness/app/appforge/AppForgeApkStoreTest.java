@@ -78,6 +78,28 @@ public class AppForgeApkStoreTest {
     assertArrayEquals(new String[0], tasks.toFile().list());
   }
 
+  @Test public void repairSnapshotRejectsChangedOriginalAndLeavesOnlyTheOldTask() throws Exception {
+    Path original = temporary.newFile("source.apk").toPath(); writeApk(original, "classes.dex");
+    Path tasks = temporary.newFolder().toPath(); var store = new AppForgeApkStore(tasks);
+    var receipt = store.extract(() -> source(original, 0, 1));
+    Path copy = tasks.resolve(receipt.taskId().toString()).resolve("input/base.apk");
+    assertTrue(copy.toFile().setWritable(true)); Files.writeString(copy, "changed source snapshot");
+    assertEquals("APPFORGE_HARNESS_INPUT_CHANGED", assertThrows(IOException.class, () -> store.resnapshot(
+        RuntimeEnvironment.getApplication(), receipt.taskId(), receipt.sha256(), new AppForgeHarnessJob.Cancellation())).getMessage());
+    assertEquals(1, tasks.toFile().list().length);
+    assertTrue(Files.exists(original));
+  }
+
+  @Test public void cancelledRepairSnapshotDoesNotPublishOrReadBackTheApk() throws Exception {
+    Path original = temporary.newFile("source.apk").toPath(); writeApk(original, "classes.dex");
+    Path tasks = temporary.newFolder().toPath(); var store = new AppForgeApkStore(tasks);
+    var receipt = store.extract(() -> source(original, 0, 1));
+    var cancellation = new AppForgeHarnessJob.Cancellation(); assertTrue(cancellation.request());
+    assertEquals("APPFORGE_HARNESS_CANCELLED", assertThrows(IOException.class, () -> store.resnapshot(
+        RuntimeEnvironment.getApplication(), receipt.taskId(), receipt.sha256(), cancellation)).getMessage());
+    assertEquals(1, tasks.toFile().list().length);
+  }
+
   @Test
   public void documentApkSetReportsDirectoryWithoutPublishingATask() throws Exception {
     var archive = writeApk(temporary.newFile("selected.zip").toPath(),

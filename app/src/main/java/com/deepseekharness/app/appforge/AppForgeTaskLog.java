@@ -53,7 +53,7 @@ public final class AppForgeTaskLog {
     Map<String, Object> nativeSigning;
     try { nativeSigning = new AppForgeSigningEvidence(fs).read(directory, history, source, plan); }
     catch (IOException invalid) { nativeSigning = Map.of("status", "unverified", "errorCode", "APPFORGE_NATIVE_SIGNING_RECEIPT_INVALID"); }
-    return encode(history, attempts, source, plan, tools, nativeSigning);
+    return encode(history, attempts, source, plan, tools, nativeSigning, repairLink(fs, directory, history));
   }
 
   public Recovery recovery(UUID task) throws IOException {
@@ -101,6 +101,12 @@ public final class AppForgeTaskLog {
   static Report encode(AppForgeHarnessHistory.Task task,
       List<AppForgeHarnessInstall.Receipt> attempts, Map<String, ?> source,
       Map<String, ?> approvedPlan, Map<String, ?> tools, Map<String, ?> nativeSigning) throws IOException {
+    return encode(task, attempts, source, approvedPlan, tools, nativeSigning, Map.of());
+  }
+
+  static Report encode(AppForgeHarnessHistory.Task task,
+      List<AppForgeHarnessInstall.Receipt> attempts, Map<String, ?> source,
+      Map<String, ?> approvedPlan, Map<String, ?> tools, Map<String, ?> nativeSigning, Map<String, ?> repair) throws IOException {
     var stages = new ArrayList<Map<String, Object>>();
     var events = task.events();
     for (int i = 0; i < events.size(); i++) {
@@ -154,6 +160,7 @@ public final class AppForgeTaskLog {
     report.put("input", input(source));
     if (!tools.isEmpty()) report.put("externalTools", tools);
     if (!nativeSigning.isEmpty()) report.put("nativeSigning", nativeSigning);
+    if (!repair.isEmpty()) report.put("replanning", repair);
     byte[] bytes = BackupJson.write(report, LIMIT);
     boolean recovery = (task.latest().phase() == Phase.FAILED || task.latest().phase() == Phase.INTERRUPTED)
         && AppForgeHarnessJob.SOURCE.equals(source.get("packageName")) && approvedPlan.containsKey("sha256");
@@ -171,6 +178,37 @@ public final class AppForgeTaskLog {
         ? value : nativeSigning.get("status") instanceof String value ? value : "unavailable";
     return new Report(bytes, AppForgeFixturePatch.digest(bytes), phase, stages.size(), installs.size(),
         task.inputSha(), recovery, tools.get("status") instanceof String status ? status : "unavailable", calls, issues, nativeState);
+  }
+
+  /** 扫描/模型阶段失败的子任务也保留父任务关系，不要求先生成或批准新计划。 */
+  static Map<String, ?> repairLink(BackupFileSystem fs, File directory, AppForgeHarnessHistory.Task task) throws IOException {
+    File file = fs.child(directory, AppForgeGeneralJob.REPLAN_LINK);
+    if (fs.stat(file).type.equals("MISSING")) return Map.of();
+    try {
+      var fields = BackupJson.read(fs.small(file, 4096), 4096);
+      if (!fields.keySet().equals(java.util.Set.of("task", "inputSha256", "repair"))
+          || !task.id().toString().equals(fields.get("task")) || !task.inputSha().equals(fields.get("inputSha256"))
+          || !(fields.get("repair") instanceof Map<?, ?> raw)) throw new IOException("APPFORGE_LOG_PLAN_MISMATCH");
+      @SuppressWarnings("unchecked") var map = (Map<String, ?>) raw;
+      var repair = com.deepseekharness.app.util.AppForgeBuildReplan.Context.read(map);
+      verifyRepairParent(fs, directory, task, repair);
+      return Map.of("status", "verified", "context", repair.fields());
+    } catch (IOException invalid) { return Map.of("status", "unverified", "errorCode", "APPFORGE_LOG_REPLAN_UNVERIFIED"); }
+  }
+
+  private static void verifyRepairParent(BackupFileSystem fs, File directory, AppForgeHarnessHistory.Task task,
+      com.deepseekharness.app.util.AppForgeBuildReplan.Context repair) throws IOException {
+    if (task.id().equals(repair.previousTask())) throw new IOException("APPFORGE_LOG_PLAN_MISMATCH");
+    var earlier = new AppForgeHarnessHistory(fs, directory.getParentFile()).read(repair.previousTask());
+    File parent = fs.child(directory.getParentFile(), repair.previousTask().toString());
+    byte[] parentPlan = fs.small(fs.child(parent, AppForgeHarnessJob.OUTPUT_DIR + "/" + AppForgeHarnessJob.APPROVED_PLAN),
+        com.deepseekharness.app.util.AppForgeStructuredPlan.LIMIT);
+    if (earlier == null || earlier.latest().phase() != Phase.FAILED || !task.inputSha().equals(earlier.inputSha())
+        || !com.deepseekharness.app.util.AppForgeBuildReplan.FAILURE.equals(earlier.latest().code())
+        || !repair.previousPlanSha().equals(AppForgeFixturePatch.digest(parentPlan))
+        || !new String(fs.small(fs.child(parent, AppForgeHarnessJob.DECISION), 128), StandardCharsets.UTF_8).equals("APPROVED\n" + repair.previousPlanSha())
+        || earlier.events().stream().noneMatch(event -> event.phase() == Phase.PLAN_READY && event.sha().equals(repair.previousPlanSha()))
+        || earlier.events().stream().noneMatch(event -> event.phase() == Phase.APPROVED)) throw new IOException("APPFORGE_LOG_PLAN_MISMATCH");
   }
 
   static Map<String, ?> approvedPlan(BackupFileSystem fs, File taskDir,
@@ -258,9 +296,15 @@ public final class AppForgeTaskLog {
     }
     var fields = new TreeMap<String, Object>(Map.of("sha256", plan.digest(), "recipe", com.deepseekharness.app.util.AppForgeStructuredPlan.RECIPE,
         "sourcePackage", plan.sourcePackage(), "targetPackage", plan.targetPackage(), "versionCode", plan.versionCode(),
-        "planner", plan.provenance().planner(), "payloadSha256", plan.payloadSha(), "analysisSha256", plan.analysisSha(), "changes", changes));
+        "planner", plan.provenance().planner(), "payloadSha256", plan.payloadSha(), "analysisSha256", plan.analysisSha(), "changes", changes,
+        "replansUsed", plan.replansUsed()));
     if (plan.provenance().fromRecipe()) {
       fields.put("archiveSha256", plan.provenance().archiveSha()); fields.put("recipeSha256", plan.provenance().recipeSha());
+    }
+    if (plan.repair() != null) {
+      var repair = plan.repair();
+      verifyRepairParent(fs, directory, task, repair);
+      fields.put("repair", repair.fields());
     }
     return fields;
   }

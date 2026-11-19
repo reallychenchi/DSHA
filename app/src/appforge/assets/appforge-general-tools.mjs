@@ -6,6 +6,7 @@ import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { taskToolProfile } from './appforge-tool-profile.mjs';
 import { toolReceipts } from './appforge-tool-receipts.mjs';
+import { generalRebuildFailureCode } from './appforge-build-error.mjs';
 
 const exec = promisify(execFile);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -40,7 +41,7 @@ export async function generalTools(directory, toolchain, phase, verify, binding)
   if (digest(identityBytes) !== binding.identitiesSha) throw Error('APPFORGE_HARNESS_TOOLCHAIN_MISMATCH');
   const receipts = await toolReceipts(directory, phase, binding.inputSha, 'appforge-general-harness.mjs', identityBytes);
   if (receipts.identities.toolchainSha256 !== basename(toolchain)) throw Error('APPFORGE_HARNESS_TOOLCHAIN_MISMATCH');
-  async function run(tool, file, args, artifact, signal) {
+  async function run(tool, file, args, artifact, signal, rebuilding = false) {
     await verify();
     await profile.verify();
     try {
@@ -50,6 +51,10 @@ export async function generalTools(directory, toolchain, phase, verify, binding)
     } catch (error) {
       signal.throwIfAborted();
       if (/^APPFORGE_(?:TOOL_RECEIPT_[A-Z_]+|HARNESS_TOOLCHAIN_MISMATCH)$/.test(error.message ?? '')) throw error;
+      if (rebuilding) {
+        const code = generalRebuildFailureCode(error, args.at(-1));
+        if (code) throw Error(code);
+      }
       const code = error.stderr?.split('\n').filter(line => !/^APPFORGE_PYTHON_RUNTIME [0-9]+\.[0-9]+\.[0-9]+$/.test(line)).join('\n').trim();
       throw Error(/^APPFORGE_[A-Z0-9_]+$/.test(code ?? '') ? code : 'APPFORGE_HARNESS_TOOL_FAILED');
     }
@@ -57,6 +62,7 @@ export async function generalTools(directory, toolchain, phase, verify, binding)
   const javaArgs = ['-Xmx384m', ...profile.javaArgs];
   return {
     apktool: (args, signal) => run('apktool', join(javaHome, 'bin/java'), [...javaArgs, '-jar', join(toolchain, 'lib/apktool.jar'), ...args], join(toolchain, 'lib/apktool.jar'), signal),
+    rebuild: (args, signal) => run('apktool', join(javaHome, 'bin/java'), [...javaArgs, '-jar', join(toolchain, 'lib/apktool.jar'), ...args], join(toolchain, 'lib/apktool.jar'), signal, true),
     jadx: (args, signal) => run('jadx', join(javaHome, 'bin/java'), [...javaArgs, '-cp', join(toolchain, 'lib/jadx.jar'), 'jadx.cli.JadxCLI', ...args], join(toolchain, 'lib/jadx.jar'), signal),
     aapt: (args, signal) => run('aapt2', join(toolchain, 'bin/aapt2'), args, join(toolchain, 'bin/aapt2'), signal),
     python: (script, args, signal) => {

@@ -8,6 +8,7 @@ import com.deepseekharness.app.core.ConfigStore;
 import com.deepseekharness.app.core.HarnessController;
 import com.deepseekharness.app.core.RuntimeTasks;
 import com.deepseekharness.app.util.AppForgeApkIntegrity;
+import com.deepseekharness.app.util.AppForgeBuildReplan;
 import com.deepseekharness.app.util.AppForgeFixturePatch;
 import com.deepseekharness.app.util.AppForgePackageIdentity;
 import com.deepseekharness.app.util.AppForgeStructuredPlan;
@@ -30,21 +31,28 @@ import static com.deepseekharness.app.appforge.AppForgeHarnessHistory.Phase;
 @RequiresApi(30)
 public final class AppForgeGeneralJob {
   static final String STATE = "general-task.json";
+  static final String REPLAN_LINK = "general-replan-parent.json";
   private static final String RUNNER = "appforge-general-harness.mjs";
   private static final String MODEL_KEY = "APPFORGE_PATCH_MODEL_KEY";
   private static final String SKILL_ASSET = "appforge-apk-structured.SKILL.md";
-  private static final int PAYLOAD_LIMIT = 68 * 1024;
+  private static final int PAYLOAD_LIMIT = 88 * 1024;
+  private static final String REPLAN_CLAIM = "general-replan-claim.json";
   private static final List<String> ASSETS = List.of(RUNNER, "appforge-general-tools.mjs", "appforge-general-planner.mjs",
-      "appforge-general-recipe.mjs", "appforge-model-turn.mjs", "appforge-managed-tools.mjs", "appforge-tool-profile.mjs",
+      "appforge-general-recipe.mjs", "appforge-general-repair.mjs", "appforge-build-error.mjs", "appforge-model-turn.mjs", "appforge-managed-tools.mjs", "appforge-tool-profile.mjs",
       "appforge-tool-receipts.mjs", "appforge-tool-identities.json", "appforge-command-consent.cjs",
       "appforge_apk_analysis.py", "appforge_dex_analysis.py", "appforge_apk_patch.py", "appforge_apk_coexist.py");
   public record Analysis(UUID task, UUID run, String inputSha, String payloadSha, int maxReplans,
-      AppForgeRecipeDiscovery.Reference recipe) {
+      AppForgeRecipeDiscovery.Reference recipe, boolean buildReplanAllowed, AppForgeBuildReplan.Context repair) {
     public Analysis(UUID task, UUID run, String inputSha, String payloadSha, int maxReplans) {
-      this(task, run, inputSha, payloadSha, maxReplans, null);
+      this(task, run, inputSha, payloadSha, maxReplans, null, false, null);
+    }
+    public Analysis(UUID task, UUID run, String inputSha, String payloadSha, int maxReplans,
+        AppForgeRecipeDiscovery.Reference recipe) {
+      this(task, run, inputSha, payloadSha, maxReplans, recipe, false, null);
     }
   }
   public record Plan(Analysis analysis, AppForgeStructuredPlan details) {}
+  public record BuildResult(AppForgeHarnessJob.Artifact artifact, Plan replan) {}
   @FunctionalInterface
   private interface InputCopy { AppForgeApkStore.Receipt copy() throws Exception; }
   private final Context context;
@@ -61,32 +69,68 @@ public final class AppForgeGeneralJob {
 
   public Analysis analyze(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
       String request, int replans, AppForgeHarnessJob.Cancellation cancellation) throws Exception {
-    return analyze(installedInput(inventory, selected), request, replans, cancellation);
+    return analyze(inventory, selected, request, replans, false, cancellation);
+  }
+  public Analysis analyze(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
+      String request, int replans, boolean allowBuildReplan, AppForgeHarnessJob.Cancellation cancellation) throws Exception {
+    return analyze(installedInput(inventory, selected), request, replans, allowBuildReplan, null, null, cancellation);
   }
 
   public Analysis analyzeDocument(android.net.Uri uri, String request, int replans,
       AppForgeHarnessJob.Cancellation cancellation) throws Exception {
+    return analyzeDocument(uri, request, replans, false, cancellation);
+  }
+  public Analysis analyzeDocument(android.net.Uri uri, String request, int replans, boolean allowBuildReplan,
+      AppForgeHarnessJob.Cancellation cancellation) throws Exception {
     return analyze(() -> new AppForgeApkStore(context).importDocument(context, uri,
-        AppForgeApkIntegrity.MAX_APK_BYTES, cancellation), request, replans, cancellation);
+        AppForgeApkIntegrity.MAX_APK_BYTES, cancellation), request, replans, allowBuildReplan, null, null, cancellation);
   }
 
   private Analysis analyze(InputCopy input, String request, int replans,
+      boolean allowBuildReplan, AppForgeBuildReplan.Context repair, byte[] priorPlan,
+      AppForgeHarnessJob.Cancellation cancellation) throws Exception {
+    base.begin(cancellation);
+    try { return analyzeActive(input, request, replans, allowBuildReplan, repair, priorPlan, cancellation); }
+    finally { AppForgeHarnessJob.finish(cancellation); }
+  }
+
+  private Analysis analyzeActive(InputCopy input, String request, int replans,
+      boolean allowBuildReplan, AppForgeBuildReplan.Context repair, byte[] priorPlan,
       AppForgeHarnessJob.Cancellation cancellation) throws Exception {
     if (request == null || AppForgeText.isBlank(request) || request.indexOf(0) >= 0
         || request.getBytes(StandardCharsets.UTF_8).length > 1024 || replans < 0 || replans > 2)
       throw new IOException("APPFORGE_MODEL_PLAN_INPUT");
-    base.begin(cancellation);
     Analysis analysis = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("分析 APK")) {
       base.requireToolEnvironment();
-      analysis = scan(input, request, replans, null, cancellation);
-      cancellation.seal();
+      if (repair != null) claimRepair(repair, priorPlan, request, replans, allowBuildReplan);
+      analysis = scan(input, request, replans, null, allowBuildReplan, repair, priorPlan, cancellation);
+      if (repair == null) cancellation.seal(); else cancellation.check();
       base.record(analysis.task(), Phase.ANALYSIS_READY, "", analysis.payloadSha());
       return analysis;
     } catch (Exception failure) {
       if (analysis != null) base.recordFailure(analysis.task(), failure);
       throw failure;
-    } finally { AppForgeHarnessJob.finish(cancellation); }
+    }
+  }
+
+  void claimRepair(AppForgeBuildReplan.Context repair, byte[] priorPlan, String request, int remaining, boolean allowed)
+      throws Exception {
+    var previous = state(repair.previousTask());
+    var history = base.readHistory(previous.task());
+    var approved = approved(previous.task());
+    if (!allowed || remaining < 0 || remaining > AppForgeBuildReplan.MAXIMUM || priorPlan == null || !repair.previousPlanSha().equals(approved.digest())
+        || !repair.previousPlanSha().equals(AppForgeFixturePatch.digest(priorPlan))
+        || history.latest().phase() != Phase.FAILED || !AppForgeBuildReplan.FAILURE.equals(history.latest().code())
+        || remaining != AppForgeBuildReplan.nextBudget(previous.buildReplanAllowed(), previous.recipe() != null,
+            previous.maxReplans(), approved.replansUsed(), history.latest().code())
+        || !request.equals(new String(small(base.work(previous.run()).resolve("request.txt"), 1024), StandardCharsets.UTF_8)))
+      throw new IOException(AppForgeBuildReplan.INVALID);
+    verifyInput(previous);
+    // 独占创建即消耗本次修复机会。中断后不重发，也不允许双击把预算分叉。
+    try {
+      Files.write(base.task(previous.task()).resolve(REPLAN_CLAIM), BackupJson.write(repair.fields(), 4096), StandardOpenOption.CREATE_NEW);
+    } catch (java.nio.file.FileAlreadyExistsException claimed) { throw new IOException("APPFORGE_GENERAL_REPLAN_ALREADY_STARTED", claimed); }
   }
 
   public Plan analyzeRecipe(AppForgeAppInventory inventory, AppForgeAppInventory.Entry selected,
@@ -97,7 +141,7 @@ public final class AppForgeGeneralJob {
     Analysis analysis = null;
     try (RuntimeTasks ignored = RuntimeTasks.begin("分析 APK 配方")) {
       base.requireToolEnvironment();
-      analysis = scan(installedInput(inventory, selected), choice.recipe().title(), 0, choice, cancellation);
+      analysis = scan(installedInput(inventory, selected), choice.recipe().title(), 0, choice, false, null, null, cancellation);
       cancellation.step(AppForgeHarnessJob.Step.VERIFY_PLAN);
       var receipt = invoke("plan", analysis.task(), analysis.run(), analysis.inputSha(), analysis.payloadSha(), null, cancellation);
       byte[] bytes = small(base.work(analysis.run()).resolve("plan.json"), AppForgeStructuredPlan.LIMIT);
@@ -126,7 +170,8 @@ public final class AppForgeGeneralJob {
   }
 
   private Analysis scan(InputCopy input, String request, int replans,
-      AppForgeRecipeDiscovery.Choice choice, AppForgeHarnessJob.Cancellation cancellation) throws Exception {
+      AppForgeRecipeDiscovery.Choice choice, boolean allowBuildReplan, AppForgeBuildReplan.Context repair, byte[] priorPlan,
+      AppForgeHarnessJob.Cancellation cancellation) throws Exception {
     UUID tracked = null;
     try {
       var discovery = choice == null ? null : new AppForgeRecipeDiscovery(context);
@@ -142,6 +187,8 @@ public final class AppForgeGeneralJob {
       base.history().beginDetailed(tracked, receipt.sha256(), skillName, choice == null
           ? AppForgeHarnessHistory.documentVersion(skillSha) : AppForgeHarnessHistory.archiveVersion(choice.version().sha()),
           BackupJson.number(source, AppForgeApkStore.CREATED_AT));
+      if (repair != null) Files.write(base.task(tracked).resolve(REPLAN_LINK), BackupJson.write(Map.of(
+          "task", tracked.toString(), "inputSha256", receipt.sha256(), "repair", repair.fields()), 4096), StandardOpenOption.CREATE_NEW);
       // 匹配已完整复制并核验的输入身份；安装来源仍在扫描结束及构建前检查当前安装件。
       if (choice != null) requireRecipeInput(choice, source, receipt.sha256());
       String pkg = BackupJson.string(source, "packageName"), target = AppForgePackageIdentity.coexist(pkg);
@@ -160,6 +207,13 @@ public final class AppForgeGeneralJob {
       var workMetadata = new java.util.TreeMap<String, Object>(Map.of("sourcePackage", pkg, "targetPackage", target,
           "inputSha", receipt.sha256(), "versionCode", version, "skillSha", skillSha, "skillName", skillName, "maxReplans", replans));
       workMetadata.put("toolIdentitiesSha", AppForgeFixturePatch.digest(asset("appforge-tool-identities.json")));
+      workMetadata.put("buildReplanAllowed", allowBuildReplan);
+      if (repair != null) {
+        if (!allowBuildReplan || choice != null || priorPlan == null || !repair.previousPlanSha().equals(AppForgeFixturePatch.digest(priorPlan)))
+          throw new IOException(AppForgeBuildReplan.INVALID);
+        workMetadata.put("repair", repair.fields());
+        Files.write(work.resolve("previous-plan.json"), priorPlan, StandardOpenOption.CREATE_NEW);
+      }
       if (reference != null) {
         byte[] recipeBytes = discovery.review(choice).recipe().getBytes(StandardCharsets.UTF_8);
         if (!AppForgeFixturePatch.digest(recipeBytes).equals(reference.recipeSha())) throw new IOException("APPFORGE_RECIPE_SKILL_CHANGED");
@@ -172,7 +226,7 @@ public final class AppForgeGeneralJob {
       cancellation.step(AppForgeHarnessJob.Step.ANALYZE);
       var result = invoke("scan", tracked, run, receipt.sha256(), null, null, cancellation);
       String payloadSha = result.getString("payloadSha");
-      var analysis = new Analysis(tracked, run, receipt.sha256(), payloadSha, replans, reference);
+      var analysis = new Analysis(tracked, run, receipt.sha256(), payloadSha, replans, reference, allowBuildReplan, repair);
       verifyInput(analysis);
       if (!payloadSha.matches("[a-f0-9]{64}") || !payloadSha.equals(hash(work.resolve("payload.json"))))
         throw new IOException("APPFORGE_HARNESS_RECEIPT_MISMATCH");
@@ -180,6 +234,8 @@ public final class AppForgeGeneralJob {
       var state = new java.util.TreeMap<String, Object>(Map.of("task", tracked.toString(), "run", run.toString(),
           "inputSha", receipt.sha256(), "payloadSha", payloadSha, "maxReplans", replans));
       if (reference != null) state.put("recipe", reference.fields());
+      state.put("buildReplanAllowed", allowBuildReplan);
+      if (repair != null) state.put("repair", repair.fields());
       Files.write(base.task(tracked).resolve(STATE), BackupJson.write(state, 4096), StandardOpenOption.CREATE_NEW);
       return analysis;
     } catch (Exception failure) {
@@ -210,8 +266,21 @@ public final class AppForgeGeneralJob {
       recipe = AppForgeRecipeDiscovery.Reference.read(reference);
       if (maximum != 0) throw new IOException("APPFORGE_TASK_METADATA");
     }
+    boolean allowed = false;
+    if (fields.containsKey("buildReplanAllowed")) {
+      if (!(fields.get("buildReplanAllowed") instanceof Boolean value)) throw new IOException("APPFORGE_TASK_METADATA");
+      allowed = value;
+    }
+    AppForgeBuildReplan.Context repair = null;
+    if (fields.containsKey("repair")) {
+      if (!allowed || !(fields.get("repair") instanceof Map<?, ?> raw)) throw new IOException(AppForgeBuildReplan.INVALID);
+      @SuppressWarnings("unchecked") var map = (Map<String, ?>) raw;
+      repair = AppForgeBuildReplan.Context.read(map);
+      if (repair.previousTask().equals(task)) throw new IOException(AppForgeBuildReplan.INVALID);
+    }
+    if (recipe != null && allowed) throw new IOException(AppForgeBuildReplan.INVALID);
     var result = new Analysis(task, UUID.fromString(BackupJson.string(fields, "run")),
-        BackupJson.string(fields, "inputSha"), BackupJson.string(fields, "payloadSha"), (int) maximum, recipe);
+        BackupJson.string(fields, "inputSha"), BackupJson.string(fields, "payloadSha"), (int) maximum, recipe, allowed, repair);
     return result;
   }
 
@@ -225,13 +294,21 @@ public final class AppForgeGeneralJob {
 
   public Plan plan(Analysis requested, AppForgeHarnessJob.Cancellation cancellation) throws Exception {
     base.begin(cancellation);
+    try { return planActive(requested, cancellation); }
+    finally { AppForgeHarnessJob.finish(cancellation); }
+  }
+
+  private Plan planActive(Analysis requested, AppForgeHarnessJob.Cancellation cancellation) throws Exception {
     boolean started = false;
     try (RuntimeTasks ignored = RuntimeTasks.begin("规划 APK")) {
       base.requireToolEnvironment();
       var analysis = readAnalysis(requested.task());
       if (!analysis.equals(requested) || analysis.recipe() != null) throw new IOException("APPFORGE_HARNESS_APPROVAL_MISMATCH");
       var workMetadata = BackupJson.read(small(base.work(analysis.run()).resolve("metadata.json"), 4096), 4096);
-      if (BackupJson.number(workMetadata, "maxReplans") != analysis.maxReplans()) throw new IOException("APPFORGE_HARNESS_APPROVAL_MISMATCH");
+      if (BackupJson.number(workMetadata, "maxReplans") != analysis.maxReplans()
+          || !java.util.Objects.equals(workMetadata.getOrDefault("buildReplanAllowed", false), analysis.buildReplanAllowed())
+          || !java.util.Objects.equals(workMetadata.get("repair"), analysis.repair() == null ? null : analysis.repair().fields()))
+        throw new IOException("APPFORGE_HARNESS_APPROVAL_MISMATCH");
       var key = new ConfigStore(context).readApiKey();
       if (!key.usable()) throw new IOException("APPFORGE_MODEL_KEY_UNAVAILABLE");
       if (key.requireValue().isEmpty()) throw new IOException("APPFORGE_MODEL_KEY_REQUIRED");
@@ -253,7 +330,7 @@ public final class AppForgeGeneralJob {
     } catch (Exception failure) {
       if (started) base.recordFailure(requested.task(), failure);
       throw failure;
-    } finally { AppForgeHarnessJob.finish(cancellation); }
+    }
   }
 
   public void cancelAnalysis(Analysis analysis) throws Exception {
@@ -280,6 +357,11 @@ public final class AppForgeGeneralJob {
 
   public AppForgeHarnessJob.Artifact build(Plan requested, AppForgeHarnessJob.Cancellation cancellation) throws Exception {
     base.begin(cancellation);
+    try { return buildActive(requested, cancellation); }
+    finally { AppForgeHarnessJob.finish(cancellation); }
+  }
+
+  private AppForgeHarnessJob.Artifact buildActive(Plan requested, AppForgeHarnessJob.Cancellation cancellation) throws Exception {
     UUID task = requested.analysis().task();
     try (RuntimeTasks ignored = RuntimeTasks.begin("改造 APK")) {
       base.requireToolEnvironment();
@@ -318,6 +400,26 @@ public final class AppForgeGeneralJob {
     } catch (Exception failure) {
       base.recordFailure(task, failure);
       throw failure;
+    }
+  }
+
+  public BuildResult approveOrReplan(Plan requested, AppForgeHarnessJob.Cancellation cancellation) throws Exception {
+    base.begin(cancellation);
+    try {
+      try { return new BuildResult(buildActive(requested, cancellation), null); }
+      catch (Exception failure) {
+        int remaining = AppForgeBuildReplan.nextBudget(requested.analysis().buildReplanAllowed(),
+            requested.analysis().recipe() != null, requested.analysis().maxReplans(), requested.details().replansUsed(), failure.getMessage());
+        if (remaining < 0 || failure.getSuppressed().length != 0 || failure.getCause() != null) throw failure;
+        cancellation.check();
+        var old = requested.analysis();
+        String request = new String(small(base.work(old.run()).resolve("request.txt"), 1024), StandardCharsets.UTF_8);
+        byte[] prior = small(base.task(old.task()).resolve(AppForgeHarnessJob.OUTPUT_DIR).resolve(AppForgeHarnessJob.APPROVED_PLAN), AppForgeStructuredPlan.LIMIT);
+        var repair = new AppForgeBuildReplan.Context(old.task(), requested.details().digest());
+        Analysis next = analyzeActive(() -> new AppForgeApkStore(context).resnapshot(context, old.task(), old.inputSha(), cancellation),
+            request, remaining, true, repair, prior, cancellation);
+        return new BuildResult(null, planActive(next, cancellation));
+      }
     } finally { AppForgeHarnessJob.finish(cancellation); }
   }
 
@@ -347,11 +449,12 @@ public final class AppForgeGeneralJob {
   }
 
   private void requirePlanSource(Analysis analysis, AppForgeStructuredPlan plan) throws IOException {
+    if (!state(analysis.task()).equals(analysis)) throw new IOException("APPFORGE_HARNESS_APPROVAL_MISMATCH");
     var source = plan.provenance();
     var reference = analysis.recipe();
-    if (reference == null ? source.fromRecipe()
+    if (!java.util.Objects.equals(analysis.repair(), plan.repair()) || (reference == null ? source.fromRecipe()
         : !source.fromRecipe() || !source.skillName().equals(reference.skill()) || !source.archiveSha().equals(reference.archiveSha())
-            || !source.recipeSha().equals(reference.recipeSha()) || !plan.skillSha().equals(reference.skillSha()))
+            || !source.recipeSha().equals(reference.recipeSha()) || !plan.skillSha().equals(reference.skillSha())))
       throw new IOException("APPFORGE_HARNESS_APPROVAL_MISMATCH");
     var history = base.readHistory(analysis.task());
     String version = source.fromRecipe() ? AppForgeHarnessHistory.archiveVersion(source.archiveSha())

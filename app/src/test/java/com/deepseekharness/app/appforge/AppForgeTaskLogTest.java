@@ -115,6 +115,7 @@ public class AppForgeTaskLogTest {
     assertEquals(7L, projection.get("versionCode"));
     assertEquals(digest, projection.get("sha256"));
     assertEquals(replay ? "recipe" : "deepseek", projection.get("planner"));
+    assertEquals(0, projection.get("replansUsed"));
     if (replay) {
       assertEquals(ARTIFACT, projection.get("archiveSha256"));
       assertEquals(SIGNER, projection.get("recipeSha256"));

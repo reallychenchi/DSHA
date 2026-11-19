@@ -7,6 +7,7 @@ import { managedTools } from './appforge-managed-tools.mjs';
 import { generalTools } from './appforge-general-tools.mjs';
 import { proposeGeneralPatch } from './appforge-general-planner.mjs';
 import { recipeSelections, validateStructuredRecipe } from './appforge-general-recipe.mjs';
+import { buildRepairContext, repairModelPayload } from './appforge-general-repair.mjs';
 
 const [phase, directory, expected, approval] = process.argv.slice(2);
 const hex = /^[a-f0-9]{64}$/;
@@ -19,11 +20,12 @@ const modelKey = process.env.APPFORGE_PATCH_MODEL_KEY;
 delete process.env.APPFORGE_PATCH_MODEL_KEY;
 const metadata = JSON.parse(await readFile(join(directory, 'metadata.json'), 'utf8'));
 const fromRecipe = Object.hasOwn(metadata, 'recipeSha');
+const repair = buildRepairContext(metadata, fromRecipe);
 // d357b480 的已保存模型任务没有 skillName；兼容范围只限原固定内置 Skill。
 const skill = Object.hasOwn(metadata, 'skillName') ? metadata.skillName : builtinSkill;
 if (typeof skill !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skill) || skill.length > 64
     || (fromRecipe ? !hex.test(metadata.recipeSha ?? '') || !hex.test(metadata.archiveSha ?? '')
-      || !hex.test(metadata.originalSignerSha ?? '') || metadata.maxReplans !== 0 || modelKey !== undefined
+      || !hex.test(metadata.originalSignerSha ?? '') || metadata.maxReplans !== 0 || modelKey !== undefined || metadata.buildReplanAllowed === true
       : skill !== builtinSkill || Object.hasOwn(metadata, 'archiveSha') || Object.hasOwn(metadata, 'originalSignerSha')))
   throw Error('APPFORGE_HARNESS_ARGUMENTS');
 if (metadata.inputSha !== expected || !/^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$/.test(metadata.sourcePackage)
@@ -101,14 +103,20 @@ try {
       await writeFile(reportFile, JSON.stringify(report), { flag: 'wx' });
       await tools.python('appforge_apk_patch.py', ['identity', '--analysis', reportFile], signal);
       const request = await readFile(join(directory, 'request.txt'), 'utf8');
-      const payload = JSON.stringify({ request, analysis: report.modelSummary });
+      let data = { request, analysis: report.modelSummary };
+      if (repair) {
+        const previousBytes = await readFile(join(directory, 'previous-plan.json'));
+        data = repairModelPayload(data, previousBytes, repair, metadata, sha(await readFile(reportFile)));
+      }
+      const payload = JSON.stringify(data);
+      if (Buffer.byteLength(payload) > (repair ? 88 : 68) * 1024) throw Error('APPFORGE_MODEL_PLAN_INPUT');
       await writeFile(payloadFile, payload, { flag: 'wx' });
       await checkInput();
       return { phase, payloadSha: sha(payload), analysisSha: sha(await readFile(reportFile)) };
     }
     if (phase === 'plan') {
       const payloadBytes = await readFile(payloadFile);
-      if (payloadBytes.length > 68 * 1024 || sha(payloadBytes) !== approval || !fromRecipe && !modelKey)
+      if (payloadBytes.length > (repair ? 88 : 68) * 1024 || sha(payloadBytes) !== approval || !fromRecipe && !modelKey)
         throw Error('APPFORGE_MODEL_PLAN_INPUT');
       let proposal;
       if (fromRecipe) {
@@ -140,6 +148,7 @@ try {
         payloadSha: approval, analysisSha: sha(await readFile(reportFile)),
         selections: proposal.changes, patch: proposal.patch, planner: fromRecipe ? 'recipe' : 'deepseek', replansUsed: proposal.replansUsed };
       if (fromRecipe) { plan.archiveSha = metadata.archiveSha; plan.recipeSha = metadata.recipeSha; }
+      if (repair) plan.repair = repair;
       const bytes = JSON.stringify(plan);
       await writeFile(planFile, bytes, { flag: 'wx' });
       return { phase, digest: sha(bytes) };
@@ -147,7 +156,8 @@ try {
     const planBytes = await readFile(planFile), plan = JSON.parse(planBytes);
     if (sha(planBytes) !== approval || plan.inputSha !== expected || plan.targetPackage !== metadata.targetPackage
         || plan.versionCode !== metadata.versionCode || plan.skillSha !== metadata.skillSha
-        || plan.payloadSha !== sha(await readFile(payloadFile)) || plan.analysisSha !== sha(await readFile(reportFile)))
+        || plan.payloadSha !== sha(await readFile(payloadFile)) || plan.analysisSha !== sha(await readFile(reportFile))
+        || JSON.stringify(plan.repair) !== JSON.stringify(repair))
       throw Error('APPFORGE_HARNESS_APPROVAL_MISMATCH');
     const selectionsFile = join(directory, 'approved-selections.json');
     await writeFile(selectionsFile, JSON.stringify(plan.selections), { flag: 'wx' });
@@ -163,7 +173,7 @@ try {
     await writeFile(join(directory, 'patch-receipt.json'), receipt, { flag: 'wx' });
     console.log('APPFORGE_HARNESS_STAGE BUILDING');
     const rebuilt = join(directory, 'rebuilt.apk');
-    await tools.apktool(['b', '-j', '1', '-p', framework, '--aapt', tools.aaptPath, '-o', rebuilt, patched], signal);
+    await tools.rebuild(['b', '-j', '1', '-p', framework, '--aapt', tools.aaptPath, '-o', rebuilt, patched], signal);
     await identity(rebuilt, metadata.targetPackage, signal);
     const afterTree = join(directory, 'output-decoded'), afterJava = join(directory, 'output-jadx');
     await tools.apktool(['d', '-j', '1', '-p', framework, '-o', afterTree, rebuilt], signal);

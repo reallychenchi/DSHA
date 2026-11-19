@@ -857,16 +857,22 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
       require(getTargetContext().getPackageName().endsWith(".appforge.layoutaudit"), "通用任务布局必须使用独立审计身份");
       require(!com.deepseekharness.app.core.AppForgeAccess.allowsWorkbench(), "布局审计不得授权通用工作台");
       String sha = "a".repeat(64);
-      var analysis = new com.deepseekharness.app.appforge.AppForgeGeneralJob.Analysis(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), sha, sha, 1);
+      var analysis = new com.deepseekharness.app.appforge.AppForgeGeneralJob.Analysis(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), sha, sha, 1, null, true, null);
       var detail = new com.deepseekharness.app.util.AppForgeStructuredPlan("org.appforge.samples.reader", "org.appforge.samples.reader.appforge",
           7, sha, sha, sha, sha, sha, 0, java.util.List.of(new com.deepseekharness.app.util.AppForgeStructuredPlan.Change(sha,
               "boolean-method", "Lorg/appforge/samples/reader/ReaderActivity;→showSponsoredCard()Z", true, false)));
       var plan = new com.deepseekharness.app.appforge.AppForgeGeneralJob.Plan(analysis, detail);
-      var replay = new com.deepseekharness.app.appforge.AppForgeGeneralJob.Plan(analysis,
+      var replay = new com.deepseekharness.app.appforge.AppForgeGeneralJob.Plan(
+          new com.deepseekharness.app.appforge.AppForgeGeneralJob.Analysis(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), sha, sha, 0),
           new com.deepseekharness.app.util.AppForgeStructuredPlan(detail.sourcePackage(), detail.targetPackage(), detail.versionCode(),
               sha, sha, sha, sha, sha, 0, detail.changes(),
               new com.deepseekharness.app.util.AppForgeStructuredPlan.Provenance("recipe",
                   "appforge-structured-aaaaaaaaaaaa-bbbbbbbbbbbb", sha, sha)));
+      var repairContext = new com.deepseekharness.app.util.AppForgeBuildReplan.Context(java.util.UUID.randomUUID(), sha);
+      var repairAnalysis = new com.deepseekharness.app.appforge.AppForgeGeneralJob.Analysis(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), sha, sha, 0, null, true, repairContext);
+      var repaired = new com.deepseekharness.app.appforge.AppForgeGeneralJob.Plan(repairAnalysis,
+          new com.deepseekharness.app.util.AppForgeStructuredPlan(detail.sourcePackage(), detail.targetPackage(), detail.versionCode(),
+              sha, sha, sha, sha, sha, 0, detail.changes(), detail.provenance(), repairContext));
       for (String lang : new String[] {"zh", "en"}) for (boolean dark : new boolean[] {false, true}) {
         ui(() -> { LanguageController.select(getTargetContext(), lang);
           AppCompatDelegate.setDefaultNightMode(dark ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO); });
@@ -879,7 +885,7 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
           require(Math.abs(config.fontScale - font) < .01 && config.getLocales().get(0).getLanguage().equals(lang), "字体或语言未应用");
           require((config.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
               == (dark ? android.content.res.Configuration.UI_MODE_NIGHT_YES : android.content.res.Configuration.UI_MODE_NIGHT_NO), "主题未应用");
-          for (int type = 0; type < 7; type++) {
+          for (int type = 0; type < 9; type++) {
             final int page = type;
             final androidx.appcompat.app.AlertDialog[] dialog = {null};
             ui(() -> dialog[0] = switch (page) {
@@ -889,6 +895,8 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
               case 1 -> AppForgeGeneralDialog.payloadDialog(host, analysis, "{\"request\":\"synthetic owned fixture\"}", () -> {}, () -> {});
               case 5 -> AppForgeGeneralDialog.requestDocument(host, android.net.Uri.parse("content://synthetic/owned-reader.apk"));
               case 6 -> AppForgeHarnessDialog.analyzeDocument(host, android.net.Uri.parse("content://synthetic/owned-reader.apk"));
+              case 7 -> AppForgeGeneralDialog.reviewPlan(host, new com.deepseekharness.app.appforge.AppForgeGeneralJob(host), repaired);
+              case 8 -> AppForgeGeneralDialog.payloadDialog(host, repairAnalysis, "{\"request\":\"synthetic repair fixture\",\"repair\":{\"failureCode\":\"APPFORGE_GENERAL_BUILD_REBUILD_FAILED\"}}", () -> {}, () -> {});
               default -> AppForgeGeneralDialog.reviewPlan(host, new com.deepseekharness.app.appforge.AppForgeGeneralJob(host), page == 4 ? replay : plan);
             });
             shown = dialog[0];
@@ -925,7 +933,7 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
                     + "; editorHeight=" + editor.getHeight() + "; visible=" + visible
                     + "; rootHeight=" + active.getWindow().getDecorView().getHeight()); });
             }
-            if (page == 1) {
+            if (page == 1 || page == 8) {
               ui(() -> { View preview = active.findViewById(R.id.appforge_general_payload_preview);
                 require(preview != null, "发送内容查看入口未显示");
                 preview.requestRectangleOnScreen(new Rect(0, 0, preview.getWidth(), preview.getHeight()), true); });
@@ -942,7 +950,7 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
       }
       require(failures.isEmpty(), String.join("\n", failures));
       result.putString("result", "PASS");
-      result.putString("coverage", "56 dialogs; populated/empty/document request, file choice, input-review, model/recipe plan-review; zh/en light/dark 320x400 font1/1.3; checks=" + checks);
+      result.putString("coverage", "72 dialogs; populated/empty/document request, file choice, input-review, model/recipe/repair plan-review; zh/en light/dark 320x400 font1/1.3; checks=" + checks);
     } catch (Throwable failure) { result.putString("result", android.util.Log.getStackTraceString(failure)); }
     finally {
       var host = screen; var dialog = shown;

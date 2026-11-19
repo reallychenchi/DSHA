@@ -548,6 +548,12 @@ final class AppForgeHarnessDialog {
       case "APPFORGE_HARNESS_TOOL_FAILED" -> UiText.choose(
           "本地 APK 工具执行失败，未形成通过校验的安装产物；原 APK 保留。",
           "A local APK tool failed. No verified installation artifact was produced; the original APK is preserved.");
+      case "APPFORGE_GENERAL_REPLAN_ALREADY_STARTED" -> UiText.choose(
+          "此失败已有一次重规划尝试，不重复发送模型请求。请查看任务记录；如需再次处理，请明确新建任务。",
+          "A replan was already attempted for this failure. No model request was repeated. Review task history or explicitly start a new task.");
+      case "APPFORGE_GENERAL_REPLAN_INVALID" -> UiText.choose(
+          "重规划的原输入、批准计划、扫描结果或预算不再匹配，已停止。原失败记录和原 APK 保留。",
+          "The replan input, approved plan, scan or budget no longer matches. Processing stopped; the failed record and original APK are preserved.");
       case "APPFORGE_MODEL_PLAN_INVALID", "APPFORGE_MODEL_PLAN_FAILED", "APPFORGE_MODEL_INCOMPLETE" ->
           UiText.choose("模型计划未通过校验或生成失败，可重新发起请求。",
               "The model plan failed generation or validation. You can try again.");
@@ -575,7 +581,7 @@ final class AppForgeHarnessDialog {
       case AppForgeHarnessJob.BUILD_STORAGE_INSUFFICIENT ->
           UiText.choose("构建空间不足。原始 APK 已保留。释放空间后可发起新任务。",
               "There is not enough space to build the APK. The original is preserved. Free up space and start a new task.");
-      case AppForgeHarnessJob.BUILD_REBUILD_FAILED ->
+      case AppForgeHarnessJob.BUILD_REBUILD_FAILED, com.deepseekharness.app.util.AppForgeBuildReplan.FAILURE ->
           UiText.choose("Apktool 未能重新打包 APK。请从任务记录查看失败信息。",
               "Apktool could not rebuild the APK. See the failure in task history.");
       case AppForgeHarnessJob.BUILD_OUTPUT_CHECK_FAILED ->
@@ -584,7 +590,7 @@ final class AppForgeHarnessDialog {
       case "APPFORGE_SPLIT_UNSUPPORTED" ->
           UiText.choose("此改造入口支持单个 APK。检测到拆分 APK 或 APK 集合。",
               "This workflow supports one APK. A split APK or APK set was detected.");
-      case "APPFORGE_IMPORT_LIMIT" -> UiText.choose("所选 APK 超过 8 MiB。", "The selected APK exceeds 8 MiB.");
+      case "APPFORGE_IMPORT_LIMIT" -> UiText.choose("所选 APK 超过当前入口允许的大小上限。", "The selected APK exceeds this import option's size limit.");
       case AppForgeApkStore.STORAGE_INSUFFICIENT ->
           UiText.choose("设备剩余空间不足，无法暂存 APK。释放空间后可重试。",
               "There is not enough free space to stage the APK. Free up space and try again.");

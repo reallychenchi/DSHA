@@ -36,6 +36,19 @@ public class AppForgeStructuredPlanTest {
     assertEquals(false, result.changes().get(0).after());
     assertEquals(AppForgeFixturePatch.digest(BackupJson.write(source, AppForgeStructuredPlan.LIMIT)), result.digest());
   }
+  @Test public void repairIsPartOfTheApprovedDigestAndCannotTurnARecipeIntoAModelRun() throws Exception {
+    var source = plan(); var old = read(source);
+    var context = new AppForgeBuildReplan.Context(java.util.UUID.randomUUID(), "b".repeat(64));
+    source.put("repair", context.fields());
+    var repaired = read(source);
+    assertEquals(context, repaired.repair()); assertNotEquals(old.digest(), repaired.digest());
+    source.put("planner", "recipe"); source.put("archiveSha", SHA); source.put("recipeSha", SHA);
+    assertThrows(IOException.class, () -> read(source));
+    source.put("planner", "deepseek"); source.remove("archiveSha"); source.remove("recipeSha");
+    source.put("repair", Map.of("previousTask", context.previousTask().toString(), "previousPlanSha256", SHA,
+        "failureCode", "APPFORGE_NATIVE_SIGNING_FAILED"));
+    assertThrows(IOException.class, () -> read(source));
+  }
   @Test public void modelCannotChooseAnOverwritePackageOrDifferentSourceOrVersion() throws Exception {
     for (var entry : Map.of("targetPackage", "org.example.reader", "sourcePackage", "org.other", "versionCode", 1).entrySet()) {
       var value = plan(); value.put(entry.getKey(), entry.getValue());

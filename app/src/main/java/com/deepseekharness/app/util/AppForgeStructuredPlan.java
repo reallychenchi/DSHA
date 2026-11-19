@@ -10,7 +10,7 @@ import java.util.Objects;
 /** 结构化计划的宿主合同；审批摘要覆盖原始字节，身份来自原生 APK 快照。 */
 public record AppForgeStructuredPlan(String sourcePackage, String targetPackage, long versionCode,
     String inputSha, String skillSha, String payloadSha, String analysisSha, String digest,
-    int replansUsed, List<Change> changes, Provenance provenance) {
+    int replansUsed, List<Change> changes, Provenance provenance, AppForgeBuildReplan.Context repair) {
   public static final String RECIPE = "appforge-structured-v2";
   public static final String SKILL = "apk-ad-removal";
   public static final int LIMIT = 128 * 1024;
@@ -25,7 +25,14 @@ public record AppForgeStructuredPlan(String sourcePackage, String targetPackage,
       String inputSha, String skillSha, String payloadSha, String analysisSha, String digest,
       int replansUsed, List<Change> changes) {
     this(sourcePackage, targetPackage, versionCode, inputSha, skillSha, payloadSha, analysisSha, digest,
-        replansUsed, changes, Provenance.model());
+        replansUsed, changes, Provenance.model(), null);
+  }
+
+  public AppForgeStructuredPlan(String sourcePackage, String targetPackage, long versionCode,
+      String inputSha, String skillSha, String payloadSha, String analysisSha, String digest,
+      int replansUsed, List<Change> changes, Provenance provenance) {
+    this(sourcePackage, targetPackage, versionCode, inputSha, skillSha, payloadSha, analysisSha, digest,
+        replansUsed, changes, provenance, null);
   }
 
   public static AppForgeStructuredPlan read(byte[] bytes, Map<String, ?> snapshot) throws IOException {
@@ -35,6 +42,12 @@ public record AppForgeStructuredPlan(String sourcePackage, String targetPackage,
     long version = BackupJson.number(snapshot, "versionCode");
     String input = BackupJson.string(snapshot, "sha256");
     var provenance = provenance(plan);
+    AppForgeBuildReplan.Context repair = null;
+    if (plan.containsKey("repair")) {
+      if (provenance.fromRecipe() || !(plan.get("repair") instanceof Map<?, ?> raw)) throw new IOException(INVALID);
+      @SuppressWarnings("unchecked") var fields = (Map<String, ?>) raw;
+      repair = AppForgeBuildReplan.Context.read(fields);
+    }
     if (BackupJson.number(plan, "schema") != 2 || !RECIPE.equals(plan.get("recipe"))
         || !source.equals(plan.get("sourcePackage")) || !target.equals(plan.get("targetPackage"))
         || !validSha(input) || version < 0 || version > 9_007_199_254_740_991L
@@ -93,7 +106,7 @@ public record AppForgeStructuredPlan(String sourcePackage, String targetPackage,
       result.add(new Change(id, kind, subject, before, after));
     }
     return new AppForgeStructuredPlan(source, target, version, input, skillSha, payloadSha, analysisSha,
-        AppForgeFixturePatch.digest(bytes), (int) used, List.copyOf(result), provenance);
+        AppForgeFixturePatch.digest(bytes), (int) used, List.copyOf(result), provenance, repair);
   }
 
   private static Provenance provenance(Map<String, ?> plan) throws IOException {

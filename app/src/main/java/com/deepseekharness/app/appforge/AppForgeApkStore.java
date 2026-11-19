@@ -230,6 +230,41 @@ public final class AppForgeApkStore {
     }
   }
 
+  /** 修复只复制原始快照，不读取上次已修改/解包的目录，也不延长系统 URI 授权。 */
+  Receipt resnapshot(Context context, UUID previous, String expected, AppForgeHarnessJob.Cancellation cancellation)
+      throws Exception {
+    Path old = tasks.resolve(previous.toString());
+    var prior = boundMetadata(old, previous, expected);
+    String origin = BackupJson.string(prior, "origin");
+    if (!IMPORTED.equals(origin) && !INSTALLED.equals(origin)) throw new IOException("APPFORGE_TASK_METADATA");
+    Path original = old.resolve("input/base.apk");
+    if (!Files.isRegularFile(original, LinkOption.NOFOLLOW_LINKS) || Files.size(original) > com.deepseekharness.app.util.AppForgeApkIntegrity.MAX_APK_BYTES)
+      throw new IOException("APPFORGE_GENERAL_APK_LIMIT");
+    Files.createDirectories(tasks);
+    if (availableBytes.applyAsLong(tasks) < Files.size(original)) throw new IOException(STORAGE_INSUFFICIENT);
+    UUID id = UUID.randomUUID();
+    Path stage = Files.createDirectory(tasks.resolve(".staging-" + id)), input = stage.resolve("input");
+    Path apk = input.resolve("base.apk"), manifest = stage.resolve("task.json");
+    try {
+      cancellation.check();
+      Files.createDirectory(input);
+      var copy = copyVerified(original, apk);
+      if (!expected.equals(copy.sha())) throw new IOException("APPFORGE_HARNESS_INPUT_CHANGED");
+      var source = documentSource(context, apk, cancellation);
+      if (!source.entry().packageName().equals(prior.get("packageName"))
+          || source.entry().versionCode() != BackupJson.number(prior, "versionCode")
+          || !source.signers().equals(prior.get("signerSha256"))) throw new IOException("APPFORGE_TASK_METADATA");
+      cancellation.check();
+      var receipt = new Receipt(id, source.entry().packageName(), copy.sha(), copy.bytes(), List.of());
+      publish(stage, apk, manifest, receipt, source, origin, null, System.currentTimeMillis());
+      return receipt;
+    } catch (Exception failure) {
+      cleanup(failure, manifest, apk, input, stage);
+      if (failure instanceof IOException io) throw storageFailure(io);
+      throw failure;
+    }
+  }
+
   static Copy copyDocument(Context context, Uri uri, Path apk, long maxBytes,
       AppForgeHarnessJob.Cancellation cancellation) throws IOException {
     if (!"content".equals(uri.getScheme())) throw new IOException("APPFORGE_SOURCE_UNAVAILABLE");

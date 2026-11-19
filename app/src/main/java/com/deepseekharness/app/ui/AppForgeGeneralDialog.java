@@ -48,7 +48,7 @@ final class AppForgeGeneralDialog {
         (text, replans) -> {
           var job = new AppForgeGeneralJob(activity);
           AppForgeHarnessDialog.runTask(activity, t("正在本地分析", "Analyzing locally"),
-              cancellation -> job.analyze(inventory, selected, text, replans, cancellation),
+              cancellation -> job.analyze(inventory, selected, text, replans, true, cancellation),
               analysis -> reviewPayload(activity, job, analysis));
         });
   }
@@ -62,7 +62,7 @@ final class AppForgeGeneralDialog {
         (text, replans) -> {
           var job = new AppForgeGeneralJob(activity);
           AppForgeHarnessDialog.runTask(activity, t("正在本地分析", "Analyzing locally"),
-              cancellation -> job.analyzeDocument(uri, text, replans, cancellation),
+              cancellation -> job.analyzeDocument(uri, text, replans, true, cancellation),
               analysis -> reviewPayload(activity, job, analysis));
         });
   }
@@ -79,8 +79,8 @@ final class AppForgeGeneralDialog {
     body.setPadding(padding, 0, padding, 0);
     var notes = new TextView(builder.getContext());
     notes.setText(source + "\n\n"
-        + t("先在本机分析 APK。分析完成后可查看将发给 DeepSeek 的实际需求、候选与有限代码摘要，确认后才发送。模型返回计划后仍需单独批准构建。原版保留。",
-            "Analyze locally first. Review the actual request, candidates and limited code excerpts before sending them to DeepSeek. Building requires separate plan approval. The original app is retained."));
+        + t("先在本机分析 APK，审核实际发送内容后才请求 DeepSeek。格式纠错与重建失败的重新规划共用下方预算；修复时仅重复发送已审核内容、上次批准的选择和固定编译失败码，不发送原始错误日志。每份新计划仍须单独批准，原版保留。",
+            "Analyze locally, then review actual data before sending it to DeepSeek. Plan corrections and rebuild replans share the limit below. Repairs resend only the reviewed data, previous approved selections and a fixed compilation error code, without raw diagnostics. Every new plan needs separate approval. The original is retained."));
     body.addView(notes);
     var request = new EditText(builder.getContext());
     request.setHint(t("描述去广告或文字修改需求", "Describe the ad or text change"));
@@ -94,7 +94,7 @@ final class AppForgeGeneralDialog {
     var limit = new Spinner(builder.getContext());
     limit.setMinimumHeight(Math.round(MIN_TOUCH_TARGET_DP * activity.getResources().getDisplayMetrics().density));
     limit.setId(android.view.View.generateViewId());
-    limitLabel.setText(t("规划格式纠错上限", "Maximum plan corrections"));
+    limitLabel.setText(t("最多重新规划次数", "Maximum replans"));
     limitLabel.setLabelFor(limit.getId());
     body.addView(limitLabel);
     var choices = new android.widget.ArrayAdapter<String>(builder.getContext(), android.R.layout.simple_spinner_item);
@@ -145,6 +145,8 @@ final class AppForgeGeneralDialog {
       message.setTextAppearance(com.deepseekharness.app.R.style.TextAppearance_DSHA_DialogBody);
       message.setText(t("仅发送查看页中的需求、包名和候选摘要；APK 原件、完整反编译目录及本机凭据留在设备。代码中的文字仍可能包含私密内容，请核对后再发送。取消不发送请求。",
               "Send only the request, package and candidate summary shown in the preview. APKs, full decompiled files and local credentials stay on the device. Review excerpts for private content before sending. Cancel sends no request.")
+              + (analysis.buildReplanAllowed() ? "\n\n" + t("格式纠错与重建修复共用预算：", "Shared correction/rebuild budget: ") + analysis.maxReplans()
+                  + t("。修复可重复发送本页内容、上次批准的结构化选择和固定编译失败码；新计划仍须单独批准。", ". Repairs may resend this data, previous approved selections and a fixed compilation error code. New plans still need approval.") : "")
               + "\n\n" + analysis.task() + "\nSHA-256 " + analysis.payloadSha());
       body.addView(message);
       var preview = new android.widget.Button(builder.getContext());
@@ -179,6 +181,9 @@ final class AppForgeGeneralDialog {
         .append("\n").append(change.before()).append(" → ").append(change.after()).append("\n\n");
     summary.append(t("另将安装包身份改为共存版，组件类仍指向原类。只修改工作副本。构建后进行对齐、本机签名及校验；系统安装和效果验证另行确认。",
         "Also derive a side-by-side package identity while preserving original component classes. Modify only the work copy, then align, sign locally and verify. Installation and runtime checks require separate confirmation."))
+        .append(plan.analysis().buildReplanAllowed() ? "\n\n" + t("剩余重新规划次数 ", "Remaining replans ")
+            + (plan.analysis().maxReplans() - detail.replansUsed()) : "")
+        .append(detail.repair() == null ? "" : "\n" + t("重建失败后的新计划，上一任务 ", "New plan after rebuild failure. Previous task ") + detail.repair().previousTask())
         .append("\n\n").append(plan.analysis().task()).append("\nSHA-256 ").append(detail.digest());
     Runnable cancel = () -> AppForgeHarnessDialog.work(activity, () -> { job.cancel(plan); return plan.analysis().task(); },
         task -> AppForgeHarnessDialog.message(activity, t("任务已取消", "Task cancelled"), task.toString()));
@@ -187,12 +192,15 @@ final class AppForgeGeneralDialog {
         .setNegativeButton(t("取消任务", "Cancel task"), (ignored, which) -> cancel.run())
         .setOnCancelListener(ignored -> cancel.run())
         .setPositiveButton(t("批准并构建", "Approve and build"), (ignored, which) ->
-            AppForgeHarnessDialog.runTask(activity, t("正在构建", "Building"), cancellation -> job.build(plan, cancellation), artifact ->
+            AppForgeHarnessDialog.runTask(activity, plan.analysis().buildReplanAllowed() && plan.analysis().maxReplans() > detail.replansUsed()
+                ? t("正在构建，编译失败时可重新规划", "Building; eligible compile failures may replan") : t("正在构建", "Building"), cancellation -> job.approveOrReplan(plan, cancellation), result -> {
+                if (result.replan() != null) { reviewPlan(activity, job, result.replan()); return; }
+                var artifact = result.artifact();
                 new DshaDialogBuilder(activity).setTitle(t("改造包已签名", "Modified APK signed"))
                     .setMessage(artifact.targetPackage() + "\n" + artifact.taskId() + "\nSHA-256 " + artifact.sha())
                     .setNegativeButton(android.R.string.ok, null)
                     .setPositiveButton(t("查看安装与验证", "Installation and checks"), (dialog, button) ->
-                        AppForgeHarnessInstallActivity.open(activity, artifact.taskId())).show()))
+                        AppForgeHarnessInstallActivity.open(activity, artifact.taskId())).show(); }))
         .show();
   }
 }

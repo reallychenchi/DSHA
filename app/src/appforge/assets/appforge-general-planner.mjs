@@ -13,6 +13,7 @@ export async function proposeGeneralPatch(load, payload, { validate, ...options 
     'Use 1 to 8 unique candidates. Resource-bool values are strings "true"/"false"; boolean-method values are JSON booleans;',
     'resource-string values are plain text without references, escapes, quotes, formatting placeholders or leading/trailing whitespace.',
     'No paths, package names, commands, code, explanations or additional keys are permitted.',
+    'If the data includes repair, its previousChanges failed local compilation. Do not repeat the same changes. Reconsider those values using the supported candidates; return unsupported when no supported repair is justified.',
     'Reviewed task data: ' + JSON.stringify(payload),
   ].join('\n');
   for (let attempt = 0; attempt <= limit; attempt++) {
@@ -34,6 +35,11 @@ export async function proposeGeneralPatch(load, payload, { validate, ...options 
         seen.add(row.candidateId);
         const candidate = candidates.get(row.candidateId);
         if (typeof candidate.value !== typeof row.after || candidate.value === row.after) throw Error();
+      }
+      if (payload.repair) {
+        const normalized = changes => JSON.stringify([...changes].sort((a, b) => a.candidateId.localeCompare(b.candidateId))
+          .map(row => ({ candidateId: row.candidateId, after: row.after })));
+        if (normalized(value.changes) === normalized(payload.repair.previousChanges)) throw Error('APPFORGE_PATCH_SELECTION_INVALID');
       }
       const patch = await validate(value.changes, attempt);
       return { changes: value.changes, patch, replansUsed: attempt };
