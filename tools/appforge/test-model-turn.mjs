@@ -86,9 +86,10 @@ function stream(res, blocks, stop) {
 }
 
 for (const scenario of ['valid', 'extra-operation', 'private-path', 'credential', 'code-block', 'oversized',
-  'tools', 'invalid-facts', 'unverified-claim', 'cancel']) {
+  'tools', 'invalid-facts', 'unverified-claim', 'cancel', 'structured-valid', 'structured-no-effect',
+  'structured-bad-operation', 'structured-private-value', 'structured-fake-observation', 'structured-invalid-version']) {
   test('Skill AI 提炼只产生受审文档候选：' + scenario, { timeout: 12_000 }, async () => {
-    const facts = {
+    let facts = {
       sourcePackage: 'cn.appforge.sprint1.adfixture', versionCodes: [1],
       resource: 'fixture_ad_enabled', before: true, after: false,
       recipeToolVersions: { jadx: '1.5.6', apktool: '3.0.3', aapt2: 'ReVanced v1.1.0' },
@@ -96,6 +97,18 @@ for (const scenario of ['valid', 'extra-operation', 'private-path', 'credential'
     };
     if (scenario === 'invalid-facts') facts.privateNotes = 'private-old-notes';
     if (scenario === 'unverified-claim') facts.validation.adGoneVerified = true;
+    if (scenario.startsWith('structured-')) {
+      facts = { schemaVersion: 2, sourcePackage: 'org.example.reader', versionCodes: [7],
+        operations: [{ type: 'boolean-method', selector: { classDescriptor: 'Lorg/example/Reader;', method: 'showSponsoredCard()Z' },
+          from: true, to: false }], recipeToolVersions: facts.recipeToolVersions,
+        validation: { buildSigned: true, testedDevices: 0, effectVerified: false } };
+      if (scenario === 'structured-valid') facts.validation = { buildSigned: true, testedDevices: 1, effectVerified: true, manualObservation: 'EFFECT_PASSED' };
+      if (scenario === 'structured-bad-operation') facts.operations[0].selector = { file: 'smali/Reader.smali' };
+      if (scenario === 'structured-private-value') facts.operations = [{ type: 'resource-string', selector: { name: 'title', qualifier: 'values' },
+        from: 'sk-owned-fixture-secret-value', to: 'Reader' }];
+      if (scenario === 'structured-fake-observation') facts.validation.effectVerified = true;
+      if (scenario === 'structured-invalid-version') facts.versionCodes = [Number.MAX_SAFE_INTEGER + 1];
+    }
     const reply = { title: '自有夹具方法', notes: '先核对身份，分析后审批，只改副本，签名后由系统安装。保留原版，效果需要另行核对。' };
     if (scenario === 'extra-operation') reply.operation = 'unapproved';
     if (scenario === 'private-path') reply.notes = 'Read /data/user/0/private-data';
@@ -115,6 +128,7 @@ for (const scenario of ['valid', 'extra-operation', 'private-path', 'credential'
       assert.ok(sent.includes('recipeToolVersions'));
       assert.ok(!sent.includes('private-old-notes'));
       assert.ok(!sent.includes('originalSignerSha256'));
+      assert.ok(!sent.includes('/owned-appforge-draft'));
       if (scenario === 'cancel') abort.abort();
       stream(res, scenario === 'tools' ? [{ type: 'tool_use', id: 'forbidden', name: toolName, input: {} }]
         : [{ type: 'text', text: JSON.stringify(reply) }], scenario === 'tools' ? 'tool_use' : 'end_turn');
@@ -125,12 +139,14 @@ for (const scenario of ['valid', 'extra-operation', 'private-path', 'credential'
         facts, id: randomUUID(), directory: '/owned-appforge-draft', model: 'owned-local',
         baseURL: 'http://127.0.0.1:' + server.address().port, apiKey: 'owned-fixture', signal: abort.signal,
       });
-      if (scenario === 'valid') assert.deepEqual(await pending, reply);
-      else if (['invalid-facts', 'unverified-claim'].includes(scenario))
+      const invalidFacts = ['invalid-facts', 'unverified-claim', 'structured-bad-operation', 'structured-private-value',
+        'structured-fake-observation', 'structured-invalid-version'].includes(scenario);
+      if (['valid', 'structured-valid', 'structured-no-effect'].includes(scenario)) assert.deepEqual(await pending, reply);
+      else if (invalidFacts)
         await assert.rejects(pending, /APPFORGE_DRAFT_MODEL_INPUT/);
       else if (scenario === 'cancel') await assert.rejects(pending, { name: 'AbortError' });
       else await assert.rejects(pending, scenario === 'tools' ? /APPFORGE_MODEL_INCOMPLETE/ : /APPFORGE_DRAFT_MODEL_INVALID/);
-      assert.equal(requests, ['invalid-facts', 'unverified-claim'].includes(scenario) ? 0 : 1);
+      assert.equal(requests, invalidFacts ? 0 : 1);
     } finally {
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));

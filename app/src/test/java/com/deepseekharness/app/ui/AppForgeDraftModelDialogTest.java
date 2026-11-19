@@ -2,7 +2,6 @@ package com.deepseekharness.app.ui;
 
 import static org.junit.Assert.*;
 
-import android.app.Application;
 import android.content.DialogInterface;
 import android.view.View;
 import android.view.ViewGroup;
@@ -28,8 +27,11 @@ import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.shadows.ShadowLooper;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 35, application = Application.class)
+@Config(sdk = 35, application = AppForgeDraftModelDialogTest.App.class)
 public class AppForgeDraftModelDialogTest {
+  public static class App extends com.deepseekharness.app.DshaApp {
+    @Override public void onCreate() { com.deepseekharness.app.core.RuntimeTasks.initialize(this); }
+  }
   private ActivityController<AppForgeWorkbenchActivity> controller;
   private AppForgeWorkbenchActivity activity;
 
@@ -94,10 +96,12 @@ public class AppForgeDraftModelDialogTest {
     assertEquals(1, save.get());
   }
 
-  @Test public void restrictedAndCancelledRequestsStopBeforeResolvingRuntimeOrCredential() throws Exception {
+  @Test public void restrictedRequestRequiresTheManagedEnvironmentAndCancellationStopsBeforeCredentialRead() throws Exception {
+    activity.getApplicationInfo().nativeLibraryDir = new java.io.File(activity.getCacheDir(), "native").getAbsolutePath();
     var request = new AppForgeSkillSynthesis(activity, seed());
-    assertEquals("APPFORGE_DRAFT_MODEL_FULL_ACCESS_REQUIRED",
+    assertEquals("APPFORGE_HARNESS_ENVIRONMENT_REQUIRED",
         assertThrows(IOException.class, request::generate).getMessage());
+    assertFalse(AppForgeAccess.allowsWorkbench());
     var cancelled = new AppForgeSkillSynthesis(activity, seed());
     cancelled.cancel();
     assertEquals("APPFORGE_DRAFT_MODEL_CANCELLED", assertThrows(IOException.class, cancelled::generate).getMessage());

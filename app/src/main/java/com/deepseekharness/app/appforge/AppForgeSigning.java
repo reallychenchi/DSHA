@@ -281,6 +281,15 @@ public final class AppForgeSigning {
     verifyPayload(unsigned, signed, false);
   }
 
+  static String verifyGeneralDraftSource(Path original, String originalSigner, Path unsigned, Path signed,
+      String sourcePackage, long version) throws Exception {
+    verifyEnvelope(original, originalSigner, sourcePackage, false, version, AppForgeApkIntegrity.MAX_APK_BYTES);
+    String signer = fingerprint(existingKey(keyStore()));
+    verifyEnvelope(signed, signer, AppForgePackageIdentity.coexist(sourcePackage), true, version, AppForgeApkIntegrity.MAX_APK_BYTES);
+    AppForgeApkIntegrity.samePayload(unsigned, signed);
+    return signer;
+  }
+
   private static void verifyEnvelope(Path apk, String signer, String expected) throws Exception {
     verifyEnvelope(apk, signer, expected, true);
   }

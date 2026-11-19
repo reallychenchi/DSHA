@@ -862,6 +862,11 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
           7, sha, sha, sha, sha, sha, 0, java.util.List.of(new com.deepseekharness.app.util.AppForgeStructuredPlan.Change(sha,
               "boolean-method", "Lorg/appforge/samples/reader/ReaderActivity;→showSponsoredCard()Z", true, false)));
       var plan = new com.deepseekharness.app.appforge.AppForgeGeneralJob.Plan(analysis, detail);
+      var replay = new com.deepseekharness.app.appforge.AppForgeGeneralJob.Plan(analysis,
+          new com.deepseekharness.app.util.AppForgeStructuredPlan(detail.sourcePackage(), detail.targetPackage(), detail.versionCode(),
+              sha, sha, sha, sha, sha, 0, detail.changes(),
+              new com.deepseekharness.app.util.AppForgeStructuredPlan.Provenance("recipe",
+                  "appforge-structured-aaaaaaaaaaaa-bbbbbbbbbbbb", sha, sha)));
       for (String lang : new String[] {"zh", "en"}) for (boolean dark : new boolean[] {false, true}) {
         ui(() -> { LanguageController.select(getTargetContext(), lang);
           AppCompatDelegate.setDefaultNightMode(dark ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO); });
@@ -874,7 +879,7 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
           require(Math.abs(config.fontScale - font) < .01 && config.getLocales().get(0).getLanguage().equals(lang), "字体或语言未应用");
           require((config.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
               == (dark ? android.content.res.Configuration.UI_MODE_NIGHT_YES : android.content.res.Configuration.UI_MODE_NIGHT_NO), "主题未应用");
-          for (int type = 0; type < 4; type++) {
+          for (int type = 0; type < 5; type++) {
             final int page = type;
             final androidx.appcompat.app.AlertDialog[] dialog = {null};
             ui(() -> dialog[0] = switch (page) {
@@ -882,7 +887,7 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
                   new com.deepseekharness.app.appforge.AppForgeAppInventory.Entry("org.appforge.samples.reader", "AppForge Reader Fixture", 7, "7.0", 0, 0),
                   page == 3 ? "" : "Remove sponsored advertising and preserve the article and other features.");
               case 1 -> AppForgeGeneralDialog.payloadDialog(host, analysis, "{\"request\":\"synthetic owned fixture\"}", () -> {}, () -> {});
-              default -> AppForgeGeneralDialog.reviewPlan(host, new com.deepseekharness.app.appforge.AppForgeGeneralJob(host), plan);
+              default -> AppForgeGeneralDialog.reviewPlan(host, new com.deepseekharness.app.appforge.AppForgeGeneralJob(host), page == 4 ? replay : plan);
             });
             shown = dialog[0];
             require(shown != null, "审核页未显示");
@@ -933,7 +938,7 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
       }
       require(failures.isEmpty(), String.join("\n", failures));
       result.putString("result", "PASS");
-      result.putString("coverage", "32 dialogs; populated/empty request, input-review, plan-review; zh/en light/dark 320x400 font1/1.3; checks=" + checks);
+      result.putString("coverage", "40 dialogs; populated/empty request, input-review, model/recipe plan-review; zh/en light/dark 320x400 font1/1.3; checks=" + checks);
     } catch (Throwable failure) { result.putString("result", android.util.Log.getStackTraceString(failure)); }
     finally {
       var host = screen; var dialog = shown;

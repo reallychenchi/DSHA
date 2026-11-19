@@ -21,6 +21,12 @@ import org.junit.rules.TemporaryFolder;
 
 public class AppForgeTaskLogTest {
   @Test public void generalPlanExportBindsVersionApprovalAndRedactsOperationValues() throws Exception {
+    assertGeneralPlanExport(false);
+  }
+  @Test public void recipePlanExportBindsArchiveWithoutClaimingAModelRequest() throws Exception {
+    assertGeneralPlanExport(true);
+  }
+  private void assertGeneralPlanExport(boolean replay) throws Exception {
     UUID task = UUID.randomUUID();
     var dir = temp.newFolder(task.toString());
     var fs = new JvmBackupFileSystem();
@@ -39,6 +45,11 @@ public class AppForgeTaskLogTest {
         "skillSha", "e".repeat(64), "payloadSha", INPUT));
     fields.putAll(Map.of("analysisSha", INPUT, "replansUsed", 0, "patch", patch,
         "selections", List.of(Map.of("candidateId", INPUT, "after", "Reader"))));
+    String skill = replay ? "reader-local-recipe" : "apk-ad-removal";
+    if (replay) {
+      fields.put("planner", "recipe"); fields.put("skill", skill);
+      fields.put("archiveSha", ARTIFACT); fields.put("recipeSha", SIGNER);
+    }
     byte[] plan = BackupJson.write(fields, 128 * 1024);
     String digest = AppForgeFixturePatch.digest(plan);
     Files.write(dir.toPath().resolve("task.json"), BackupJson.write(source, 16384));
@@ -47,14 +58,22 @@ public class AppForgeTaskLogTest {
     Files.write(dir.toPath().resolve(AppForgeHarnessJob.OUTPUT_DIR).resolve(AppForgeHarnessJob.APPROVED_PLAN), plan);
     Files.write(dir.toPath().resolve(AppForgeHarnessJob.DECISION), ("APPROVED\n" + digest).getBytes(StandardCharsets.UTF_8));
     var history = new AppForgeHarnessHistory(fs, temp.getRoot());
-    history.beginDetailed(task, INPUT, "apk-ad-removal", VERSION, 1);
-    history.advance(task, Phase.ANALYSIS_READY, "", INPUT);
-    history.advance(task, Phase.PLANNING, "", "");
+    history.beginDetailed(task, INPUT, skill, replay ? AppForgeHarnessHistory.archiveVersion(ARTIFACT) : VERSION, 1);
+    if (!replay) {
+      history.advance(task, Phase.ANALYSIS_READY, "", INPUT);
+      history.advance(task, Phase.PLANNING, "", "");
+    }
     history.advance(task, Phase.PLAN_READY, "", digest);
     history.advance(task, Phase.APPROVED, "", "");
     var projection = AppForgeTaskLog.approvedPlan(fs, dir, history.read(task));
     assertEquals(7L, projection.get("versionCode"));
     assertEquals(digest, projection.get("sha256"));
+    assertEquals(replay ? "recipe" : "deepseek", projection.get("planner"));
+    if (replay) {
+      assertEquals(ARTIFACT, projection.get("archiveSha256"));
+      assertEquals(SIGNER, projection.get("recipeSha256"));
+      assertTrue(history.read(task).events().stream().noneMatch(event -> event.phase() == Phase.PLANNING));
+    }
     var row = (Map<?, ?>) ((List<?>) projection.get("changes")).get(0);
     assertEquals(true, row.get("valuesRedacted"));
     assertEquals("[redacted]", row.get("before"));

@@ -236,6 +236,10 @@ final class AppForgeHarnessDialog {
         .setNegativeButton(android.R.string.cancel, null);
     if (managed && exact) dialog.setPositiveButton(UiText.choose("分析匹配 Recipe", "Analyze matched Recipe"),
         (ignored, which) -> {
+          if (choice.recipe().structured() != null) {
+            AppForgeGeneralDialog.analyzeRecipe(activity, inventory, selected, choice);
+            return;
+          }
           var job = new AppForgeHarnessJob(activity);
           runTask(activity, UiText.choose("正在分析 APK", "Analyzing APK"),
               cancellation -> job.analyze(inventory, selected, choice, cancellation), plan -> review(activity, job, plan));
@@ -245,6 +249,7 @@ final class AppForgeHarnessDialog {
         : UiText.choose("用 DeepSeek 分析当前 APK", "Analyze current APK with DeepSeek"), (ignored, which) -> {
           if (!AppForgeAccess.allowsManagedApkTasks(activity)) return;
           if (label) renameFixture(activity, inventory, selected);
+          else if (choice.recipe().structured() != null) AppForgeGeneralDialog.request(activity, inventory, selected, "");
           else requestModelPlan(activity, inventory, selected);
         });
     dialog.show();
@@ -499,6 +504,12 @@ final class AppForgeHarnessDialog {
       case "APPFORGE_MODEL_PLAN_UNSUPPORTED" ->
           UiText.choose("模型没有返回当前任务可执行的改造操作。原 APK 已保留，可修改需求后重新分析。",
               "The model found no executable change for this task. The original APK is preserved; revise the request and analyze again.");
+      case "APPFORGE_RECIPE_INPUT_CHANGED", "APPFORGE_RECIPE_CANDIDATE_MISMATCH" -> UiText.choose(
+          "当前 APK 的身份、候选或原值与配方不匹配，已停止。请重新分析并审核计划。",
+          "The APK identity, candidate or original value does not match the Recipe. Processing stopped; analyze again and review a new plan.");
+      case "APPFORGE_RECIPE_SKILL_CHANGED" -> UiText.choose(
+          "Skill 已停用、换版或归档内容发生变化，原审批不再有效。请重新选择并审核。",
+          "The Skill was disabled, switched or changed. The prior approval is no longer valid; select and review it again.");
       case "APPFORGE_COEXIST_STRUCTURE_UNSUPPORTED" -> UiText.choose(
           "此 APK 使用共享 UID、Provider、自定义权限或 Instrumentation。当前无法完整核对这些引用的共存改写，已停止，原版未改。",
           "This APK uses shared UID, providers, custom permissions or instrumentation. Their side-by-side references cannot yet be fully verified. Processing stopped and the original is unchanged.");

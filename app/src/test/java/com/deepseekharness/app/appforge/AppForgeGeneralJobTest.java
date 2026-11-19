@@ -18,6 +18,22 @@ import org.robolectric.annotation.Config;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, application = AppForgeManagedEnvironmentTest.App.class)
 public class AppForgeGeneralJobTest {
+  @Test public void finalArtifactSourceCheckUsesItsImmutableInputWithoutResolvingTheToolWorkspace() throws Exception {
+    var app = RuntimeEnvironment.getApplication();
+    var base = new AppForgeHarnessJob(app);
+    UUID task = UUID.randomUUID();
+    var input = base.task(task).resolve("input/base.apk"); Files.createDirectories(input.getParent());
+    byte[] bytes = "source-check-fixture".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    Files.write(input, bytes);
+    String sha = com.deepseekharness.app.util.AppForgeFixturePatch.digest(bytes);
+    Files.write(base.task(task).resolve("task.json"), BackupJson.write(Map.of("taskId", task.toString(), "sha256", sha,
+        "packageName", "org.example.reader", "origin", AppForgeApkStore.IMPORTED), 4096));
+    var analysis = new AppForgeGeneralJob.Analysis(task, UUID.randomUUID(), sha, "b".repeat(64), 0);
+    var job = new AppForgeGeneralJob(app);
+    job.verifyOriginalInput(analysis);
+    Files.write(input, new byte[] {1});
+    assertEquals("APPFORGE_HARNESS_INPUT_CHANGED", assertThrows(IOException.class, () -> job.verifyOriginalInput(analysis)).getMessage());
+  }
   @Test public void canCancelReviewedAnalysisAfterSourceOrWorkspaceDisappears() throws Exception {
     org.junit.Assume.assumeTrue(AppForgeAccess.enabled());
     var app = RuntimeEnvironment.getApplication();

@@ -15,6 +15,33 @@ public class AppForgeRecipeTest {
   private static final String SIGNER = "a".repeat(64);
   private static final String INPUT = "b".repeat(64);
 
+  @Test public void recipeReferenceBindsArchiveDocumentsAndRejectsUnsafePaths() throws Exception {
+    var reference = new AppForgeRecipeDiscovery.Reference("reader-local-recipe", INPUT, "recipes/reader-ad-off.json", SIGNER, INPUT);
+    assertEquals(reference, AppForgeRecipeDiscovery.Reference.read(reference.fields()));
+    var fields = new java.util.HashMap<String, Object>(reference.fields());
+    fields.put("path", "../SKILL.md");
+    assertThrows(IOException.class, () -> AppForgeRecipeDiscovery.Reference.read(fields));
+    fields.put("path", "recipes/reader-ad-off.json"); fields.put("archiveSha", "unknown");
+    assertThrows(IOException.class, () -> AppForgeRecipeDiscovery.Reference.read(fields));
+  }
+
+  @Test public void structuredRecipeMatchesItsExactInputWithoutTheLegacyFixtureRestriction() throws Exception {
+    var value = """
+        {"schemaVersion":2,"executor":"appforge-structured-v2","id":"reader-ad-off","title":"Reader ad",
+         "target":{"packageName":"org.example.reader","versionCodes":[7],"originalSignerSha256":"%s",
+         "apkSha256":"%s","apkStructure":"single-apk"},"operations":[{"type":"boolean-method",
+         "selector":{"classDescriptor":"Lorg/example/Reader;","method":"showSponsoredCard()Z"},"from":true,"to":false}]}
+        """.formatted(SIGNER, INPUT);
+    var recipe = parse(value);
+    assertNotNull(recipe.structured());
+    assertNull(recipe.change());
+    assertEquals(AppForgeRecipe.Match.EXACT, recipe.match("org.example.reader", 7, List.of(SIGNER), INPUT));
+    assertEquals(AppForgeRecipe.Match.VERSION_REVIEW, recipe.match("org.example.reader", 8, List.of(SIGNER), INPUT));
+    assertEquals(AppForgeRecipe.Match.INPUT_MISMATCH, recipe.match("org.example.reader", 7, List.of(SIGNER), SIGNER));
+    assertEquals(AppForgeRecipe.Match.SIGNER_MISMATCH, recipe.match("org.example.reader", 7, List.of(INPUT), INPUT));
+    assertEquals(AppForgeRecipe.Match.UNSUPPORTED, recipe.match(SOURCE, 7, List.of(SIGNER), INPUT));
+  }
+
   @Test
   public void exactMatchRequiresVersionSignerAndInputBytes() throws Exception {
     var recipe = parse(json());

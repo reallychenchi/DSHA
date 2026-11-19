@@ -24,6 +24,8 @@ import java.util.regex.Pattern;
 /** 只从当前 APK 部署工具。候选目录校验完成前不会传给任务。 */
 @RequiresApi(30)
 final class AppForgeToolchain {
+  // 配方声明随受管锁维护；它不替代 F11 的逐工具实际执行回执。
+  static final Map<String, String> RECIPE_TOOL_VERSIONS = Map.of("jadx", "1.5.6", "apktool", "3.0.3", "aapt2", "ReVanced v1.1.0");
   static final String ERROR = "APPFORGE_HARNESS_TOOLCHAIN_INVALID";
   private static final String GUEST_PARENT = "opt/appforge-toolchains";
   private static final String INDEX = "appforge-toolchain.index";

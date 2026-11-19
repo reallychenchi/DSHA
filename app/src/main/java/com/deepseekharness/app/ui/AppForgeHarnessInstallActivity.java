@@ -176,7 +176,8 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
       recordRuntime.setVisibility(canCheck ? android.view.View.VISIBLE : android.view.View.GONE);
       recordRuntime.setEnabled(canCheck);
       recordRuntime.setOnClickListener(canCheck ? v -> reviewRuntime(current.attempt(),
-          AppForgeHarnessJob.LABEL_TARGET.equals(current.targetPackage())) : null);
+          AppForgeHarnessJob.LABEL_TARGET.equals(current.targetPackage()),
+          current.targetPackage().endsWith(com.deepseekharness.app.util.AppForgePackageIdentity.SUFFIX)) : null);
     });
   }
 
@@ -247,20 +248,22 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
     });
   }
 
-  private void reviewRuntime(UUID id, boolean label) {
+  private void reviewRuntime(UUID id, boolean label, boolean general) {
     if (busy || attempt != null || !AppForgeAccess.allowsManagedApkTasks(this)) return;
     var results = AppForgeHarnessInstall.RuntimeResult.values();
-    String[] labels = java.util.Arrays.stream(results).map(result -> runtimeLabel(result, label)).toArray(String[]::new);
+    String[] labels = java.util.Arrays.stream(results).map(result -> runtimeLabel(result, label, general)).toArray(String[]::new);
     new DshaDialogBuilder(this).setTitle(t("你实际观察到的结果", "What did you observe?"))
         .setItems(labels, (dialog, which) -> confirmRuntime(id, results[which], labels[which]))
         .setNegativeButton(android.R.string.cancel, null).show();
   }
 
-  private String runtimeLabel(AppForgeHarnessInstall.RuntimeResult result, boolean label) {
+  private String runtimeLabel(AppForgeHarnessInstall.RuntimeResult result, boolean label, boolean general) {
     return switch (result) {
       case START_FAILED -> t("无法启动", "Could not open the app");
       case STARTED -> t("能启动，尚未核对效果", "Opened, effect not checked");
-      case EFFECT_PASSED -> label
+      case EFFECT_PASSED -> general
+          ? t("修改效果符合批准的计划", "Changes match the approved plan")
+          : label
           ? t("显示新名称，正文和广告横幅保留", "New label, article and banner visible")
           : t("正文正常，广告横幅消失", "Article visible, banner gone");
       case EFFECT_FAILED -> t("能启动，效果未达预期", "Opened, expected effect was not observed");

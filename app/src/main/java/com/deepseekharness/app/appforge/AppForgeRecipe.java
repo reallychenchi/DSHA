@@ -2,14 +2,19 @@ package com.deepseekharness.app.appforge;
 
 import com.deepseekharness.app.backup.BackupJson;
 import com.deepseekharness.app.util.AppForgeText;
+import com.deepseekharness.app.util.AppForgeStructuredRecipe;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** Recipe v1 兼容性与当前执行器支持的操作。 */
+/** 保留 Recipe v1 合同，并在显式 v2 分支匹配可移植的结构化操作。 */
 public record AppForgeRecipe(String id, String title, String packageName, List<Long> versions,
-    String signer, String apkSha, String operation) {
+    String signer, String apkSha, String operation, AppForgeStructuredRecipe structured) {
+  public AppForgeRecipe(String id, String title, String packageName, List<Long> versions,
+      String signer, String apkSha, String operation) {
+    this(id, title, packageName, versions, signer, apkSha, operation, null);
+  }
   static final String AD_FLAG = "fixture-ad-flag-off";
   static final String LABEL = "fixture-app-label";
   static final int MAX_BYTES = 16 * 1024;
@@ -18,6 +23,11 @@ public record AppForgeRecipe(String id, String title, String packageName, List<L
 
   static AppForgeRecipe parse(byte[] bytes) throws IOException {
     var json = BackupJson.read(bytes, MAX_BYTES);
+    if (Long.valueOf(2).equals(json.get("schemaVersion"))) {
+      var recipe = AppForgeStructuredRecipe.read(bytes);
+      return new AppForgeRecipe(recipe.id(), recipe.title(), recipe.packageName(), recipe.versions(),
+          recipe.signer(), recipe.apkSha(), AppForgeStructuredRecipe.EXECUTOR, recipe);
+    }
     if (!Long.valueOf(1).equals(json.get("schemaVersion"))) throw invalid();
     var target = object(json.get("target"));
     String id = BackupJson.string(json, "id"), title = BackupJson.string(json, "title");
@@ -45,6 +55,12 @@ public record AppForgeRecipe(String id, String title, String packageName, List<L
   }
 
   Match match(String installedPackage, long version, List<String> signers, String digest) {
+    if (structured != null) {
+      if (!packageName.equals(installedPackage)) return Match.UNSUPPORTED;
+      if (!signers.equals(List.of(signer))) return Match.SIGNER_MISMATCH;
+      if (!versions.contains(version)) return Match.VERSION_REVIEW;
+      return apkSha.equals(digest) ? Match.EXACT : Match.INPUT_MISMATCH;
+    }
     if (!packageName.equals(installedPackage) || change() == null
         || !AppForgeHarnessJob.SOURCE.equals(installedPackage)) return Match.UNSUPPORTED;
     if (!signers.equals(List.of(signer))) return Match.SIGNER_MISMATCH;

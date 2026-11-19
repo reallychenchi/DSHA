@@ -183,7 +183,10 @@ public final class AppForgeDraftActivity extends AppCompatActivity {
           "Signature verified. Manual observation: the app could not open.");
       case STARTED -> t("签名校验通过。人工确认已启动，目标效果未测试。",
           "Signature verified. Launch manually confirmed. Target effect not tested.");
-      case EFFECT_PASSED -> draft.change() == Change.LABEL
+      case EFFECT_PASSED -> draft.structured()
+          ? t("签名校验通过。已确认应用启动和修改效果符合批准的计划。",
+              "Signature verified. Launch and the changes were confirmed against the approved plan.")
+          : draft.change() == Change.LABEL
           ? t("签名校验通过。人工确认应用已启动，桌面名称已修改。",
               "Signature verified. Launch and the new launcher label were manually confirmed.")
           : t("签名校验通过。人工确认正文正常，广告横幅消失。",

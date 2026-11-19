@@ -5,6 +5,7 @@ import androidx.annotation.RequiresApi;
 import com.deepseekharness.app.backup.AndroidBackupFileSystem;
 import com.deepseekharness.app.backup.BackupJson;
 import com.deepseekharness.app.core.AppForgeAccess;
+import com.deepseekharness.app.core.AppForgeCommandConsent;
 import com.deepseekharness.app.core.ConfigStore;
 import com.deepseekharness.app.core.HarnessController;
 import com.deepseekharness.app.core.RuntimeTasks;
@@ -34,6 +35,7 @@ public final class AppForgeSkillSynthesis {
   private final AtomicBoolean started = new AtomicBoolean();
   private final AtomicBoolean cancelled = new AtomicBoolean();
   private volatile Thread worker;
+  private final AppForgeHarnessJob.Cancellation cancellation = new AppForgeHarnessJob.Cancellation();
 
   public record Proposal(AppForgeSkillComposer.ModelSeed seed, AppForgeSkillComposer.Draft draft,
       String notes, String title) {}
@@ -45,16 +47,16 @@ public final class AppForgeSkillSynthesis {
 
   public void cancel() {
     cancelled.set(true);
+    cancellation.request();
     var current = worker;
     if (current != null) current.interrupt();
   }
 
-  public boolean cancelled() { return cancelled.get(); }
+  public boolean cancelled() { return cancelled.get() || !cancellation.active(); }
 
   private void checkActive() throws IOException {
-    if (cancelled.get()) throw new IOException("APPFORGE_DRAFT_MODEL_CANCELLED");
-    if (!AppForgeAccess.enabled() || !AppForgeAccess.allowsWorkbench())
-      throw new IOException("APPFORGE_DRAFT_MODEL_FULL_ACCESS_REQUIRED");
+    if (cancelled()) throw new IOException("APPFORGE_DRAFT_MODEL_CANCELLED");
+    if (!AppForgeAccess.allowsManagedApkTasks(context)) throw new IOException("APPFORGE_ACCESS_NOT_READY");
   }
 
   public Proposal generate() throws Exception {
@@ -65,12 +67,16 @@ public final class AppForgeSkillSynthesis {
     boolean owned = false;
     String id = UUID.randomUUID().toString();
     Exception problem = null;
+    var coordinator = new AppForgeHarnessJob(context);
+    boolean admitted = false;
     try (RuntimeTasks ignored = RuntimeTasks.begin("提炼 Skill 文档")) {
       checkActive();
+      coordinator.begin(cancellation);
+      admitted = true;
+      coordinator.requireToolEnvironment();
       var composer = new AppForgeSkillComposer(context);
       AppForgeSkillComposer.requireSameSeed(seed, composer.prepareModelSeed(seed.task()));
       var controller = HarnessController.get(context);
-      if (!controller.isWebRunning()) throw new IOException("APPFORGE_HARNESS_START_REQUIRED");
       var key = new ConfigStore(context).readApiKey();
       if (!key.usable()) throw new IOException("APPFORGE_MODEL_KEY_UNAVAILABLE");
       if (key.requireValue().isEmpty()) throw new IOException("APPFORGE_MODEL_KEY_REQUIRED");
@@ -80,17 +86,33 @@ public final class AppForgeSkillSynthesis {
       File slot = fs.child(parent, id);
       fs.directory(slot);
       owned = true;
-      for (String asset : List.of(RUNNER, "appforge-draft-model.mjs", "appforge-model-turn.mjs")) {
+      for (String asset : List.of(RUNNER, "appforge-draft-model.mjs", "appforge-model-turn.mjs",
+          "appforge-general-recipe.mjs", "appforge-command-consent.cjs")) {
         try (var input = context.getAssets().open(asset); var output = fs.create(fs.child(slot, asset))) {
           android.os.FileUtils.copy(input, output);
         }
       }
       fs.atomic(slot, "facts.json", seed.factsJson().getBytes(StandardCharsets.UTF_8));
       String directory = "/root/" + JOBS + "/" + id;
-      String command = KEY + "=\"$" + KEY + "\" node " + ShellQuote.arg(directory + "/" + RUNNER)
+      String command = "exec /usr/bin/env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=" + ShellQuote.arg(directory)
+          + " DSHA_ANDROID_RUNTIME=1 NARB_DISABLE_NATIVE_CACHE=1 DSHA_DNS_MODE=\"$DSHA_DNS_MODE\" NODE_EXTRA_CA_CERTS=\"$NODE_EXTRA_CA_CERTS\""
+          + " APPFORGE_CONSENT_ID=\"$APPFORGE_CONSENT_ID\" APPFORGE_CONSENT_TOKEN=\"$APPFORGE_CONSENT_TOKEN\""
+          + " APPFORGE_CONSENT_PACKAGE=\"$APPFORGE_CONSENT_PACKAGE\" APPFORGE_CONSENT_PORT=\"$APPFORGE_CONSENT_PORT\""
+          + " " + KEY + "=\"$" + KEY + "\" /usr/local/bin/node"
+          + (new File(proot.getRootfsDir(), "usr/local/share/dsha/dns-compat.cjs").isFile()
+              ? " --require=/usr/local/share/dsha/dns-compat.cjs" : "")
+          + " " + ShellQuote.arg(directory + "/" + RUNNER)
           + " " + ShellQuote.arg(directory);
       checkActive();
-      var process = proot.execAndReadWithProotResult(command, 60_000, Map.of(KEY, key.requireValue()));
+      var environment = new java.util.HashMap<String, String>();
+      environment.put(KEY, key.requireValue());
+      com.deepseekharness.app.util.BoundedProcessRunner.Result process;
+      cancellation.enterGuest();
+      try (var consent = new AppForgeCommandConsent(context, UUID.fromString(id), cancellation::active)) {
+        environment.putAll(consent.environment());
+        proot.requireUserRuntime();
+        process = proot.collectAppForgeCommand(command, 60_000, fs.child(slot, "appforge-command-consent.cjs"), environment);
+      } finally { cancellation.leaveGuest(); }
       checkActive();
       if (process.exitCode == 1 && !process.timedOut && !process.truncated) {
         var errors = AppForgeText.lines(process.output).filter(line -> line.startsWith(ERROR)).toList();
@@ -111,18 +133,20 @@ public final class AppForgeSkillSynthesis {
       return new Proposal(seed, draft, notes, title);
     } catch (Exception failure) {
       problem = failure;
-      if (cancelled.get()) throw new IOException("APPFORGE_DRAFT_MODEL_CANCELLED");
+      if (cancelled()) throw new IOException("APPFORGE_DRAFT_MODEL_CANCELLED");
       throw failure;
     } finally {
       worker = null;
-      if (parent != null && owned) {
-        try { fs.removeOwned(parent, id); }
-        catch (IOException cleanup) {
-          var failure = new IOException("APPFORGE_DRAFT_MODEL_CLEANUP_FAILED", cleanup);
-          if (problem != null) failure.addSuppressed(problem);
-          throw failure;
+      try {
+        if (parent != null && owned) {
+          try { fs.removeOwned(parent, id); }
+          catch (IOException cleanup) {
+            var failure = new IOException("APPFORGE_DRAFT_MODEL_CLEANUP_FAILED", cleanup);
+            if (problem != null) failure.addSuppressed(problem);
+            throw failure;
+          }
         }
-      }
+      } finally { if (admitted) AppForgeHarnessJob.finish(cancellation); }
     }
   }
 }

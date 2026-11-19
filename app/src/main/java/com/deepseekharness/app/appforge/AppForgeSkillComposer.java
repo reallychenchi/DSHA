@@ -46,6 +46,7 @@ public final class AppForgeSkillComposer {
       Pattern.compile("(?i)(?:/data/|/root/|/home/|/Users/|/storage/|/sdcard/|[A-Z]:\\\\)");
   private final Path tasks;
   private final AppForgeHarnessInstall install;
+  private final Context context;
 
   public enum Format { SKILL, RECIPE, COMBINED }
 
@@ -58,7 +59,13 @@ public final class AppForgeSkillComposer {
   public record ModelSeed(UUID task, Draft draft, String factsJson, String factsSha) {}
 
   public record Draft(String skill, String recipe, RuntimeResult manualObservation, Edits edits,
-      AppForgeHarnessJob.Change change) {
+      AppForgeHarnessJob.Change change, String recipePath) {
+    public Draft(String skill, String recipe, RuntimeResult manualObservation, Edits edits,
+        AppForgeHarnessJob.Change change) {
+      this(skill, recipe, manualObservation, edits, change,
+          change == AppForgeHarnessJob.Change.LABEL ? LABEL_RECIPE : AD_RECIPE);
+    }
+    public boolean structured() { return change == null; }
     public Draft(String skill, String recipe) {
       this(skill, recipe, null);
     }
@@ -85,7 +92,7 @@ public final class AppForgeSkillComposer {
         content = recipeJson(fields);
       }
       var draft = new Draft(skill, content, manualObservation,
-          new Edits(AppForgeText.isBlank(text) ? "" : text, title, value.modelFactsSha()), change);
+          new Edits(AppForgeText.isBlank(text) ? "" : text, title, value.modelFactsSha()), change, recipePath);
       scan(draft.files(Format.COMBINED));
       return draft;
     }
@@ -96,7 +103,7 @@ public final class AppForgeSkillComposer {
         files.put(SKILL, edits.notes().isEmpty() ? skill : skill
             + (edits.fromModel() ? "\n## DeepSeek notes\n\n" : "\n## User notes\n\n") + edits.notes() + "\n");
       if (format != Format.SKILL)
-        files.put(change == AppForgeHarnessJob.Change.LABEL ? LABEL_RECIPE : AD_RECIPE, recipe);
+        files.put(recipePath, recipe);
       return java.util.Collections.unmodifiableMap(files);
     }
 
@@ -118,6 +125,7 @@ public final class AppForgeSkillComposer {
   }
 
   public AppForgeSkillComposer(Context context) throws IOException {
+    this.context = context.getApplicationContext();
     tasks = AppForgeApkStore.taskDirectory(context.getNoBackupFilesDir().getCanonicalFile());
     install = new AppForgeHarnessInstall(context);
   }
@@ -127,12 +135,16 @@ public final class AppForgeSkillComposer {
     var result = new ArrayList<UUID>();
     try (var entries = Files.list(tasks)) {
       for (Path path : entries.sorted(java.util.Comparator.reverseOrder()).toArray(Path[]::new)) {
+        String name = path.getFileName().toString();
+        if (!name.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")) continue;
+        boolean general = Files.isRegularFile(path.resolve(AppForgeGeneralJob.STATE), LinkOption.NOFOLLOW_LINKS);
         if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
-            || !Files.isRegularFile(path.resolve(OUTPUT).resolve("signed.sha256"), LinkOption.NOFOLLOW_LINKS)
+            || !Files.isRegularFile(path.resolve(OUTPUT).resolve(general ? "signed.apk" : "signed.sha256"), LinkOption.NOFOLLOW_LINKS)
             || !Files.isRegularFile(path.resolve(OUTPUT).resolve(AppForgeHarnessJob.APPROVED_PLAN), LinkOption.NOFOLLOW_LINKS))
           continue;
-        String name = path.getFileName().toString();
-        if (name.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")) result.add(UUID.fromString(name));
+        if (general && new AppForgeHarnessJob(context).readHistory(UUID.fromString(name)).latest().phase()
+            != AppForgeHarnessHistory.Phase.READY_TO_INSTALL) continue;
+        result.add(UUID.fromString(name));
         if (result.size() == 128) break;
       }
     }
@@ -145,6 +157,7 @@ public final class AppForgeSkillComposer {
 
   private Draft composeBase(UUID id) throws Exception {
     Path task = tasks.resolve(id.toString());
+    if (AppForgeGeneralJob.isGeneral(task)) return new AppForgeStructuredSkillComposer(context).compose(id);
     Path result = task.resolve(OUTPUT);
     if (!Files.isDirectory(task, LinkOption.NOFOLLOW_LINKS)
         || !Files.isDirectory(result, LinkOption.NOFOLLOW_LINKS))
@@ -192,6 +205,15 @@ public final class AppForgeSkillComposer {
 
   static ModelSeed modelSeed(UUID id, Draft draft) throws IOException {
     var recipe = BackupJson.read(draft.recipe().getBytes(StandardCharsets.UTF_8), RECORD_LIMIT);
+    if (draft.structured()) {
+      var parsed = com.deepseekharness.app.util.AppForgeStructuredRecipe.read(draft.recipe().getBytes(StandardCharsets.UTF_8));
+      String facts = new String(BackupJson.write(new java.util.TreeMap<>(Map.of("schemaVersion", 2,
+          "sourcePackage", parsed.packageName(), "versionCodes", parsed.versions(),
+          "operations", parsed.operations().stream().map(com.deepseekharness.app.util.AppForgeStructuredRecipe.Operation::fields)
+              .collect(java.util.stream.Collectors.toList()),
+          "recipeToolVersions", recipe.get("toolVersions"), "validation", recipe.get("validation"))), RECORD_LIMIT), StandardCharsets.UTF_8);
+      return new ModelSeed(id, draft, facts, AppForgeFixturePatch.digest(facts.getBytes(StandardCharsets.UTF_8)));
+    }
     String facts = new String(BackupJson.write(new java.util.TreeMap<>(Map.of(
         "sourcePackage", AppForgeHarnessJob.SOURCE, "versionCodes", List.of(AppForgeHarnessJob.FIXTURE_VERSION),
         "resource", draft.change().resource, "before", draft.change().before, "after", draft.change().after,
@@ -301,7 +323,7 @@ public final class AppForgeSkillComposer {
     recipe.put("title", label ? "Rename the owned fixture" : "Disable the owned fixture banner");
     recipe.put("target", target);
     recipe.put("requiredTools", List.of("jadx", "apktool", "aapt2", "apksig"));
-    recipe.put("toolVersions", fields(Map.of("jadx", "1.5.6", "apktool", "3.0.3", "aapt2", "ReVanced v1.1.0")));
+    recipe.put("toolVersions", fields(AppForgeToolchain.RECIPE_TOOL_VERSIONS));
     recipe.put("preconditions", List.of(fields(Map.of("type", label ? "manifest-label-equals" : "bool-resource-equals",
         "resource", change.resource, "value", change.before))));
     recipe.put("operations", List.of(fields(Map.of("type", label ? AppForgeRecipe.LABEL : AppForgeRecipe.AD_FLAG,
@@ -319,7 +341,7 @@ public final class AppForgeSkillComposer {
     return draft;
   }
 
-  private static String recipeJson(Map<String, ?> recipe) throws IOException {
+  static String recipeJson(Map<String, ?> recipe) throws IOException {
     String json = new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(recipe) + "\n";
     AppForgeRecipe.parse(json.getBytes(StandardCharsets.UTF_8));
     return json;
@@ -331,7 +353,8 @@ public final class AppForgeSkillComposer {
 
   static void scan(Map<String, String> files) throws IOException {
     for (var entry : files.entrySet()) {
-      if (!SKILL.equals(entry.getKey()) && !AD_RECIPE.equals(entry.getKey()) && !LABEL_RECIPE.equals(entry.getKey()))
+      if (!SKILL.equals(entry.getKey()) && !AD_RECIPE.equals(entry.getKey()) && !LABEL_RECIPE.equals(entry.getKey())
+          && !com.deepseekharness.app.util.AppForgeStructuredRecipe.generatedPath(entry.getKey()))
         throw new IOException("APPFORGE_DRAFT_SENSITIVE");
       scanText(entry.getValue());
     }

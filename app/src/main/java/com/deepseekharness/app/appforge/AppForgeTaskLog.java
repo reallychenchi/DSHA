@@ -210,8 +210,9 @@ public final class AppForgeTaskLog {
     var plan = com.deepseekharness.app.util.AppForgeStructuredPlan.read(bytes, source);
     if (!task.id().toString().equals(source.get("taskId")) || !task.inputSha().equals(plan.inputSha())
         || !("APPROVED\n" + plan.digest()).equals(decision)
-        || !task.skill().equals(com.deepseekharness.app.util.AppForgeStructuredPlan.SKILL)
-        || !task.skillVersion().equals(AppForgeHarnessHistory.documentVersion(plan.skillSha()))
+        || !task.skill().equals(plan.provenance().skillName())
+        || !task.skillVersion().equals(plan.provenance().fromRecipe()
+            ? AppForgeHarnessHistory.archiveVersion(plan.provenance().archiveSha()) : AppForgeHarnessHistory.documentVersion(plan.skillSha()))
         || task.events().stream().noneMatch(event -> event.phase() == Phase.PLAN_READY && event.sha().equals(plan.digest()))
         || task.output() != null && !task.output().packageName().equals(plan.targetPackage()))
       throw new IOException("APPFORGE_LOG_PLAN_MISMATCH");
@@ -223,9 +224,13 @@ public final class AppForgeTaskLog {
       if (!before.equals(change.before()) || !after.equals(change.after()) || !subject.equals(change.subject())) row.put("valuesRedacted", true);
       changes.add(row);
     }
-    return new TreeMap<>(Map.of("sha256", plan.digest(), "recipe", com.deepseekharness.app.util.AppForgeStructuredPlan.RECIPE,
+    var fields = new TreeMap<String, Object>(Map.of("sha256", plan.digest(), "recipe", com.deepseekharness.app.util.AppForgeStructuredPlan.RECIPE,
         "sourcePackage", plan.sourcePackage(), "targetPackage", plan.targetPackage(), "versionCode", plan.versionCode(),
-        "planner", MODEL_PLANNER, "payloadSha256", plan.payloadSha(), "analysisSha256", plan.analysisSha(), "changes", changes));
+        "planner", plan.provenance().planner(), "payloadSha256", plan.payloadSha(), "analysisSha256", plan.analysisSha(), "changes", changes));
+    if (plan.provenance().fromRecipe()) {
+      fields.put("archiveSha256", plan.provenance().archiveSha()); fields.put("recipeSha256", plan.provenance().recipeSha());
+    }
+    return fields;
   }
 
   private static Object sharedValue(Object value) {

@@ -94,6 +94,13 @@ final class AppForgeGeneralDialog {
     AppForgeHarnessDialog.work(activity, () -> job.readAnalysis(task), analysis -> reviewPayload(activity, job, analysis));
   }
 
+  static void analyzeRecipe(AppCompatActivity activity, AppForgeAppInventory inventory,
+      AppForgeAppInventory.Entry selected, com.deepseekharness.app.appforge.AppForgeRecipeDiscovery.Choice choice) {
+    var job = new AppForgeGeneralJob(activity);
+    AppForgeHarnessDialog.runTask(activity, t("正在本地分析配方", "Analyzing local Recipe"),
+        cancellation -> job.analyzeRecipe(inventory, selected, choice, cancellation), plan -> reviewPlan(activity, job, plan));
+  }
+
   private static void reviewPayload(AppCompatActivity activity, AppForgeGeneralJob job, AppForgeGeneralJob.Analysis analysis) {
     AppForgeHarnessDialog.work(activity, () -> job.payload(analysis), payload -> payloadDialog(activity, analysis, payload,
         () -> AppForgeHarnessDialog.work(activity, () -> { job.cancelAnalysis(analysis); return analysis.task(); },
@@ -138,7 +145,11 @@ final class AppForgeGeneralDialog {
     var detail = plan.details();
     var summary = new StringBuilder(detail.sourcePackage()).append("\n→ ").append(detail.targetPackage())
         .append("\n").append(t("版本码 ", "Version code ")).append(detail.versionCode())
-        .append("\n\n").append(t("计划来源：DeepSeek\n修改范围\n", "Plan source: DeepSeek\nChanges\n"));
+        .append("\n\n").append(detail.provenance().fromRecipe()
+            ? t("计划来源：本地 Recipe（不请求模型）\n", "Plan source: local Recipe (no model request)\n")
+                + detail.provenance().skillName() + "\nSkill ZIP SHA-256 " + detail.provenance().archiveSha() + "\n"
+            : t("计划来源：DeepSeek\n", "Plan source: DeepSeek\n"))
+        .append(t("修改范围\n", "Changes\n"));
     for (var change : detail.changes()) summary.append(change.kind()).append(" · ").append(change.subject())
         .append("\n").append(change.before()).append(" → ").append(change.after()).append("\n\n");
     summary.append(t("另将安装包身份改为共存版，组件类仍指向原类。只修改工作副本。构建后进行对齐、本机签名及校验；系统安装和效果验证另行确认。",

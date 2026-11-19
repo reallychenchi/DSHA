@@ -44,13 +44,13 @@ final class AppForgeDraftModelDialog {
   void addButton(LinearLayout body, UUID task) {
     trigger = new Button(activity);
     trigger.setText(t("用 DeepSeek 提炼说明", "Draft notes with DeepSeek"));
-    trigger.setEnabled(!busy && AppForgeAccess.allowsWorkbench());
+    trigger.setEnabled(!busy && AppForgeAccess.allowsManagedApkTasks(activity));
     trigger.setOnClickListener(view -> prepare(task));
     body.addView(trigger);
-    if (!AppForgeAccess.allowsWorkbench()) {
+    if (!AppForgeAccess.allowsManagedApkTasks(activity)) {
       var reason = new TextView(activity);
-      reason.setText(t("开启完全访问并启动 DSH 后可请求 AI 提炼。",
-          "Enable full access and start DSH to request AI drafting."));
+      reason.setText(t("权限退出尚未完成，请先返回权限页。",
+          "Return to access settings to finish the previous session."));
       body.addView(reason);
     }
   }
@@ -58,12 +58,12 @@ final class AppForgeDraftModelDialog {
   private void busy(boolean value) {
     busy = value;
     busyChanged.accept(value);
-    if (trigger != null) trigger.setEnabled(!value && AppForgeAccess.allowsWorkbench());
+    if (trigger != null) trigger.setEnabled(!value && AppForgeAccess.allowsManagedApkTasks(activity));
   }
 
   private boolean current(long stamp) {
     return stamp == generation && !activity.isFinishing() && !activity.isDestroyed()
-        && ForegroundActivity.isResumed(activity) && AppForgeAccess.allowsWorkbench();
+        && ForegroundActivity.isResumed(activity) && AppForgeAccess.allowsManagedApkTasks(activity);
   }
 
   void cancel() {
@@ -75,7 +75,7 @@ final class AppForgeDraftModelDialog {
   }
 
   private void prepare(UUID task) {
-    if (busy || !canBegin.getAsBoolean() || !AppForgeAccess.allowsWorkbench() || !ForegroundActivity.isResumed(activity)) return;
+    if (busy || !canBegin.getAsBoolean() || !AppForgeAccess.allowsManagedApkTasks(activity) || !ForegroundActivity.isResumed(activity)) return;
     busy(true);
     long stamp = ++generation;
     AppForgeSkillZipDialog.work(activity, () -> {
@@ -91,9 +91,9 @@ final class AppForgeDraftModelDialog {
   static AlertDialog scope(AppCompatActivity activity, AppForgeSkillComposer.ModelSeed seed,
       Runnable send, Runnable cancel) {
     var content = content(activity);
-    text(content, t("只发送下列自有夹具的操作与验证事实。工具版本来自 Recipe 的版本声明，历史执行未附加独立版本回执。"
+    text(content, t("只发送下列已核验任务的操作与验证事实。工具版本来自 Recipe 的版本声明，历史执行未附加独立版本回执。"
             + "不发送 APK、密钥、任务 ID、个人路径、原始日志或已有笔记。仅请求一次无工具模型回合，返回后仍需审查并单独保存。",
-        "Send only the owned fixture operation and verification facts below. Tool versions are Recipe requirements, not independent historical execution receipts. "
+        "Send only the verified task operation and validation facts below. Tool versions are Recipe requirements, not independent historical execution receipts. "
             + "APKs, keys, task IDs, private paths, raw logs and existing notes are excluded. One model turn has no tools; review and saving are separate."));
     var facts = text(content, seed.factsJson());
     facts.setId(R.id.appforge_draft_model_facts);

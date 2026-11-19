@@ -59,4 +59,18 @@ public class AppForgeStructuredPlanTest {
     for (String source : List.of("one", "../other", "a." + "b".repeat(247)))
       assertThrows(IOException.class, () -> AppForgePackageIdentity.coexist(source));
   }
+
+  @Test public void recipeProvenanceRequiresItsArchiveAndDocumentBindingAndCannotClaimModelRetries() throws Exception {
+    var value = plan(); value.put("planner", "recipe"); value.put("skill", "reader-verified-recipe");
+    assertThrows(IOException.class, () -> read(value));
+    value.put("archiveSha", "b".repeat(64)); value.put("recipeSha", "c".repeat(64));
+    var result = read(value);
+    assertTrue(result.provenance().fromRecipe());
+    assertEquals("reader-verified-recipe", result.provenance().skillName());
+    assertEquals("b".repeat(64), result.provenance().archiveSha());
+    value.put("replansUsed", 1);
+    assertThrows(IOException.class, () -> read(value));
+    var forgedModel = plan(); forgedModel.put("archiveSha", "b".repeat(64));
+    assertThrows(IOException.class, () -> read(forgedModel));
+  }
 }
