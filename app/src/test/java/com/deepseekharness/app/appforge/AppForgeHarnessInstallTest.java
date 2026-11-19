@@ -15,6 +15,45 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 public class AppForgeHarnessInstallTest {
+  @Test public void generalReceiptRequiresTheSameSignedTaskTargetAndArtifactAcrossRestart() throws Exception {
+    UUID task = UUID.randomUUID();
+    var dir = temp.newFolder(task.toString());
+    var fs = new JvmBackupFileSystem();
+    var store = new AppForgeHarnessInstall.Store(fs, dir);
+    String target = "org.example.reader.appforge";
+    var pending = new Receipt(task, UUID.randomUUID(), "harness-7.apk", APK, "", "",
+        Outcome.PENDING, 10, 0, "", 0, 0, target);
+    assertThrows(java.io.IOException.class, () -> store.write(pending));
+    java.nio.file.Files.write(dir.toPath().resolve(AppForgeGeneralJob.STATE), new byte[] {1});
+    var history = new AppForgeHarnessHistory(fs, temp.getRoot());
+    history.beginDetailed(task, PRIOR, "apk-ad-removal", AppForgeHarnessHistory.documentVersion(PRIOR), 1);
+    history.advance(task, AppForgeHarnessHistory.Phase.PLAN_READY, "", PRIOR);
+    history.advance(task, AppForgeHarnessHistory.Phase.APPROVED, "", "");
+    history.advance(task, AppForgeHarnessHistory.Phase.PATCHING, "", "");
+    history.advance(task, AppForgeHarnessHistory.Phase.BUILDING, "", "");
+    assertThrows(java.io.IOException.class, () -> store.write(pending));
+    history.advance(task, AppForgeHarnessHistory.Phase.SIGNING, "", "");
+    history.advance(task, AppForgeHarnessHistory.Phase.VERIFIED, "", "");
+    history.signed(task, APK, new AppForgeHarnessHistory.Output(target, PRIOR));
+    store.write(pending);
+    assertEquals(pending, new AppForgeHarnessInstall.Store(fs, dir).read(task, pending.attempt()));
+    var wrongDigest = new Receipt(task, UUID.randomUUID(), "harness-8.apk", PRIOR, "", "",
+        Outcome.PENDING, 10, 0, "", 0, 0, target);
+    assertThrows(java.io.IOException.class, () -> store.write(wrongDigest));
+    for (String invalid : List.of("org.example.reader", "org.other.appforge", AppForgeHarnessJob.STANDARD_TARGET)) {
+      var wrongTarget = new Receipt(task, UUID.randomUUID(), "harness-8.apk", APK, "", "",
+          Outcome.PENDING, 10, 0, "", 0, 0, invalid);
+      assertThrows(java.io.IOException.class, () -> store.write(wrongTarget));
+    }
+    var cancelled = AppForgeHarnessInstall.resolve(pending, "", 0, Activity.RESULT_CANCELED, null, false, 20);
+    store.write(cancelled);
+    assertEquals(cancelled, new AppForgeHarnessInstall.Store(fs, dir).read(task, pending.attempt()));
+    var file = dir.toPath().resolve("harness-install-" + pending.attempt() + ".json");
+    var fields = com.deepseekharness.app.backup.BackupJson.read(java.nio.file.Files.readAllBytes(file), 4096);
+    fields.put("expected", PRIOR);
+    java.nio.file.Files.write(file, com.deepseekharness.app.backup.BackupJson.write(fields, 4096));
+    assertThrows(java.io.IOException.class, () -> store.read(task, pending.attempt()));
+  }
   private static final String APK = "a".repeat(64);
   private static final String PRIOR = "b".repeat(64);
   @Rule public TemporaryFolder temp = new TemporaryFolder();

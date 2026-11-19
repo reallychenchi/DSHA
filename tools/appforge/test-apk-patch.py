@@ -44,7 +44,7 @@ class PatchTest(unittest.TestCase):
         values = output / self.values.relative_to(self.decoded)
         self.assertIn("阅读器 &amp; News", values.read_text())
         self.assertIn('<bool name="promo_visible">true</bool>', values.read_text())
-        self.assertEqual(2, sum(row["changed"] for row in receipt["files"]))
+        self.assertEqual(3, sum(row["changed"] for row in receipt["files"]))
 
     def test_multiple_changes_in_one_xml_preserve_comments_attributes_and_unicode(self):
         self.values.write_text('''<resources><!-- 保留注释 -->

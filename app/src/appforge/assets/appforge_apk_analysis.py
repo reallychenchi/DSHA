@@ -165,6 +165,12 @@ def manifest(tree):
             "permissions": sorted(node.get(ANDROID + "name", "") for node in root
                                   if node.tag in {"uses-permission", "uses-permission-sdk-23"}),
             "sharedUserId": root.get(ANDROID + "sharedUserId"),
+            "hasPackagePermissions": any(node.tag in {"permission", "permission-group", "permission-tree"}
+                or any(key == ANDROID + "permission" and (value == package or value.startswith(package + "."))
+                       for key, value in node.attrib.items())
+                or node.tag.startswith("uses-permission") and node.get(ANDROID + "name", "").startswith(package + ".")
+                for node in root.iter()),
+            "hasInstrumentation": bool(root.findall("instrumentation")),
             "split": root.get("split"), "hasCode": application.get(ANDROID + "hasCode", "true")}
 
 
@@ -295,10 +301,11 @@ def remote_summary(report):
         # 源文件路径、行号和私有根不发往模型；只保留通过敏感检查的有限代码摘要。
         row["evidence"] = [reference["excerpt"] for reference in candidate["references"]
                            if not SENSITIVE.search(reference["excerpt"])]
-        identifier = candidate.get("name", candidate.get("method", ""))
+        identifier = " ".join(str(candidate.get(key, "")) for key in ("name", "qualifier", "method", "classDescriptor"))
         literal = candidate["value"]
         # 已知字段中的候选摘要是公开的完整性标识，不能误当成凭据再全部过滤。
-        if SENSITIVE_ROLE.search(identifier) or isinstance(literal, str) and SENSITIVE.search(literal):
+        if SENSITIVE_ROLE.search(identifier) or SENSITIVE.search(identifier) \
+                or isinstance(literal, str) and SENSITIVE.search(literal):
             omitted += 1
             continue
         rows.append(row)

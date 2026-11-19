@@ -14,6 +14,8 @@ import com.android.apksig.internal.zip.LocalFileRecord;
 import com.android.apksig.internal.zip.ZipUtils;
 import com.android.apksig.util.DataSources;
 import com.deepseekharness.app.util.AppForgeFixturePatch;
+import com.deepseekharness.app.util.AppForgeApkIntegrity;
+import com.deepseekharness.app.util.AppForgePackageIdentity;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.file.Files;
@@ -159,13 +161,19 @@ public final class AppForgeSigning {
   }
 
   private static void sign(Path input, Path output, KeyStore.PrivateKeyEntry key) throws Exception {
+    sign(input, output, key, false);
+  }
+
+  private static void sign(Path input, Path output, KeyStore.PrivateKeyEntry key, boolean general) throws Exception {
     var signer = new ApkSigner.SignerConfig.Builder(
         "AppForge", key.getPrivateKey(), List.of((X509Certificate) key.getCertificate())).build();
-    new ApkSigner.Builder(List.of(signer))
+    var builder = new ApkSigner.Builder(List.of(signer))
         .setInputApk(input.toFile()).setOutputApk(output.toFile())
         .setV1SigningEnabled(false).setV2SigningEnabled(true)
         .setV3SigningEnabled(false).setV4SigningEnabled(false)
-        .setAlignmentPreserved(false).build().sign();
+        .setAlignmentPreserved(false);
+    if (general) builder.setLibraryPageAlignmentBytes(16 * 1024);
+    builder.build().sign();
   }
 
   private Receipt verify(UUID task, Path work, Path signed, String signer) throws Exception {
@@ -223,6 +231,28 @@ public final class AppForgeSigning {
     return new HarnessSignature(hash(signed), signerSha);
   }
 
+  HarnessSignature signGeneralVariant(Path unsigned, Path signed, String sourcePackage, long version) throws Exception {
+    synchronized (SIGN_LOCK) {
+      String target = AppForgePackageIdentity.coexist(sourcePackage);
+      AppForgeApkIntegrity.hash(unsigned, AppForgeApkIntegrity.MAX_APK_BYTES);
+      var signer = keyForSigning();
+      String fingerprint = fingerprint(signer);
+      sign(unsigned, signed, signer, true);
+      verifyEnvelope(signed, fingerprint, target, true, version, AppForgeApkIntegrity.MAX_APK_BYTES);
+      AppForgeApkIntegrity.samePayload(unsigned, signed);
+      return new HarnessSignature(AppForgeApkIntegrity.hash(signed, AppForgeApkIntegrity.MAX_APK_BYTES), fingerprint);
+    }
+  }
+
+  void verifyGeneralInstall(Path apk, String sourcePackage, long version) throws Exception {
+    String target = AppForgePackageIdentity.coexist(sourcePackage);
+    String signer = fingerprint(existingKey(keyStore()));
+    verifyEnvelope(apk, signer, target, true, version, AppForgeApkIntegrity.MAX_APK_BYTES);
+    PackageInfo current = installed(target);
+    if (current != null && (current.getLongVersionCode() > version || !hasSigner(current, signer)))
+      throw new IOException("APPFORGE_HARNESS_TARGET_CONFLICT");
+  }
+
   void verifyHarnessInstall(Path apk, String targetPackage) throws Exception {
     if (!AppForgeHarnessJob.supportedTarget(targetPackage))
       throw new IOException("APPFORGE_APK_IDENTITY_MISMATCH");
@@ -257,7 +287,12 @@ public final class AppForgeSigning {
 
   private static void verifyEnvelope(Path apk, String signer, String expected, boolean built)
       throws Exception {
-    hash(apk);
+    verifyEnvelope(apk, signer, expected, built, 1, MAX_BYTES);
+  }
+
+  static void verifyEnvelope(Path apk, String signer, String expected, boolean built, long version,
+      long maximum) throws Exception {
+    AppForgeApkIntegrity.hash(apk, maximum);
     var result = new ApkVerifier.Builder(apk.toFile()).setMaxCheckedPlatformVersion(Build.VERSION.SDK_INT)
         .build().verify();
     if (!result.isVerified() || (built && !result.isVerifiedUsingV2Scheme())
@@ -268,7 +303,7 @@ public final class AppForgeSigning {
       var source = DataSources.asDataSource(file);
       var manifest = ApkUtils.getAndroidManifest(source);
       if (!expected.equals(ApkUtils.getPackageNameFromBinaryAndroidManifest(manifest.duplicate()))
-          || ApkUtils.getLongVersionCodeFromBinaryAndroidManifest(manifest.duplicate()) != 1)
+          || ApkUtils.getLongVersionCodeFromBinaryAndroidManifest(manifest.duplicate()) != version)
         throw new IOException("APPFORGE_APK_IDENTITY_MISMATCH");
       if (!built) return;
       var sections = ApkUtils.findZipSections(source);

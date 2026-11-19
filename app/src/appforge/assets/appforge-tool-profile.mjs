@@ -3,7 +3,7 @@ import { isAbsolute, join } from 'node:path';
 
 /** 固定工具独立使用任务内 Java/JADX 配置，不加载用户安装的外部 JADX 插件。 */
 export async function taskToolProfile(directory, phase, javaHome) {
-  if (!isAbsolute(directory) || !isAbsolute(javaHome) || !['analyze', 'build'].includes(phase))
+  if (!isAbsolute(directory) || !isAbsolute(javaHome) || !['analyze', 'plan', 'build'].includes(phase))
     throw Error('APPFORGE_HARNESS_ARGUMENTS');
   const root = await lstat(directory);
   if (!root.isDirectory() || root.isSymbolicLink() || await realpath(directory) !== directory)

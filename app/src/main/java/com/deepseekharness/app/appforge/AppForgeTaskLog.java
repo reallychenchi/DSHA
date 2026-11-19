@@ -153,9 +153,11 @@ public final class AppForgeTaskLog {
       // 计划先落盘。构建在审批回执写入前中断时，不投影为已批准。
       if (task.latest().phase() != Phase.READY_TO_INSTALL && fs.stat(decisionFile).type.equals("MISSING"))
         return Map.of();
-      byte[] bytes = fs.small(planFile, PLAN_LIMIT);
+      boolean general = !fs.stat(fs.child(taskDir, AppForgeGeneralJob.STATE)).type.equals("MISSING");
+      byte[] bytes = fs.small(planFile, general ? com.deepseekharness.app.util.AppForgeStructuredPlan.LIMIT : PLAN_LIMIT);
       String digest = AppForgeFixturePatch.digest(bytes);
       String decision = new String(fs.small(decisionFile, 128), StandardCharsets.UTF_8);
+      if (general) return generalPlan(fs, taskDir, task, bytes, decision);
       var plan = BackupJson.read(bytes, PLAN_LIMIT);
       String target = BackupJson.string(plan, "targetPackage");
       String recipe = BackupJson.string(plan, "recipe");
@@ -200,6 +202,37 @@ public final class AppForgeTaskLog {
       // 计划证据不可读或失配时，仍可导出任务和安装回执。
       return Map.of("errorCode", "APPFORGE_LOG_PLAN_UNVERIFIED");
     }
+  }
+
+  private static Map<String, ?> generalPlan(BackupFileSystem fs, File directory,
+      AppForgeHarnessHistory.Task task, byte[] bytes, String decision) throws IOException {
+    var source = BackupJson.read(fs.small(fs.child(directory, "task.json"), 16 * 1024), 16 * 1024);
+    var plan = com.deepseekharness.app.util.AppForgeStructuredPlan.read(bytes, source);
+    if (!task.id().toString().equals(source.get("taskId")) || !task.inputSha().equals(plan.inputSha())
+        || !("APPROVED\n" + plan.digest()).equals(decision)
+        || !task.skill().equals(com.deepseekharness.app.util.AppForgeStructuredPlan.SKILL)
+        || !task.skillVersion().equals(AppForgeHarnessHistory.documentVersion(plan.skillSha()))
+        || task.events().stream().noneMatch(event -> event.phase() == Phase.PLAN_READY && event.sha().equals(plan.digest()))
+        || task.output() != null && !task.output().packageName().equals(plan.targetPackage()))
+      throw new IOException("APPFORGE_LOG_PLAN_MISMATCH");
+    var changes = new ArrayList<Map<String, Object>>();
+    for (var change : plan.changes()) {
+      Object before = sharedValue(change.before()), after = sharedValue(change.after()), subject = sharedValue(change.subject());
+      var row = new TreeMap<String, Object>(Map.of("candidateId", change.candidateId(), "kind", change.kind(),
+          "subject", subject, "before", before, "after", after));
+      if (!before.equals(change.before()) || !after.equals(change.after()) || !subject.equals(change.subject())) row.put("valuesRedacted", true);
+      changes.add(row);
+    }
+    return new TreeMap<>(Map.of("sha256", plan.digest(), "recipe", com.deepseekharness.app.util.AppForgeStructuredPlan.RECIPE,
+        "sourcePackage", plan.sourcePackage(), "targetPackage", plan.targetPackage(), "versionCode", plan.versionCode(),
+        "planner", MODEL_PLANNER, "payloadSha256", plan.payloadSha(), "analysisSha256", plan.analysisSha(), "changes", changes));
+  }
+
+  private static Object sharedValue(Object value) {
+    if (!(value instanceof String text)) return value;
+    String result = com.deepseekharness.app.util.SensitiveData.redact(text);
+    if (result.matches("(?s).*(?:https?://|file://|/(?:data|root|sdcard|storage|Users|home)/).*")) return "[redacted]";
+    return result;
   }
 
   private static Map<String, ?> input(Map<String, ?> source) throws IOException {

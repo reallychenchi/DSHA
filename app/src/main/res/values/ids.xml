@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item name="appforge_general_payload_preview" type="id" />
     <item name="appforge_draft_model_facts" type="id" />
     <item name="appforge_draft_model_send" type="id" />
     <item name="appforge_draft_model_save" type="id" />

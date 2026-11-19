@@ -20,6 +20,50 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 public class AppForgeTaskLogTest {
+  @Test public void generalPlanExportBindsVersionApprovalAndRedactsOperationValues() throws Exception {
+    UUID task = UUID.randomUUID();
+    var dir = temp.newFolder(task.toString());
+    var fs = new JvmBackupFileSystem();
+    String sourcePackage = "org.example.reader", targetPackage = sourcePackage + ".appforge";
+    var source = Map.of("taskId", task.toString(), "packageName", sourcePackage, "versionCode", 7,
+        "sha256", INPUT, "signerSha256", List.of(SIGNER), "origin", AppForgeApkStore.INSTALLED);
+    String privateValue = "/root/private/original-title";
+    var fact = Map.of("kind", "resource-string", "value", privateValue, "supported", true,
+        "name", "app_name", "qualifier", "values", "fileSha256", INPUT);
+    var patch = Map.of("schema", 2, "inputSha256", INPUT, "sourcePackage", sourcePackage, "analysisSha256", INPUT,
+        "identity", Map.of("sourcePackage", sourcePackage, "targetPackage", targetPackage, "manifestSha256", INPUT),
+        "changes", List.of(Map.of("candidateId", INPUT, "before", privateValue, "after", "Reader", "precondition", fact)));
+    var fields = new java.util.LinkedHashMap<String, Object>();
+    fields.putAll(Map.of("schema", 2, "recipe", "appforge-structured-v2", "skill", "apk-ad-removal", "planner", "deepseek",
+        "sourcePackage", sourcePackage, "targetPackage", targetPackage, "versionCode", 7, "inputSha", INPUT,
+        "skillSha", "e".repeat(64), "payloadSha", INPUT));
+    fields.putAll(Map.of("analysisSha", INPUT, "replansUsed", 0, "patch", patch,
+        "selections", List.of(Map.of("candidateId", INPUT, "after", "Reader"))));
+    byte[] plan = BackupJson.write(fields, 128 * 1024);
+    String digest = AppForgeFixturePatch.digest(plan);
+    Files.write(dir.toPath().resolve("task.json"), BackupJson.write(source, 16384));
+    Files.write(dir.toPath().resolve(AppForgeGeneralJob.STATE), new byte[] {1});
+    Files.createDirectory(dir.toPath().resolve(AppForgeHarnessJob.OUTPUT_DIR));
+    Files.write(dir.toPath().resolve(AppForgeHarnessJob.OUTPUT_DIR).resolve(AppForgeHarnessJob.APPROVED_PLAN), plan);
+    Files.write(dir.toPath().resolve(AppForgeHarnessJob.DECISION), ("APPROVED\n" + digest).getBytes(StandardCharsets.UTF_8));
+    var history = new AppForgeHarnessHistory(fs, temp.getRoot());
+    history.beginDetailed(task, INPUT, "apk-ad-removal", VERSION, 1);
+    history.advance(task, Phase.ANALYSIS_READY, "", INPUT);
+    history.advance(task, Phase.PLANNING, "", "");
+    history.advance(task, Phase.PLAN_READY, "", digest);
+    history.advance(task, Phase.APPROVED, "", "");
+    var projection = AppForgeTaskLog.approvedPlan(fs, dir, history.read(task));
+    assertEquals(7L, projection.get("versionCode"));
+    assertEquals(digest, projection.get("sha256"));
+    var row = (Map<?, ?>) ((List<?>) projection.get("changes")).get(0);
+    assertEquals(true, row.get("valuesRedacted"));
+    assertEquals("[redacted]", row.get("before"));
+    String exported = new String(AppForgeTaskLog.encode(history.read(task), List.of(), source, projection).bytes(), StandardCharsets.UTF_8);
+    assertFalse(exported.contains(privateValue));
+    assertTrue(exported.contains(targetPackage));
+    Files.write(dir.toPath().resolve(AppForgeHarnessJob.DECISION), ("APPROVED\n" + SIGNER).getBytes(StandardCharsets.UTF_8));
+    assertEquals(Map.of("errorCode", "APPFORGE_LOG_PLAN_UNVERIFIED"), AppForgeTaskLog.approvedPlan(fs, dir, history.read(task)));
+  }
   @Rule public TemporaryFolder temp = new TemporaryFolder();
   private static final String INPUT = "a".repeat(64);
   private static final String ARTIFACT = "b".repeat(64);

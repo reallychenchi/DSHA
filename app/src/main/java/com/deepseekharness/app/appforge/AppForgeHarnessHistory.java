@@ -24,13 +24,13 @@ final class AppForgeHarnessHistory {
   private final File tasks;
 
   enum Phase {
-    CREATED, EXTRACTED, ANALYZING, PLAN_READY, APPROVED, PATCHING, BUILDING, SIGNING,
+    CREATED, EXTRACTED, ANALYZING, ANALYSIS_READY, PLANNING, PLAN_READY, APPROVED, PATCHING, BUILDING, SIGNING,
     VERIFIED, REVIEW, READY_TO_INSTALL, CANCELLED, FAILED, INTERRUPTED;
 
     boolean review() { return this == REVIEW || this == PLAN_READY; }
 
     boolean active() {
-      return this != READY_TO_INSTALL && this != CANCELLED && this != FAILED && this != INTERRUPTED;
+      return this != ANALYSIS_READY && this != READY_TO_INSTALL && this != CANCELLED && this != FAILED && this != INTERRUPTED;
     }
 
     boolean follows(Phase previous) {
@@ -38,7 +38,9 @@ final class AppForgeHarnessHistory {
         case CREATED -> previous == null;
         case EXTRACTED -> previous == CREATED;
         case ANALYZING -> previous == null || previous == EXTRACTED;
-        case PLAN_READY -> previous == ANALYZING;
+        case ANALYSIS_READY -> previous == ANALYZING;
+        case PLANNING -> previous == ANALYSIS_READY;
+        case PLAN_READY -> previous == ANALYZING || previous == PLANNING;
         case APPROVED -> previous == PLAN_READY;
         case PATCHING -> previous == APPROVED;
         case SIGNING -> previous == BUILDING;
@@ -46,7 +48,7 @@ final class AppForgeHarnessHistory {
         case REVIEW -> previous == ANALYZING;
         case BUILDING -> previous == REVIEW || previous == PATCHING;
         case READY_TO_INSTALL -> previous == BUILDING || previous == VERIFIED;
-        case CANCELLED, FAILED, INTERRUPTED -> previous != null && previous.active();
+        case CANCELLED, FAILED, INTERRUPTED -> previous != null && (previous.active() || previous == ANALYSIS_READY);
       };
     }
   }
@@ -58,7 +60,10 @@ final class AppForgeHarnessHistory {
     }
 
     boolean valid() {
-      return AppForgeHarnessJob.supportedTarget(packageName) && validSha(signerSha256);
+      return (AppForgeHarnessJob.supportedTarget(packageName)
+          || com.deepseekharness.app.util.AppForgePackageIdentity.valid(packageName)
+              && packageName.endsWith(com.deepseekharness.app.util.AppForgePackageIdentity.SUFFIX))
+          && validSha(signerSha256);
     }
   }
 
@@ -180,7 +185,7 @@ final class AppForgeHarnessHistory {
 
   private static boolean validEvent(Phase phase, String code, String sha) {
     return (phase == Phase.FAILED ? code.matches("APPFORGE_[A-Z0-9_]{1,80}") : code.isEmpty())
-        && (phase == Phase.READY_TO_INSTALL || phase.review() ? validSha(sha) : sha.isEmpty());
+        && (phase == Phase.READY_TO_INSTALL || phase == Phase.ANALYSIS_READY || phase.review() ? validSha(sha) : sha.isEmpty());
   }
 
   private static boolean transition(Phase next, Phase previous, boolean detailed) {
@@ -188,7 +193,7 @@ final class AppForgeHarnessHistory {
     if (detailed) return next != Phase.REVIEW
         && !(next == Phase.READY_TO_INSTALL && previous == Phase.BUILDING);
     return switch (next) {
-      case CREATED, EXTRACTED, PLAN_READY, APPROVED, PATCHING, SIGNING, VERIFIED -> false;
+      case CREATED, EXTRACTED, ANALYSIS_READY, PLANNING, PLAN_READY, APPROVED, PATCHING, SIGNING, VERIFIED -> false;
       case FAILED -> previous == Phase.ANALYZING || previous == Phase.BUILDING;
       default -> true;
     };

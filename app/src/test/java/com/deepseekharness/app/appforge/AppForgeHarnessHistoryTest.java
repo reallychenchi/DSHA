@@ -14,6 +14,18 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 public class AppForgeHarnessHistoryTest {
+  @Test public void localAnalysisCanWaitForExplicitSendAfterColdStartButPlanningCannotReplay() throws Exception {
+    UUID id = UUID.randomUUID();
+    var dir = temp.newFolder(id.toString()).toPath();
+    var history = new AppForgeHarnessHistory(new JvmBackupFileSystem(), temp.getRoot());
+    history.beginDetailed(id, INPUT, "apk-ad-removal", AppForgeHarnessHistory.documentVersion(INPUT), 1);
+    history.advance(id, Phase.ANALYSIS_READY, "", INPUT);
+    assertNull(AppForgeHarnessJob.recoverPhase(dir, history.read(id).latest(), false));
+    history.advance(id, Phase.PLANNING, "", "");
+    assertEquals(Phase.INTERRUPTED, AppForgeHarnessJob.recoverPhase(dir, history.read(id).latest(), false));
+    history.advance(id, Phase.INTERRUPTED, "", "");
+    assertThrows(IOException.class, () -> history.advance(id, Phase.PLANNING, "", ""));
+  }
   private static final String INPUT = "a".repeat(64);
   private static final String PLAN = "b".repeat(64);
   private static final String VERSION = AppForgeHarnessHistory.archiveVersion("c".repeat(64));

@@ -87,7 +87,7 @@ const receipt = JSON.parse(await run('patch', '/usr/bin/python3', [contract, 'ap
   '--analysis', join(work, 'analysis.json'), '--plan', join(work, 'plan.json'), '--approval', approval,
   '--apk', input, '--decoded', decoded, '--output', patched], build));
 assert.equal(receipt.status, 'PATCH_VERIFIED');
-assert.equal(receipt.files.filter(row => row.changed).length, 2);
+assert.equal(receipt.files.filter(row => row.changed).length, 3);
 const rebuilt = join(work, 'rebuilt.apk');
 await run('rebuild', java, apktoolArgs(build, 'b', '-j', '1', '--aapt', join(tools, 'aapt2'),
   '-p', framework, '-o', rebuilt, patched), build);
@@ -95,7 +95,7 @@ const aligned = join(work, 'aligned.apk');
 await run('align', join(tools, 'zipalign'), ['-P', '16', '4', rebuilt, aligned], build);
 await run('alignment-check', join(tools, 'zipalign'), ['-c', '-P', '16', '4', aligned], build);
 const badging = await run('output-identity', join(tools, 'aapt2'), ['dump', 'badging', aligned], build);
-assert.ok(badging.includes("package: name='org.appforge.samples.reader' versionCode='7'"));
+assert.ok(badging.includes("package: name='org.appforge.samples.reader.appforge' versionCode='7'"));
 assert.ok(badging.includes("application-label:'AppForge Reader Updated'"));
 const afterDecoded = join(work, 'output-decoded');
 await run('output-decode', java, apktoolArgs(build, 'd', '-j', '1', '-p', framework,

@@ -41,6 +41,8 @@ final class AppForgeHarnessDialog {
       case "CANCELLED" -> UiText.choose("已取消", "Cancelled");
       case "READY_TO_INSTALL" -> UiText.choose("已签名", "Signed");
       case "ANALYZING" -> UiText.choose("正在分析", "Analyzing");
+      case "ANALYSIS_READY" -> UiText.choose("待审核发送内容", "Model input awaiting review");
+      case "PLANNING" -> UiText.choose("正在规划", "Planning");
       case "BUILDING" -> UiText.choose("正在构建", "Building");
       case "CREATED", "EXTRACTED" -> UiText.choose("输入已提取", "Input extracted");
       case "PLAN_READY" -> UiText.choose("计划待审批", "Plan awaiting approval");
@@ -68,6 +70,9 @@ final class AppForgeHarnessDialog {
     if ("READY_TO_INSTALL".equals(task.phase())) {
       dialog.setPositiveButton(UiText.choose("查看安装回执", "View installation receipts"),
           (ignored, which) -> AppForgeHarnessInstallActivity.open(activity, task.taskId()));
+    } else if ("ANALYSIS_READY".equals(task.phase()) && AppForgeAccess.allowsManagedApkTasks(activity)) {
+      dialog.setPositiveButton(UiText.choose("审核发送内容", "Review model input"),
+          (ignored, which) -> AppForgeGeneralDialog.resume(activity, task.taskId()));
     } else {
       dialog.setPositiveButton(android.R.string.ok, null);
     }
@@ -83,10 +88,14 @@ final class AppForgeHarnessDialog {
 
   static void open(AppCompatActivity activity, AppForgeAppInventory inventory,
       AppForgeAppInventory.Entry selected) {
-    if (!AppForgeHarnessJob.SOURCE.equals(selected.packageName())) {
+    if (!AppForgeHarnessJob.SOURCE.equals(selected.packageName()) || selected.versionCode() != AppForgeHarnessJob.FIXTURE_VERSION) {
+      AppForgeGeneralDialog.request(activity, inventory, selected);
+      return;
+    }
+    if (selected.splitCount() != 0) {
       new DshaDialogBuilder(activity).setTitle(selected.label()).setMessage(UiText.choose(
-              "此版本的 apk-ad-removal 仅支持自有广告夹具。",
-              "This version of apk-ad-removal supports the self-owned ad fixture only."))
+              "此改造入口仅接受单 APK，不能只修改拆分集合的基础包。",
+              "This modification entry requires a single APK; modifying only a split set's base APK is unsupported."))
           .setNegativeButton(android.R.string.cancel, null)
           .setPositiveButton(UiText.choose("发现适用 Skill", "Find compatible skills"),
               (dialog, which) -> discover(activity, inventory, selected)).show();
@@ -134,9 +143,8 @@ final class AppForgeHarnessDialog {
 
   static void renameFixture(AppCompatActivity activity, AppForgeAppInventory inventory,
       AppForgeAppInventory.Entry selected) {
-    if (!AppForgeHarnessJob.SOURCE.equals(selected.packageName())) {
-      message(activity, selected.label(), UiText.choose("名称修改仅支持自有广告夹具。",
-          "Renaming supports the self-owned ad fixture only."));
+    if (!AppForgeHarnessJob.SOURCE.equals(selected.packageName()) || selected.versionCode() != AppForgeHarnessJob.FIXTURE_VERSION) {
+      AppForgeGeneralDialog.request(activity, inventory, selected, "");
       return;
     }
     var job = new AppForgeHarnessJob(activity);
@@ -150,6 +158,10 @@ final class AppForgeHarnessDialog {
     if (!supportsFreshAnalysis(selected)) {
       message(activity, selected.label(), UiText.choose("模型规划当前仅支持自有广告夹具的版本 1 单 APK。",
           "Model planning currently supports version 1 of the standalone self-owned ad fixture."));
+      return;
+    }
+    if (!AppForgeHarnessJob.SOURCE.equals(selected.packageName()) || selected.versionCode() != AppForgeHarnessJob.FIXTURE_VERSION) {
+      AppForgeGeneralDialog.request(activity, inventory, selected);
       return;
     }
     var builder = new DshaDialogBuilder(activity);
@@ -203,7 +215,8 @@ final class AppForgeHarnessDialog {
     var match = choice.status();
     boolean exact = match == AppForgeRecipe.Match.EXACT;
     boolean reanalyze = supportsFreshAnalysis(selected)
-        && (match == AppForgeRecipe.Match.VERSION_REVIEW || match == AppForgeRecipe.Match.INPUT_MISMATCH);
+        && (match == AppForgeRecipe.Match.VERSION_REVIEW || match == AppForgeRecipe.Match.INPUT_MISMATCH
+            || match == AppForgeRecipe.Match.VERSION_UNSUPPORTED);
     boolean managed = AppForgeAccess.allowsManagedApkTasks(activity);
     boolean label = choice.recipe().change() == AppForgeHarnessJob.Change.LABEL;
     String next = reanalyze ? "\n\n" + UiText.choose(
@@ -250,8 +263,7 @@ final class AppForgeHarnessDialog {
   }
 
   private static boolean supportsFreshAnalysis(AppForgeAppInventory.Entry selected) {
-    return AppForgeHarnessJob.SOURCE.equals(selected.packageName())
-        && selected.versionCode() == AppForgeHarnessJob.FIXTURE_VERSION && selected.splitCount() == 0;
+    return selected.splitCount() == 0;
   }
 
   private static String status(AppForgeRecipe.Match status) {
@@ -335,16 +347,16 @@ final class AppForgeHarnessDialog {
     dialog.show();
   }
 
-  private static <T> void work(AppCompatActivity activity, Callable<T> action, Consumer<T> done) {
+  static <T> void work(AppCompatActivity activity, Callable<T> action, Consumer<T> done) {
     work(activity, action, done, () -> {});
   }
 
   @FunctionalInterface
-  private interface TaskAction<T> {
+  interface TaskAction<T> {
     T run(AppForgeHarnessJob.Cancellation cancellation) throws Exception;
   }
 
-  private static <T> void runTask(AppCompatActivity activity, String title, TaskAction<T> action, Consumer<T> done) {
+  static <T> void runTask(AppCompatActivity activity, String title, TaskAction<T> action, Consumer<T> done) {
     var cancellation = new AppForgeHarnessJob.Cancellation();
     var progress = new DshaDialogBuilder(activity).setTitle(title)
         .setMessage(UiText.choose("正在检查任务能否开始。", "Checking whether the task can start."))
@@ -485,7 +497,32 @@ final class AppForgeHarnessDialog {
       case "APPFORGE_MODEL_PLAN_INPUT" ->
           UiText.choose("请输入简短的改造需求。", "Enter a short description of the change.");
       case "APPFORGE_MODEL_PLAN_UNSUPPORTED" ->
-          UiText.choose("模型没有找到当前夹具支持的改造操作。", "The model found no supported change for this fixture.");
+          UiText.choose("模型没有返回当前任务可执行的改造操作。原 APK 已保留，可修改需求后重新分析。",
+              "The model found no executable change for this task. The original APK is preserved; revise the request and analyze again.");
+      case "APPFORGE_COEXIST_STRUCTURE_UNSUPPORTED" -> UiText.choose(
+          "此 APK 使用共享 UID、Provider、自定义权限或 Instrumentation。当前无法完整核对这些引用的共存改写，已停止，原版未改。",
+          "This APK uses shared UID, providers, custom permissions or instrumentation. Their side-by-side references cannot yet be fully verified. Processing stopped and the original is unchanged.");
+      case "APPFORGE_COEXIST_PACKAGE_UNSUPPORTED" -> UiText.choose(
+          "无法为原包计算合法的共存包名，可能超过包名长度上限；未执行修改。",
+          "A valid side-by-side package name cannot be derived, possibly due to its length. No patch was applied.");
+      case "APPFORGE_COEXIST_VERSION_UNSUPPORTED" -> UiText.choose(
+          "原 APK 的版本码超过当前任务合同支持的范围，已停止；未猜测或替换版本。",
+          "The source version code exceeds this task contract's supported range. Processing stopped without guessing or replacing the version.");
+      case "APPFORGE_COEXIST_COMPONENT_UNSUPPORTED", "APPFORGE_COEXIST_NAMESPACE_UNSUPPORTED", "APPFORGE_COEXIST_MANIFEST_INVALID" -> UiText.choose(
+          "Manifest 的组件名或命名空间无法按当前规则完整改为共存身份，已停止，原版保留。",
+          "Manifest component names or namespaces cannot be completely mapped to a side-by-side identity by the current rules. Processing stopped and the original is preserved.");
+      case "APPFORGE_PATCH_PRECONDITION_FAILED" -> UiText.choose(
+          "分析后工作副本的文件清单或内容发生变化，原计划已失效，已停止重建。请重新分析。",
+          "Files or their contents changed after analysis, invalidating the plan. Rebuilding stopped. Analyze again.");
+      case "APPFORGE_ANALYSIS_LIMIT" -> UiText.choose(
+          "静态分析超过当前文件数量或读取大小上限，未执行修改。",
+          "Static analysis exceeded a file-count or read-size limit. No patch was applied.");
+      case "APPFORGE_GENERAL_APK_LIMIT" -> UiText.choose(
+          "所选 APK 超过通用任务的 64 MiB 上限，未创建改造副本。",
+          "The APK exceeds the general task's 64 MiB limit. No work copy was created.");
+      case "APPFORGE_HARNESS_TOOL_FAILED" -> UiText.choose(
+          "本地 APK 工具执行失败，未形成通过校验的安装产物；原 APK 保留。",
+          "A local APK tool failed. No verified installation artifact was produced; the original APK is preserved.");
       case "APPFORGE_MODEL_PLAN_INVALID", "APPFORGE_MODEL_PLAN_FAILED", "APPFORGE_MODEL_INCOMPLETE" ->
           UiText.choose("模型计划未通过校验或生成失败，可重新发起请求。",
               "The model plan failed generation or validation. You can try again.");
@@ -560,7 +597,7 @@ final class AppForgeHarnessDialog {
     };
   }
 
-  private static void message(AppCompatActivity activity, String title, String content) {
+  static void message(AppCompatActivity activity, String title, String content) {
     new DshaDialogBuilder(activity).setTitle(title).setMessage(content)
         .setPositiveButton(android.R.string.ok, null).show();
   }

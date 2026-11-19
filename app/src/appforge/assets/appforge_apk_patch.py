@@ -8,9 +8,10 @@ import xml.parsers.expat
 from xml.sax.saxutils import escape
 
 from appforge_apk_analysis import (AnalysisError, Tree, digest, inventory, manifest, resources,
-                                  smali_methods, plain_string, MAX_TOTAL_BYTES)
+                                  smali_methods, plain_string, MAX_TOTAL_BYTES, SCHEMA as ANALYSIS_SCHEMA)
+from appforge_apk_coexist import CoexistError, identity as coexist_identity, rewrite
 
-SCHEMA = 1
+SCHEMA = 2
 MAX_CHANGES = 8
 HEX = re.compile(r"[a-f0-9]{64}")
 METHOD = re.compile(r"^\.method\s+([^\r\n]+)\r?\n([\s\S]*?)^\.end method[^\S\r\n]*(?:\r?\n|$)", re.MULTILINE)
@@ -45,7 +46,7 @@ def after_value(candidate, value):
 
 def bind(report, selections):
     """返回本地生成的合同；不接受模型提供路径、前置条件或可执行片段。"""
-    if report.get("schema") != SCHEMA or not HEX.fullmatch(report.get("inputSha256", "")):
+    if report.get("schema") != ANALYSIS_SCHEMA or not HEX.fullmatch(report.get("inputSha256", "")):
         raise PatchError("APPFORGE_PATCH_REPORT_INVALID")
     if not isinstance(selections, list) or not 1 <= len(selections) <= MAX_CHANGES:
         raise PatchError("APPFORGE_PATCH_CHANGE_LIMIT")
@@ -69,7 +70,8 @@ def bind(report, selections):
                         "precondition": candidate_identity(row)})
     return {"schema": SCHEMA, "inputSha256": report["inputSha256"],
             "analysisSha256": digest(canonical(report)),
-            "sourcePackage": report["manifest"]["packageName"], "changes": changes}
+            "sourcePackage": report["manifest"]["packageName"],
+            "identity": coexist_identity(report["manifest"]), "changes": changes}
 
 
 def _resource_span(data, row):
@@ -177,6 +179,11 @@ def prepare(tree, report, plan, approved_digest):
         for start, end, value in reversed(spans):
             data = data[:start] + value + data[end:]
         updated[path] = data
+    original_manifest = selected_tree.read("AndroidManifest.xml", MAX_TOTAL_BYTES)
+    if digest(original_manifest) != report["manifest"]["fileSha256"]:
+        raise PatchError("APPFORGE_PATCH_PRECONDITION_FAILED")
+    content["AndroidManifest.xml"] = original_manifest
+    updated["AndroidManifest.xml"] = rewrite(original_manifest, report["manifest"])
     return paths, content, updated
 
 
@@ -213,6 +220,8 @@ def apply(apk, decoded, output, report, plan, approved_digest):
                       "changed": data != payload})
     after_tree = Tree(output)
     after_paths = after_tree.paths()
+    if manifest(after_tree)["packageName"] != plan["identity"]["targetPackage"]:
+        raise PatchError("APPFORGE_PATCH_POSTCONDITION_FAILED")
     rows = resources(after_tree, after_paths) + smali_methods(after_tree, after_paths)
     for change in plan["changes"]:
         expected = change["precondition"]
@@ -239,7 +248,7 @@ def load(path):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("phase", choices=("bind", "apply"))
+    parser.add_argument("phase", choices=("identity", "bind", "apply"))
     parser.add_argument("--analysis", required=True)
     parser.add_argument("--selections")
     parser.add_argument("--plan")
@@ -250,14 +259,16 @@ def main():
     args = parser.parse_args()
     try:
         report = load(args.analysis)
-        if args.phase == "bind" and args.selections:
+        if args.phase == "identity":
+            result = coexist_identity(report["manifest"])
+        elif args.phase == "bind" and args.selections:
             result = bind(report, load(args.selections))
         elif args.phase == "apply" and all((args.plan, args.approval, args.apk, args.decoded, args.output)):
             result = apply(args.apk, args.decoded, args.output, report, load(args.plan), args.approval)
         else:
             raise PatchError("APPFORGE_PATCH_ARGUMENTS")
         print(canonical(result).decode())
-    except (PatchError, AnalysisError) as failure:
+    except (PatchError, AnalysisError, CoexistError) as failure:
         raise SystemExit(str(failure))
     except (OSError, ValueError, TypeError, KeyError, xml.parsers.expat.ExpatError) as failure:
         raise SystemExit("APPFORGE_PATCH_INPUT_INVALID") from failure

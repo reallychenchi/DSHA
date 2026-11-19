@@ -289,8 +289,8 @@ public final class AppForgeHarnessInstall {
       fs.atomic(dir, PREFIX + receipt.attempt() + ".json", BackupJson.write(fields, LIMIT));
     }
 
-    private static boolean valid(Receipt receipt) {
-      return AppForgeHarnessJob.supportedTarget(receipt.targetPackage())
+    private boolean valid(Receipt receipt) throws IOException {
+      return validTarget(receipt)
           && receipt.cache().matches("harness-[0-9]+\\.apk") && receipt.expected().matches("[a-f0-9]{64}")
           && digestOrEmpty(receipt.before()) && digestOrEmpty(receipt.observed())
           && (receipt.outcome() != Outcome.INSTALLED || receipt.expected().equals(receipt.observed()))
@@ -302,6 +302,19 @@ public final class AppForgeHarnessInstall {
               && Integer.toString(Activity.RESULT_FIRST_USER).equals(receipt.systemResult())
               && receipt.installerStatus() < 0))
           && ((receipt.outcome() == Outcome.PENDING) == (receipt.finished() == 0));
+    }
+
+    private boolean validTarget(Receipt receipt) throws IOException {
+      var state = fs.stat(fs.child(dir, AppForgeGeneralJob.STATE));
+      if (state.type.equals("MISSING")) return AppForgeHarnessJob.supportedTarget(receipt.targetPackage());
+      // 通用回执必须绑定本任务已完成签名的包名与字节摘要，不能只按包名后缀放行。
+      if (!state.type.equals("FILE") || !dir.getName().equals(receipt.task().toString())
+          || !com.deepseekharness.app.util.AppForgePackageIdentity.valid(receipt.targetPackage())
+          || !receipt.targetPackage().endsWith(com.deepseekharness.app.util.AppForgePackageIdentity.SUFFIX)) return false;
+      var signed = new AppForgeHarnessHistory(fs, dir.getParentFile()).read(receipt.task());
+      return signed != null && signed.latest().phase() == AppForgeHarnessHistory.Phase.READY_TO_INSTALL
+          && signed.output() != null && signed.output().packageName().equals(receipt.targetPackage())
+          && signed.latest().sha().equals(receipt.expected());
     }
 
     private static boolean digestOrEmpty(String value) {

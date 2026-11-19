@@ -125,9 +125,13 @@ public class AppForgeAccessActivityTest {
     var unsupportedChoice = new AppForgeRecipeDiscovery.Choice(version, candidate.path(), recipe,
         sha, sha, AppForgeRecipe.Match.VERSION_UNSUPPORTED);
     AppForgeHarnessDialog.recipeDetails(activity, inventory, unsupported, unsupportedChoice);
-    var blocked = (AlertDialog) ShadowDialog.getLatestDialog();
-    assertFalse(blocked.getButton(DialogInterface.BUTTON_POSITIVE).isShown());
-    blocked.dismiss();
+    var newerVersion = (AlertDialog) ShadowDialog.getLatestDialog();
+    assertTrue(newerVersion.getButton(DialogInterface.BUTTON_POSITIVE).isShown());
+    newerVersion.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+    main.idle();
+    var localAnalysis = (AlertDialog) ShadowDialog.getLatestDialog();
+    assertEquals(UiText.choose("开始本地分析", "Analyze locally"), localAnalysis.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+    localAnalysis.dismiss();
   }
 
   @Test

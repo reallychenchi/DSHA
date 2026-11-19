@@ -168,6 +168,7 @@ public final class AppForgeHarnessJob {
     public Step step() {
       return step;
     }
+    void step(Step value) { step = value; }
 
     public synchronized boolean request() {
       if (sealed || requested) return false;
@@ -202,11 +203,18 @@ public final class AppForgeHarnessJob {
       String error, String outputSha, long updatedAt, List<String> timeline, boolean buildStarted) {}
 
   public AppForgeHarnessJob(Context context) {
-    this.context = context.getApplicationContext();
+    this(context, new AndroidBackupFileSystem());
   }
 
-  private AppForgeHarnessHistory history() throws IOException {
-    var fs = new AndroidBackupFileSystem();
+  private final com.deepseekharness.app.backup.BackupFileSystem historyFileSystem;
+
+  AppForgeHarnessJob(Context context, com.deepseekharness.app.backup.BackupFileSystem historyFileSystem) {
+    this.context = context.getApplicationContext();
+    this.historyFileSystem = historyFileSystem;
+  }
+
+  AppForgeHarnessHistory history() throws IOException {
+    var fs = historyFileSystem;
     return new AppForgeHarnessHistory(fs,
         fs.child(context.getNoBackupFilesDir().getCanonicalFile(), "appforge/tasks"));
   }
@@ -218,7 +226,7 @@ public final class AppForgeHarnessJob {
     return true;
   }
 
-  private void begin(Cancellation cancellation) throws IOException {
+  void begin(Cancellation cancellation) throws IOException {
     synchronized (AppForgeHarnessJob.class) {
       cancellation.check();
       if (running) throw new IOException("APPFORGE_HARNESS_BUSY");
@@ -227,7 +235,7 @@ public final class AppForgeHarnessJob {
     }
   }
 
-  private static synchronized void finish(Cancellation cancellation) {
+  static synchronized void finish(Cancellation cancellation) {
     AppForgeAccess.unregisterManagedApkTask(cancellation.revoke);
     running = false;
   }
@@ -447,7 +455,7 @@ public final class AppForgeHarnessJob {
     }
   }
 
-  private void recordFailure(UUID task, Exception failure) throws IOException {
+  void recordFailure(UUID task, Exception failure) throws IOException {
     if (task == null) return;
     String detail = failure.getMessage();
     String code = detail != null && detail.matches("APPFORGE_[A-Z0-9_]{1,80}")
@@ -464,7 +472,7 @@ public final class AppForgeHarnessJob {
     }
   }
 
-  private void record(UUID task, Phase phase, String error, String sha) throws IOException {
+  void record(UUID task, Phase phase, String error, String sha) throws IOException {
     synchronized (AppForgeHarnessJob.class) {
       history().advance(task, phase, error, sha);
     }
@@ -477,6 +485,22 @@ public final class AppForgeHarnessJob {
         || !current.skill().equals(plan.skillName()))
       throw new IOException("APPFORGE_HARNESS_APPROVAL_MISMATCH");
     return current;
+  }
+
+  void generalPlanReady(UUID task, String digest) throws IOException {
+    synchronized (AppForgeHarnessJob.class) {
+      record(task, Phase.PLAN_READY, "", digest);
+      pendingReviews.add(task);
+    }
+  }
+
+  void consumeGeneralReview(UUID task, String digest) throws IOException {
+    synchronized (AppForgeHarnessJob.class) {
+      var current = history().read(task);
+      if (current == null || current.latest().phase() != Phase.PLAN_READY
+          || !current.latest().sha().equals(digest) || !pendingReviews.remove(task))
+        throw new IOException("APPFORGE_HARNESS_APPROVAL_MISMATCH");
+    }
   }
 
   public List<TaskStatus> listHistory() throws IOException {
@@ -536,7 +560,7 @@ public final class AppForgeHarnessJob {
         StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
   }
 
-  private void requireToolEnvironment() throws IOException {
+  void requireToolEnvironment() throws IOException {
     var proot = HarnessController.get(context).proot();
     if (!proot.isEnvironmentReady()) throw new IOException("APPFORGE_HARNESS_ENVIRONMENT_REQUIRED");
     proot.requireUserRuntime();
@@ -553,7 +577,8 @@ public final class AppForgeHarnessJob {
       Path copy = Files.createTempFile(cache, "harness-", ".apk");
       try {
         Files.copy(apk, copy, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        if (!hash(copy).equals(artifact.sha())) throw new IOException("APPFORGE_HARNESS_SIGNED_MISMATCH");
+        String copied = AppForgeGeneralJob.isGeneral(task(artifact.taskId())) ? AppForgeGeneralJob.hash(copy) : hash(copy);
+        if (!copied.equals(artifact.sha())) throw new IOException("APPFORGE_HARNESS_SIGNED_MISMATCH");
         cancellation.seal();
         return copy;
       } catch (Exception error) {
@@ -577,6 +602,7 @@ public final class AppForgeHarnessJob {
   }
 
   private Path verifiedInstallSource(Artifact artifact) throws Exception {
+    if (AppForgeGeneralJob.isGeneral(task(artifact.taskId()))) return new AppForgeGeneralJob(context).verifyInstall(artifact);
     verifySource(artifact.taskId(), artifact.inputSha());
     Path apk = task(artifact.taskId()).resolve("harness-output/signed.apk");
     if (!hash(apk).equals(artifact.sha())) throw new IOException("APPFORGE_HARNESS_SIGNED_MISMATCH");
@@ -586,6 +612,7 @@ public final class AppForgeHarnessJob {
 
   public Artifact signedArtifact(UUID taskId) throws IOException {
     synchronized (AppForgeHarnessJob.class) {
+      if (AppForgeGeneralJob.isGeneral(task(taskId))) return new AppForgeGeneralJob(context).signedArtifact(taskId);
       var saved = history().read(taskId);
       if (saved == null || saved.latest().phase() != Phase.READY_TO_INSTALL)
         throw new IOException("APPFORGE_HARNESS_NOT_SIGNED");
@@ -600,6 +627,7 @@ public final class AppForgeHarnessJob {
     if (!"content".equals(destination.getScheme())) throw new IOException("APPFORGE_APK_EXPORT_DESTINATION");
     var artifact = signedArtifact(taskId);
     if (!artifact.sha().equals(expected)) throw new IOException("APPFORGE_HARNESS_SIGNED_MISMATCH");
+    if (AppForgeGeneralJob.isGeneral(task(taskId))) return exportGeneral(taskId, expected, destination);
     byte[] bytes = apkBytes(task(taskId).resolve("harness-output/signed.apk"));
     if (!expected.equals(AppForgeFixturePatch.digest(bytes)))
       throw new IOException("APPFORGE_HARNESS_SIGNED_MISMATCH");
@@ -622,6 +650,23 @@ public final class AppForgeHarnessJob {
     return expected;
   }
 
+  private String exportGeneral(UUID taskId, String expected, Uri destination) throws IOException {
+    var resolver = context.getContentResolver();
+    var control = new BackupControl(null);
+    String observed;
+    try (var input = Files.newInputStream(task(taskId).resolve("harness-output/signed.apk"), LinkOption.NOFOLLOW_LINKS);
+         var output = DocumentStreams.output(resolver, destination, control)) {
+      observed = com.deepseekharness.app.util.AppForgeApkIntegrity.copy(input, output,
+          com.deepseekharness.app.util.AppForgeApkIntegrity.MAX_APK_BYTES);
+    }
+    if (!expected.equals(observed)) throw new IOException("APPFORGE_APK_EXPORT_MISMATCH");
+    try (var input = DocumentStreams.input(resolver, destination, control)) {
+      if (!expected.equals(com.deepseekharness.app.util.AppForgeApkIntegrity.hash(input,
+          com.deepseekharness.app.util.AppForgeApkIntegrity.MAX_APK_BYTES))) throw new IOException("APPFORGE_APK_EXPORT_MISMATCH");
+    }
+    return expected;
+  }
+
   record InstalledArtifact(String sha, long updatedAt) {}
 
   InstalledArtifact installedArtifact(String targetPackage) throws IOException {
@@ -629,7 +674,7 @@ public final class AppForgeHarnessJob {
       var pm = context.getPackageManager();
       var before = pm.getPackageInfo(targetPackage, 0);
       String apk = before.applicationInfo.sourceDir;
-      String sha = hash(Paths.get(apk));
+      String sha = supportedTarget(targetPackage) ? hash(Paths.get(apk)) : AppForgeGeneralJob.hash(Paths.get(apk));
       var after = pm.getPackageInfo(targetPackage, 0);
       if (!apk.equals(after.applicationInfo.sourceDir) || before.lastUpdateTime != after.lastUpdateTime)
         throw new IOException("APPFORGE_INSTALL_PACKAGE_CHANGED");
@@ -751,7 +796,7 @@ public final class AppForgeHarnessJob {
     return json;
   }
 
-  private void progress(UUID task, String line) throws IOException {
+  void progress(UUID task, String line) throws IOException {
     Phase phase = progressPhase(line);
     if (phase != null) record(task, phase, "", "");
   }
@@ -830,11 +875,11 @@ public final class AppForgeHarnessJob {
     if (!expected.equals(version)) throw new IOException("APPFORGE_HARNESS_SKILL_MISMATCH");
   }
 
-  private Path task(UUID id) {
+  Path task(UUID id) {
     return AppForgeApkStore.taskDirectory(context).resolve(id.toString());
   }
 
-  private Path work(UUID id) {
+  Path work(UUID id) {
     return HarnessController.get(context).proot().getRootfsDir().toPath()
         .resolve("root").resolve(JOBS).resolve(id.toString());
   }

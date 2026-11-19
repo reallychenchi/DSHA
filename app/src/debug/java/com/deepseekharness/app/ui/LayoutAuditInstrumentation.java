@@ -426,6 +426,10 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
 
   @Override
   public void onStart() {
+    if ("style".equals(args.getString("mode")) && "appforge-general".equals(args.getString("scene"))) {
+      generalApkStyle();
+      return;
+    }
     if ("style".equals(args.getString("mode"))
         && "appforge-managed-tools".equals(args.getString("scene"))) {
       managedToolsStyle();
@@ -840,6 +844,113 @@ public final class LayoutAuditInstrumentation extends Instrumentation {
       }); } catch (Exception ignored) {}
     }
     finish("PASS".equals(result.getString("result")) ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+  }
+
+  private void generalApkStyle() {
+    var result = new Bundle();
+    String language = new ConfigStore(getTargetContext()).getUiLanguagePreference();
+    int night = AppCompatDelegate.getDefaultNightMode();
+    Activity screen = null;
+    androidx.appcompat.app.AlertDialog shown = null;
+    folder = new File(getTargetContext().getCacheDir(), "layout-audit-general-apk"); folder.mkdirs();
+    try {
+      require(getTargetContext().getPackageName().endsWith(".appforge.layoutaudit"), "通用任务布局必须使用独立审计身份");
+      require(!com.deepseekharness.app.core.AppForgeAccess.allowsWorkbench(), "布局审计不得授权通用工作台");
+      String sha = "a".repeat(64);
+      var analysis = new com.deepseekharness.app.appforge.AppForgeGeneralJob.Analysis(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), sha, sha, 1);
+      var detail = new com.deepseekharness.app.util.AppForgeStructuredPlan("org.appforge.samples.reader", "org.appforge.samples.reader.appforge",
+          7, sha, sha, sha, sha, sha, 0, java.util.List.of(new com.deepseekharness.app.util.AppForgeStructuredPlan.Change(sha,
+              "boolean-method", "Lorg/appforge/samples/reader/ReaderActivity;→showSponsoredCard()Z", true, false)));
+      var plan = new com.deepseekharness.app.appforge.AppForgeGeneralJob.Plan(analysis, detail);
+      for (String lang : new String[] {"zh", "en"}) for (boolean dark : new boolean[] {false, true}) {
+        ui(() -> { LanguageController.select(getTargetContext(), lang);
+          AppCompatDelegate.setDefaultNightMode(dark ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO); });
+        for (float font : new float[] {1f, 1.3f}) {
+          width = 320; height = 400; scale = font;
+          screen = startActivitySync(new Intent(getTargetContext(), LayoutPreviewActivity.class)
+              .setAction("layout." + System.nanoTime()).putExtra("scene", "appforge_credential_host").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+          var host = (androidx.appcompat.app.AppCompatActivity) screen;
+          var config = host.getResources().getConfiguration();
+          require(Math.abs(config.fontScale - font) < .01 && config.getLocales().get(0).getLanguage().equals(lang), "字体或语言未应用");
+          require((config.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+              == (dark ? android.content.res.Configuration.UI_MODE_NIGHT_YES : android.content.res.Configuration.UI_MODE_NIGHT_NO), "主题未应用");
+          for (int type = 0; type < 4; type++) {
+            final int page = type;
+            final androidx.appcompat.app.AlertDialog[] dialog = {null};
+            ui(() -> dialog[0] = switch (page) {
+              case 0, 3 -> AppForgeGeneralDialog.request(host, new com.deepseekharness.app.appforge.AppForgeAppInventory(host),
+                  new com.deepseekharness.app.appforge.AppForgeAppInventory.Entry("org.appforge.samples.reader", "AppForge Reader Fixture", 7, "7.0", 0, 0),
+                  page == 3 ? "" : "Remove sponsored advertising and preserve the article and other features.");
+              case 1 -> AppForgeGeneralDialog.payloadDialog(host, analysis, "{\"request\":\"synthetic owned fixture\"}", () -> {}, () -> {});
+              default -> AppForgeGeneralDialog.reviewPlan(host, new com.deepseekharness.app.appforge.AppForgeGeneralJob(host), plan);
+            });
+            shown = dialog[0];
+            require(shown != null, "审核页未显示");
+            final var active = shown;
+            ui(() -> active.getWindow().setLayout(Math.round(320 * host.getResources().getDisplayMetrics().density),
+                Math.round(376 * host.getResources().getDisplayMetrics().density)));
+            waitForIdleSync(); Thread.sleep(150);
+            String name = lang + "-" + dark + "-font" + font + "-page" + page;
+            save(active.getWindow().getDecorView(), "general-before-" + name);
+            final StringBuilder dimensions = new StringBuilder();
+            ui(() -> generalDimensions(active.getWindow().getDecorView(), dimensions, ""));
+            java.nio.file.Files.write(new File(folder, "dimensions-" + name + ".txt").toPath(),
+                dimensions.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            ui(() -> { painted.clear(); audit(active.getWindow().getDecorView(), name); });
+            for (int buttonId : new int[] {android.content.DialogInterface.BUTTON_POSITIVE, android.content.DialogInterface.BUTTON_NEGATIVE}) {
+              ui(() -> { var button = active.getButton(buttonId);
+                button.requestRectangleOnScreen(new Rect(0, 0, button.getWidth(), button.getHeight()), true); });
+              waitForIdleSync();
+              ui(() -> { var button = active.getButton(buttonId); Rect visible = new Rect();
+                require(button.isShown() && button.getGlobalVisibleRect(visible) && visible.height() >= button.getHeight(),
+                    "通用任务按钮被裁切：" + name + " / " + button.getText()); });
+            }
+            if (page == 0 || page == 3) {
+              save(active.getWindow().getDecorView(), "general-before-input-" + name);
+              ui(() -> { var editor = findEditor(active.getWindow().getDecorView()); require(editor != null, "需求输入未显示");
+                editor.requestRectangleOnScreen(new Rect(0, 0, editor.getWidth(), editor.getHeight()), true); });
+              waitForIdleSync();
+              ui(() -> { var editor = findEditor(active.getWindow().getDecorView()); var visible = new Rect();
+                boolean isVisible = editor.getGlobalVisibleRect(visible);
+                require(isVisible && visible.height() >= editor.getHeight(), "需求输入无法完整滚动到：" + name
+                    + "; editorHeight=" + editor.getHeight() + "; visible=" + visible
+                    + "; rootHeight=" + active.getWindow().getDecorView().getHeight()); });
+            }
+            if (page == 1) {
+              ui(() -> { View preview = active.findViewById(R.id.appforge_general_payload_preview);
+                require(preview != null, "发送内容查看入口未显示");
+                preview.requestRectangleOnScreen(new Rect(0, 0, preview.getWidth(), preview.getHeight()), true); });
+              waitForIdleSync();
+              ui(() -> { View preview = active.findViewById(R.id.appforge_general_payload_preview); Rect visible = new Rect();
+                require(preview.getGlobalVisibleRect(visible) && visible.height() >= preview.getHeight(),
+                    "发送内容查看入口无法完整滚动到：" + name); });
+            }
+            save(active.getWindow().getDecorView(), "general-" + name);
+            ui(active::dismiss); shown = null;
+          }
+          ui(host::finish); waitForIdleSync(); screen = null;
+        }
+      }
+      require(failures.isEmpty(), String.join("\n", failures));
+      result.putString("result", "PASS");
+      result.putString("coverage", "32 dialogs; populated/empty request, input-review, plan-review; zh/en light/dark 320x400 font1/1.3; checks=" + checks);
+    } catch (Throwable failure) { result.putString("result", android.util.Log.getStackTraceString(failure)); }
+    finally {
+      var host = screen; var dialog = shown;
+      try { ui(() -> { if (dialog != null) dialog.dismiss(); if (host != null) host.finish();
+        LanguageController.select(getTargetContext(), language); AppCompatDelegate.setDefaultNightMode(night); }); } catch (Exception ignored) {}
+    }
+    finish("PASS".equals(result.getString("result")) ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+  }
+
+  private void generalDimensions(View view, StringBuilder out, String indent) {
+    Rect rect = new Rect(); view.getGlobalVisibleRect(rect);
+    out.append(indent).append(view.getClass().getSimpleName()).append(" ").append(id(view))
+        .append(" size=").append(view.getWidth()).append("x").append(view.getHeight())
+        .append(" measured=").append(view.getMeasuredWidth()).append("x").append(view.getMeasuredHeight())
+        .append(" visible=").append(rect).append(" visibility=").append(view.getVisibility()).append('\n');
+    if (view instanceof android.view.ViewGroup group)
+      for (int i = 0; i < group.getChildCount(); i++) generalDimensions(group.getChildAt(i), out, indent + " ");
   }
 
   private void managedToolsStyle() {
