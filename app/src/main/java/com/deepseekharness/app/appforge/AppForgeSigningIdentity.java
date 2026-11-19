@@ -1,7 +1,6 @@
 package com.deepseekharness.app.appforge;
 
 import android.content.Context;
-import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.security.keystore.KeyProperties;
 import android.security.keystore.KeyProtection;
@@ -16,19 +15,25 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.security.KeyStore;
 import java.util.Arrays;
-import java.util.List;
 
 /** Android Keystore 保存在线签名身份，独立的密码加密文件用于离线恢复。 */
 @RequiresApi(30)
 public final class AppForgeSigningIdentity {
+  public static final String TASK_RECORDS_INVALID = "APPFORGE_SIGNER_TASK_RECORDS_INVALID";
   private static final String FILE = "appforge-signing-identity.dshasigner";
   private final Context context;
+  private final AppForgeSigningCompatibility compatibility;
 
   public enum Mode { EMPTY, DEVICE_ONLY, PORTABLE, RESTORE_PENDING }
   public record Status(Mode mode, String certificate) {}
 
   public AppForgeSigningIdentity(Context context) {
+    this(context, new AppForgeSigningCompatibility(context, new AndroidBackupFileSystem()));
+  }
+
+  AppForgeSigningIdentity(Context context, AppForgeSigningCompatibility compatibility) {
     this.context = context.getApplicationContext();
+    this.compatibility = compatibility;
   }
 
   public Status status() throws Exception {
@@ -141,19 +146,7 @@ public final class AppForgeSigningIdentity {
   }
 
   private void requireCompatible(String fingerprint) throws Exception {
-    var pm = context.getPackageManager();
-    for (String target : List.of(AppForgeHarnessJob.LEGACY_TARGET, AppForgeHarnessJob.STANDARD_TARGET,
-        AppForgeHarnessJob.LABEL_TARGET, AppForgeFixturePatch.INSTALL_PACKAGE)) {
-      try {
-        var info = pm.getPackageInfo(target, PackageManager.GET_SIGNING_CERTIFICATES);
-        var certs = info.signingInfo == null ? null : info.signingInfo.getApkContentsSigners();
-        if (certs == null || certs.length != 1
-            || !fingerprint.equals(AppForgeFixturePatch.digest(certs[0].toByteArray())))
-          throw new IOException("APPFORGE_SIGNER_INSTALLED_CONFLICT");
-      } catch (PackageManager.NameNotFoundException absent) {
-        // 此共存包未安装。
-      }
-    }
+    compatibility.require(fingerprint);
   }
 
   private static byte[] bounded(InputStream input) throws IOException {

@@ -221,6 +221,9 @@ public final class AppForgeSigningIdentityActivity extends AppCompatActivity {
       DiagnosticLog.record(this, code, cause.getClass().getSimpleName());
       String reason = switch (code) {
         case "APPFORGE_SIGNER_BACKUP_INVALID" -> t("密码错误或备份文件无效。", "The password or backup file is invalid.");
+        case AppForgeSigningIdentity.TASK_RECORDS_INVALID -> t(
+            "无法核对本机任务中的签名产物，尚未导入密钥。请保留记录，导出诊断后修复任务记录。",
+            "Signed outputs in local task records could not be checked. No key was imported. Preserve the records, export diagnostics, and repair them.");
         case "APPFORGE_SIGNER_DEVICE_ONLY", "APPFORGE_SIGNER_ALREADY_CONFIGURED",
              "APPFORGE_SIGNER_BACKUP_CONFLICT", "APPFORGE_SIGNER_INSTALLED_CONFLICT" ->
             t("此设备已保留另一签名身份或安装了证书不同的改造包。",
