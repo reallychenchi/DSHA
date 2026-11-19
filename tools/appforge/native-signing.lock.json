@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "group": "com.android.tools.build",
+  "name": "apksig",
+  "version": "9.1.1",
+  "sha256": "562cd0a88890960d2ece48e116c61f12872222f1dcc306890799382bc019b201",
+  "source": "https://dl.google.com/dl/android/maven2/com/android/tools/build/apksig/9.1.1/apksig-9.1.1.jar"
+}

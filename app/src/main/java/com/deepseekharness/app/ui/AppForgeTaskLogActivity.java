@@ -244,6 +244,13 @@ public final class AppForgeTaskLogActivity extends AppCompatActivity {
           case "unavailable" -> UiText.choose("未留存，不能推定工具版本或退出码", "Unavailable; tool versions and exit codes are unknown");
           default -> UiText.choose("存在未完成或未核验记录", "Contains unfinished or unverified records");
         } + " · " + report.toolCalls() + UiText.choose(" 次调用，异常/缺失项 ", " calls, issues ") + report.toolIssues() + "\n"
+        + UiText.choose("本机签名操作记录：", "Host signing operation: ") + switch (report.nativeSigningState()) {
+          case "SUCCEEDED" -> UiText.choose("签名与校验通过", "Signing and checks passed");
+          case "FAILED" -> UiText.choose("操作失败", "Failed");
+          case "UNFINISHED" -> UiText.choose("操作未完成", "Unfinished");
+          case "unavailable" -> UiText.choose("未留存", "Unavailable");
+          default -> UiText.choose("记录未核验", "Unverified record");
+        } + "\n"
         + UiText.choose("安装回执数 ", "Installation receipts ") + report.attempts());
   }
 

@@ -38,6 +38,15 @@ def verifyBundledDshVersion = tasks.register('verifyBundledDshVersion') {
 // END DSHA_BUNDLED_DSH_VERSION_GATE
 // CI 只生成未签名完整包；该产物不得进入 release 或覆盖安装。
 def unsignedPackage = project.findProperty('dsha.unsignedPackage') == 'true'
+def appForgeSigningLockFile = rootProject.file('tools/appforge/native-signing.lock.json')
+def appForgeSigningLock = new groovy.json.JsonSlurper().parse(appForgeSigningLockFile)
+if (appForgeSigningLock.schema != 1 || appForgeSigningLock.group != 'com.android.tools.build'
+        || appForgeSigningLock.name != 'apksig' || !(appForgeSigningLock.version ==~ /[0-9]+\.[0-9]+\.[0-9]+/)
+        || !(appForgeSigningLock.sha256 ==~ /[a-f0-9]{64}/))
+    throw new GradleException('APPFORGE_NATIVE_SIGNING_LOCK')
+def appForgeSourceDigest = { File source ->
+    java.security.MessageDigest.getInstance('SHA-256').digest(source.bytes).encodeHex().toString()
+}
 
 android {
     namespace 'com.deepseekharness.app'
@@ -52,6 +61,10 @@ android {
         targetSdk 37
         buildConfigField 'String', 'BUNDLED_PNPM_VERSION', '"' + bundledTools.pnpm.version + '"'
         buildConfigField 'boolean', 'APPFORGE_ENABLED', 'false'
+        buildConfigField 'String', 'APPFORGE_APKSIG_VERSION', '"' + appForgeSigningLock.version + '"'
+        buildConfigField 'String', 'APPFORGE_APKSIG_SHA256', '"' + appForgeSigningLock.sha256 + '"'
+        buildConfigField 'String', 'APPFORGE_SIGNING_SOURCE_SHA256', '"' + appForgeSourceDigest(file('src/main/java/com/deepseekharness/app/appforge/AppForgeSigning.java')) + '"'
+        buildConfigField 'String', 'APPFORGE_INTEGRITY_SOURCE_SHA256', '"' + appForgeSourceDigest(file('src/main/java/com/deepseekharness/app/util/AppForgeApkIntegrity.java')) + '"'
         versionCode 190
         // DSHA 修订号 + 固定的北京时间戳 + 内置 DSH 版本；同一交付重建不变。
         versionName "0.2.1-rc.2-20261022.2100-dsh0.2.1-rc.2"
@@ -395,6 +408,21 @@ def verifyBackupDependencies = tasks.register("verifyBackupDependencies") {
     }
 }
 tasks.withType(JavaCompile).configureEach { dependsOn(verifyBackupDependencies) }
+def verifyAppForgeSigningDependency = tasks.register('verifyAppForgeSigningDependency') {
+    inputs.file(appForgeSigningLockFile)
+    doLast {
+        ['standardDebugRuntimeClasspath', 'lowDebugRuntimeClasspath', 'standardReleaseRuntimeClasspath',
+         'lowReleaseRuntimeClasspath', 'standardAppforgeRuntimeClasspath'].each { name ->
+            def selected = configurations.getByName(name).resolvedConfiguration.resolvedArtifacts.findAll {
+                it.moduleVersion.id.group == appForgeSigningLock.group && it.name == appForgeSigningLock.name
+            }
+            if (selected.size() != 1 || selected[0].moduleVersion.id.version != appForgeSigningLock.version
+                    || appForgeSourceDigest(selected[0].file) != appForgeSigningLock.sha256)
+                throw new GradleException('APPFORGE_NATIVE_SIGNING_DEPENDENCY: ' + name)
+        }
+    }
+}
+tasks.withType(JavaCompile).configureEach { dependsOn(verifyAppForgeSigningDependency) }
 tasks.named("preBuild").configure { dependsOn(prepareStandardAssets, prepareRecoveryAssets) }
 def prepareUiLanguages = tasks.register("prepareUiLanguages", Exec) {
     inputs.file(rootProject.file("tools/prepare-ui-languages.py"))
@@ -426,7 +454,7 @@ dependencies {
     implementation 'com.google.code.gson:gson:2.13.1'
     implementation 'org.bouncycastle:bcprov-jdk15to18:1.85.2'
     // AppForge APK v2 签名、对齐与独立验证，复用构建链已锁定的版本。
-    implementation 'com.android.tools.build:apksig:9.1.1'
+    implementation "${appForgeSigningLock.group}:${appForgeSigningLock.name}:${appForgeSigningLock.version}"
     // 宿主凭据 YAML 仅使用 data-only SafeConstructor；来源、JAR 和许可由备份锁核验。
     implementation 'org.yaml:snakeyaml:2.4'
     testImplementation 'junit:junit:4.13.2'

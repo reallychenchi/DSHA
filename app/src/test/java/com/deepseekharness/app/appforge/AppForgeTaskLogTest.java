@@ -20,6 +20,29 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 public class AppForgeTaskLogTest {
+  @Test public void nativeSigningFactsRemainDistinctFromInstallationAndLegacyUnknown() throws Exception {
+    UUID id = UUID.randomUUID(); var directory = temp.newFolder("native-task");
+    var output = Files.createDirectory(directory.toPath().resolve("harness-output"));
+    Files.writeString(output.resolve("unsigned.apk"), "owned IO fixture; not APK acceptance");
+    String target = "org.example.reader.appforge";
+    var evidence = new AppForgeSigningEvidence(new JvmBackupFileSystem());
+    var signature = evidence.execute(directory, id, INPUT, ARTIFACT, target, 7, true, () -> {
+      byte[] bytes = "owned signed IO fixture".getBytes(StandardCharsets.UTF_8);
+      Files.write(output.resolve("signed.apk"), bytes);
+      return new AppForgeSigning.HarnessSignature(AppForgeFixturePatch.digest(bytes), SIGNER);
+    });
+    var task = new Task(id, INPUT, "apk-ad-removal", VERSION, List.of(new Event(Phase.SIGNING, 1, "", "")), null);
+    var source = Map.of("packageName", "org.example.reader", "versionCode", 7L, "signerSha256", List.of(SIGNER), "origin", AppForgeApkStore.INSTALLED);
+    var plan = Map.of("sha256", ARTIFACT, "targetPackage", target, "recipe", "appforge-structured-v2");
+    var nativeSigning = evidence.read(directory, task, source, plan);
+    var report = AppForgeTaskLog.encode(task, List.of(), source, Map.of(), Map.of(), nativeSigning);
+    assertEquals("SIGNING", report.phase()); assertEquals("SUCCEEDED", report.nativeSigningState()); assertEquals(0, report.attempts());
+    String json = new String(report.bytes(), StandardCharsets.UTF_8);
+    assertTrue(json.contains(signature.apkSha256()) && json.contains("nativeSigning"));
+    assertFalse(json.contains("INSTALLED") || json.contains(directory.toString()) || json.contains("owned signed IO fixture"));
+    var old = AppForgeTaskLog.encode(task, List.of(), source, Map.of());
+    assertEquals("unavailable", old.nativeSigningState()); assertFalse(new String(old.bytes(), StandardCharsets.UTF_8).contains("jarSha256"));
+  }
   @Test public void externalToolExportKeepsNativeEvidenceAndUnknownHistoryDistinct() throws Exception {
     UUID id = UUID.randomUUID(), run = UUID.randomUUID();
     var directory = temp.newFolder("tool-task"); var work = temp.newFolder("tool-work");

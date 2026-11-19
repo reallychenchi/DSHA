@@ -304,8 +304,10 @@ public final class AppForgeGeneralJob {
       requireLiveRecipe(requested.analysis());
       base.record(task, Phase.SIGNING, "", "");
       cancellation.step(AppForgeHarnessJob.Step.SIGN_AND_VERIFY);
-      var signature = new AppForgeSigning(context).signGeneralVariant(output.resolve("unsigned.apk"), output.resolve("signed.apk"),
-          plan.sourcePackage(), plan.versionCode());
+      var signature = new AppForgeSigningEvidence(new com.deepseekharness.app.backup.AndroidBackupFileSystem()).execute(
+          base.task(task).toFile(), task, plan.inputSha(), plan.digest(), plan.targetPackage(), plan.versionCode(), true,
+          () -> new AppForgeSigning(context).signGeneralVariant(output.resolve("unsigned.apk"), output.resolve("signed.apk"),
+              plan.sourcePackage(), plan.versionCode()));
       cancellation.check();
       verifyInput(requested.analysis());
       requireLiveRecipe(requested.analysis());

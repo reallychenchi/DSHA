@@ -36,7 +36,7 @@ public final class AppForgeTaskLog {
   }
 
   public record Report(byte[] bytes, String sha, String phase, int stages, int attempts,
-      String inputSha, boolean canExportRecovery, String toolsStatus, int toolCalls, int toolIssues) {}
+      String inputSha, boolean canExportRecovery, String toolsStatus, int toolCalls, int toolIssues, String nativeSigningState) {}
   public record Recovery(byte[] bytes, String sha, String inputSha) {}
 
   public Report read(UUID task) throws IOException {
@@ -50,7 +50,10 @@ public final class AppForgeTaskLog {
     Map<String, Object> tools;
     try { tools = new AppForgeToolReceipts(fs).read(directory, task, history.inputSha()); }
     catch (IOException invalid) { tools = Map.of("status", "unverified", "errorCode", "APPFORGE_TOOL_RECEIPT_INVALID", "phases", List.of()); }
-    return encode(history, attempts, source, plan, tools);
+    Map<String, Object> nativeSigning;
+    try { nativeSigning = new AppForgeSigningEvidence(fs).read(directory, history, source, plan); }
+    catch (IOException invalid) { nativeSigning = Map.of("status", "unverified", "errorCode", "APPFORGE_NATIVE_SIGNING_RECEIPT_INVALID"); }
+    return encode(history, attempts, source, plan, tools, nativeSigning);
   }
 
   public Recovery recovery(UUID task) throws IOException {
@@ -92,6 +95,12 @@ public final class AppForgeTaskLog {
   static Report encode(AppForgeHarnessHistory.Task task,
       List<AppForgeHarnessInstall.Receipt> attempts, Map<String, ?> source,
       Map<String, ?> approvedPlan, Map<String, ?> tools) throws IOException {
+    return encode(task, attempts, source, approvedPlan, tools, Map.of());
+  }
+
+  static Report encode(AppForgeHarnessHistory.Task task,
+      List<AppForgeHarnessInstall.Receipt> attempts, Map<String, ?> source,
+      Map<String, ?> approvedPlan, Map<String, ?> tools, Map<String, ?> nativeSigning) throws IOException {
     var stages = new ArrayList<Map<String, Object>>();
     var events = task.events();
     for (int i = 0; i < events.size(); i++) {
@@ -144,6 +153,7 @@ public final class AppForgeTaskLog {
     if (!approvedPlan.isEmpty()) report.put("approvedPlan", approvedPlan);
     report.put("input", input(source));
     if (!tools.isEmpty()) report.put("externalTools", tools);
+    if (!nativeSigning.isEmpty()) report.put("nativeSigning", nativeSigning);
     byte[] bytes = BackupJson.write(report, LIMIT);
     boolean recovery = (task.latest().phase() == Phase.FAILED || task.latest().phase() == Phase.INTERRUPTED)
         && AppForgeHarnessJob.SOURCE.equals(source.get("packageName")) && approvedPlan.containsKey("sha256");
@@ -157,8 +167,10 @@ public final class AppForgeTaskLog {
         if (!"SUCCEEDED".equals(execution.get("outcome")) || execution.containsKey("warningCode")) issues++;
       }
     }
+    String nativeState = nativeSigning.get("operation") instanceof Map<?, ?> operation && operation.get("state") instanceof String value
+        ? value : nativeSigning.get("status") instanceof String value ? value : "unavailable";
     return new Report(bytes, AppForgeFixturePatch.digest(bytes), phase, stages.size(), installs.size(),
-        task.inputSha(), recovery, tools.get("status") instanceof String status ? status : "unavailable", calls, issues);
+        task.inputSha(), recovery, tools.get("status") instanceof String status ? status : "unavailable", calls, issues, nativeState);
   }
 
   static Map<String, ?> approvedPlan(BackupFileSystem fs, File taskDir,
