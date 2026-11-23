@@ -19,6 +19,10 @@ public final class RuntimeTrial {
 
   public interface Renderer extends AutoCloseable {
     void check() throws IOException;
+
+    default Map<String, Object> diagnostics() {
+      return Map.of();
+    }
   }
 
   public interface BrowserProbe {
@@ -167,6 +171,7 @@ public final class RuntimeTrial {
     Throwable primaryFailure = null;
     long hostStarted = System.nanoTime();
     Map<String, Long> hostTimings = new LinkedHashMap<>();
+    TrialRenderDiagnostics.Http renderHttp = new TrialRenderDiagnostics.Http();
     try {
       String command =
           "set -e; export DSH_HOME="
@@ -244,12 +249,15 @@ public final class RuntimeTrial {
         wait.check();
         output.drain();
         if (ProcessTermination.exited(active)) throw output.exited();
-        status = status(url.loopbackBaseUrl + "dsha-runtime-trial/" + nonce, exchange.cookie);
+        status =
+            status(
+                url.loopbackBaseUrl + "dsha-runtime-trial/" + nonce, exchange.cookie, renderHttp);
         if (status != null) {
           if (!nonce.equals(status.get("nonce")) || BackupJson.number(status, "port") != port)
             throw new IOException("TRIAL_GENERATION_MISMATCH");
           if (!BackupJson.string(status, "failure").isEmpty())
             throw new IOException("TRIAL_RENDERER_FAILED");
+          renderHttp.status(Boolean.TRUE.equals(status.get("renderer")));
           for (String check :
               List.of(
                   "dataRead",
@@ -311,6 +319,9 @@ public final class RuntimeTrial {
       detail.put("runtimeMode", runtimeMode);
       detail.put("failedAt", System.currentTimeMillis());
       detail.put("output", captured == null ? "" : captured.diagnostics());
+      detail.put("hostStageMillis", new LinkedHashMap<>(hostTimings));
+      detail.put("renderHttp", renderHttp.snapshot());
+      if (browser != null) detail.put("browser", browser.diagnostics());
       detail.put(
           "exitCode",
           process != null && ProcessTermination.exited(process)
@@ -709,7 +720,9 @@ public final class RuntimeTrial {
     }
   }
 
-  private static Map<String, Object> status(String address, String cookie) throws IOException {
+  private static Map<String, Object> status(
+      String address, String cookie, TrialRenderDiagnostics.Http diagnostic) throws IOException {
+    diagnostic.begin();
     HttpURLConnection connection =
         (HttpURLConnection) new URL(address).openConnection(Proxy.NO_PROXY);
     connection.setConnectTimeout(2500);
@@ -718,6 +731,7 @@ public final class RuntimeTrial {
     connection.setRequestProperty("Cookie", cookie);
     try {
       int code = connection.getResponseCode();
+      diagnostic.response(code);
       if (code == 401 || code == 403) throw new IOException("TRIAL_AUTHENTICATION_FAILED");
       if (code != 200) return null;
       try (InputStream in = connection.getInputStream();
@@ -730,7 +744,11 @@ public final class RuntimeTrial {
         }
         return BackupJson.read(out.toByteArray(), 16384);
       }
-    } catch (java.net.SocketTimeoutException | java.net.ConnectException waiting) {
+    } catch (java.net.SocketTimeoutException waiting) {
+      diagnostic.waiting(TrialRenderDiagnostics.Wait.SOCKET_TIMEOUT);
+      return null;
+    } catch (java.net.ConnectException waiting) {
+      diagnostic.waiting(TrialRenderDiagnostics.Wait.CONNECT_FAILURE);
       return null;
     } finally {
       connection.disconnect();

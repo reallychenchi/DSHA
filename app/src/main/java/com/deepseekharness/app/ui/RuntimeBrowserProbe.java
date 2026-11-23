@@ -7,6 +7,8 @@ import android.webkit.*;
 import android.widget.FrameLayout;
 import com.deepseekharness.app.ForegroundActivity;
 import com.deepseekharness.app.backup.BackupControl;
+import com.deepseekharness.app.util.TrialRenderDiagnostics;
+import static com.deepseekharness.app.util.TrialRenderDiagnostics.BrowserEvent.*;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -21,6 +23,7 @@ public final class RuntimeBrowserProbe {
       throws Exception {
     AtomicBoolean closed = new AtomicBoolean(), attached = new AtomicBoolean();
     AtomicReference<Exception> failure = new AtomicReference<>();
+    var diagnostic = new TrialRenderDiagnostics.Browser();
     Handler main = new Handler(Looper.getMainLooper());
     final class Surface implements Runnable {
       WeakReference<androidx.fragment.app.FragmentActivity> owner = new WeakReference<>(null);
@@ -53,14 +56,19 @@ public final class RuntimeBrowserProbe {
             detach();
             owner = new WeakReference<>(activity);
             java.util.function.Consumer<String> failed = code -> failure.set(new IOException(code));
-            if (PreviewFallback.preferred(activity)) view = gecko(activity, authUrl, failed);
-            else
+            if (PreviewFallback.preferred(activity)) {
+              diagnostic.event(GECKO);
+              view = gecko(activity, authUrl, failed);
+            } else
               try {
-                view = webView(activity, baseUrl, cookie, failed);
+                diagnostic.event(WEBVIEW);
+                view = webView(activity, baseUrl, cookie, failed, diagnostic);
               } catch (RuntimeException | LinkageError error) {
                 if (!com.deepseekharness.app.BuildConfig.LOW_ANDROID) throw error;
+                diagnostic.event(GECKO);
                 view = gecko(activity, authUrl, failed);
               }
+            diagnostic.event(ATTACHED);
             attached.set(true);
           }
           main.postDelayed(this, 500);
@@ -83,6 +91,10 @@ public final class RuntimeBrowserProbe {
           public void check() throws IOException {
             if (failure.get() != null)
               throw new IOException("TRIAL_BROWSER_UNAVAILABLE", failure.get());
+          }
+
+          public java.util.Map<String, Object> diagnostics() {
+            return diagnostic.snapshot();
           }
         };
     try {
@@ -117,7 +129,8 @@ public final class RuntimeBrowserProbe {
       androidx.fragment.app.FragmentActivity activity,
       String url,
       String cookie,
-      java.util.function.Consumer<String> failed) {
+      java.util.function.Consumer<String> failed,
+      TrialRenderDiagnostics.Browser diagnostic) {
     FrameLayout container = new FrameLayout(activity);
     WebView view = new WebView(activity);
     AtomicBoolean alive = new AtomicBoolean(true);
@@ -131,11 +144,46 @@ public final class RuntimeBrowserProbe {
       view.setWebViewClient(
           new WebViewClient() {
             @Override
+            public void onPageStarted(
+                WebView browser, String address, android.graphics.Bitmap icon) {
+              if (alive.get()) diagnostic.event(PAGE_STARTED);
+            }
+
+            @Override
+            public void onPageFinished(WebView browser, String address) {
+              if (alive.get()) diagnostic.event(PAGE_FINISHED);
+            }
+
+            @Override
+            public void onReceivedError(
+                WebView browser, WebResourceRequest request, WebResourceError error) {
+              if (alive.get() && request.isForMainFrame())
+                diagnostic.loadError(error.getErrorCode());
+            }
+
+            @Override
+            public void onReceivedHttpError(
+                WebView browser, WebResourceRequest request, WebResourceResponse response) {
+              if (alive.get() && request.isForMainFrame())
+                diagnostic.httpError(response.getStatusCode());
+            }
+
+            @Override
             public boolean onRenderProcessGone(WebView gone, RenderProcessGoneDetail detail) {
+              if (alive.get()) diagnostic.event(RENDERER_GONE);
               if (alive.getAndSet(false)) failed.accept("TRIAL_RENDERER_GONE");
               container.removeView(gone);
               gone.destroy();
               return true;
+            }
+          });
+      view.setWebChromeClient(
+          new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage message) {
+              if (alive.get() && message.messageLevel() == ConsoleMessage.MessageLevel.ERROR)
+                diagnostic.event(CONSOLE_ERROR);
+              return false;
             }
           });
       container.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -154,6 +202,8 @@ public final class RuntimeBrowserProbe {
           url,
           cookie + "; Path=/; HttpOnly; SameSite=Strict",
           ok -> {
+            if (alive.get())
+              diagnostic.event(Boolean.TRUE.equals(ok) ? COOKIE_ACCEPTED : COOKIE_REJECTED);
             if (alive.get() && Boolean.TRUE.equals(ok)) view.loadUrl(url);
           });
       return () -> {

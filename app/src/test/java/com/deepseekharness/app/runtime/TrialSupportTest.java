@@ -292,6 +292,10 @@ public class TrialSupportTest {
   @Test
   public void actualBashIdentityPrefixRecordsItsOwnPidAndBirthField() throws Exception {
     String bash = System.getProperty("dsha.test.bash", "bash");
+    if (!System.getProperty("os.name").startsWith("Windows"))
+      Assume.assumeTrue(
+          "Linux procfs is required for a host birth identity",
+          new File("/proc/self/stat").isFile());
     if (System.getProperty("os.name").startsWith("Windows")
         && System.getProperty("dsha.test.bash") == null) {
       File git = new File(System.getenv("ProgramFiles"), "Git/bin/bash.exe");
