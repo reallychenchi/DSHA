@@ -27,6 +27,8 @@
 
 2026-11-19 F05 续段：新的独立命名空间夹具/离线 ZIP 已准备并完成宿主重建及生产 native 合同检查。恢复前漏检通用输出的问题先复现后修复，68 项相关回归和 Standard/Low 相应检查通过；QA `5ff2c301…` 已签名但未安装。两台临时用户的创建、真实 Keystore 备份/恢复、同证书产物、安装及主用户保全仍未验收。[恢复前检查与证据边界](mvp-exec-plan.md#f05-通用共存包的恢复前兼容检查2026-11-19基线-a6b55ce9)
 
+2026-11-23 后续：OPPO 在默认受限模式完成本地 APK 文档导入的新 DeepSeek 任务 ab6d46d0…，独立审批 03b738fc…、产物 13d8e414…、系统安装和两版正文/去广告效果均通过，原版 e4d7c2f2… 保持；同次 JSON f1090934… 的 origin=document、13 次工具调用、原生签名、INSTALLED/EFFECT_PASSED 已审核、系统保存、应用读回和独立核对。PGZ 的系统 WebView 沙箱启动被 Zygote connection refused 拒绝，经用户授权重启一次后，最小回环夹具和 AppForge 正式试运行 0994de4e… 均通过，事务 finalized，环境 READY；恢复的 PORTABLE 证书 98bd17a1… 在更新/重启后保留。接收端实际签名、安装及临时用户/诊断包清理仍待完成，不能将状态页等同于 F05 全部通过。[最新证据](mvp-exec-plan.md#2026-11-23-pgz-重启恢复与-oppo-本地-apk-导入)
+
 ## 设备兼容性
 
 2026-11-23 更新：OPPO 的 72 弹窗/384 项布局检查和 Reader 产品 ZIP 保存/导入/启用/加载通过。新回执曾被 Android `/data/user/0 → /data/data` 别名触发 PARENT_LINK 拒绝，现以受控 authority 修复；最终 QA `d268809c…` 已部署。受限新任务 `028c79bf…` 完成本地 Recipe 新审批、实际构建/签名、13 次工具回执及原生签名日志导出，零模型请求；本次系统安装件与签名产物 `ca84ead5…` 一致，双包冷启动正文保留、仅原版显示广告卡片，同任务 INSTALLED/EFFECT_PASSED 及最终 JSON `ec1a49ad…` 通过。用户授权 PGZ110 `PBFIKJTOGU69Q4D6` 替代暂不可用的 Pad 5，已安装同一精确 QA、完成包内准备和默认受限/完全访问退出，Root 变化前签名状态 EMPTY、Reader ZIP 审核/启用/Harness 加载通过；用户随后 Root，AppForge 当前已重装，需重新核对环境/空签名，不能沿用旧状态。Root 后新数据已重新确认 EMPTY；合成错误密码被拒且身份仍空，由用户输入正确密码后恢复为 PORTABLE，证书 98bd17a1… 与 OPPO 测试源一致。接收端运行时两次 TRIAL_TIMEOUT:RENDERING，实际产物签名/Reader 运行仍待完成。OPPO 用户 10 使用新 ZIP c2189d7c… 创建源任务 8495c657…，签名产物 0494d052… 的证书与恢复身份一致，系统安装和双包正文/去广告效果通过，同任务 JSON a8a5029e… 已审核、保存、读回及独立核对。已切回用户 0，五个既有包摘要、appId 和安装时间逐项保持；临时用户 10 尚待清理。[当前证据与边界](mvp-exec-plan.md#2026-11-23-恢复-oppo-usb-验收)
