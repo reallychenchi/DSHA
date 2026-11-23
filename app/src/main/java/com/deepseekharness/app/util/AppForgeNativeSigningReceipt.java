@@ -15,6 +15,7 @@ public final class AppForgeNativeSigningReceipt {
   public static final String GENERAL_ALIGNMENT = "apksig-library-page-16384";
   public static final String DEFAULT_ALIGNMENT = "apksig-default";
   private static final String COORDINATE = "com.android.tools.build:apksig";
+  private static final String APK_SIGNING_SOURCE = "apkSigningSourceSha256";
   private AppForgeNativeSigningReceipt() {}
 
   public record Binding(UUID task, String inputSha, String planSha, String target, long version,
@@ -36,17 +37,27 @@ public final class AppForgeNativeSigningReceipt {
     }
   }
 
-  public record Identity(String version, String jarSha, String signingSourceSha, String integritySourceSha) {
+  public record Identity(String version, String jarSha, String signingSourceSha, String integritySourceSha,
+      String apkSigningSourceSha) {
+    public Identity(String version, String jarSha, String signingSourceSha, String integritySourceSha) {
+      this(version, jarSha, signingSourceSha, integritySourceSha, null);
+    }
     public Map<String, Object> fields() {
-      return new TreeMap<>(Map.of("coordinate", COORDINATE, "version", version, "jarSha256", jarSha,
+      var fields = new TreeMap<String, Object>(Map.of("coordinate", COORDINATE, "version", version, "jarSha256", jarSha,
           "source", "verified-build-dependency", "signingSourceSha256", signingSourceSha, "integritySourceSha256", integritySourceSha));
+      if (apkSigningSourceSha != null) fields.put(APK_SIGNING_SOURCE, apkSigningSourceSha);
+      return fields;
     }
     public static Identity read(Map<String, Object> fields) throws IOException {
-      if (!fields.keySet().equals(Set.of("coordinate", "version", "jarSha256", "source", "signingSourceSha256", "integritySourceSha256"))
+      var keys = new java.util.HashSet<>(Set.of("coordinate", "version", "jarSha256", "source", "signingSourceSha256", "integritySourceSha256"));
+      if (fields.containsKey(APK_SIGNING_SOURCE)) keys.add(APK_SIGNING_SOURCE);
+      if (!fields.keySet().equals(keys)
           || !COORDINATE.equals(fields.get("coordinate")) || !"verified-build-dependency".equals(fields.get("source"))) throw invalid();
       var result = new Identity(BackupJson.string(fields, "version"), BackupJson.string(fields, "jarSha256"),
-          BackupJson.string(fields, "signingSourceSha256"), BackupJson.string(fields, "integritySourceSha256"));
-      if (!result.version.matches("[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}") || !hex(result.jarSha) || !hex(result.signingSourceSha) || !hex(result.integritySourceSha)) throw invalid();
+          BackupJson.string(fields, "signingSourceSha256"), BackupJson.string(fields, "integritySourceSha256"),
+          fields.containsKey(APK_SIGNING_SOURCE) ? BackupJson.string(fields, APK_SIGNING_SOURCE) : null);
+      if (!result.version.matches("[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}") || !hex(result.jarSha) || !hex(result.signingSourceSha)
+          || !hex(result.integritySourceSha) || result.apkSigningSourceSha != null && !hex(result.apkSigningSourceSha)) throw invalid();
       return result;
     }
   }

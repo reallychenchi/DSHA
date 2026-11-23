@@ -69,4 +69,20 @@ public class AppForgeApkIntegrityTest {
     assertThrows(IOException.class, () -> AppForgePackageIdentity.coexist("../../outside"));
     assertThrows(IOException.class, () -> AppForgePackageIdentity.coexist("a." + "b".repeat(247)));
   }
+
+  @Test public void verifiedJarMetadataDoesNotReduceTheExistingPayloadEntryBudget() throws Exception {
+    var entries = new LinkedHashMap<String, String>();
+    for (int i = 0; i < 4096; i++) entries.put("assets/owned-" + i, "owned");
+    Path input = zip("at-payload-limit.apk", entries);
+    var metadata = java.util.Set.of("META-INF/MANIFEST.MF", "META-INF/APPFORGE.SF", "META-INF/APPFORGE.RSA");
+    for (String name : metadata) entries.put(name, "signature metadata supplied only after verification");
+    Path signed = zip("with-verified-metadata.apk", entries);
+    AppForgeApkIntegrity.samePayload(input, signed, metadata);
+    assertThrows(IOException.class, () -> AppForgeApkIntegrity.samePayload(input, signed));
+    entries.put("assets/over-budget", "extra");
+    Path over = zip("over-payload-budget.apk", entries);
+    assertThrows(IOException.class, () -> AppForgeApkIntegrity.samePayload(over, over, metadata));
+    assertThrows(IOException.class, () -> AppForgeApkIntegrity.samePayload(input, signed,
+        java.util.Set.of("assets/owned-0", "META-INF/APPFORGE.SF", "META-INF/APPFORGE.RSA")));
+  }
 }

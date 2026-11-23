@@ -44,6 +44,9 @@ public class AppForgeSigningEvidenceTest {
     var result = f.store.execute(f.task.toFile(), f.id, INPUT, PLAN, TARGET, 7, true, () -> stub(f));
     var read = f.store.read(f.task.toFile(), history(f, result), Map.of("versionCode", 7L), plan());
     assertEquals("captured", read.get("status"));
+    var dependency = (Map<?, ?>) ((Map<?, ?>) read.get("operation")).get("dependency");
+    assertEquals(com.deepseekharness.app.BuildConfig.APPFORGE_APK_SIGNING_SOURCE_SHA256,
+        dependency.get("apkSigningSourceSha256"));
     String json = new String(BackupJson.write(read, 32768), java.nio.charset.StandardCharsets.UTF_8);
     assertTrue(json.contains("SUCCEEDED")); assertFalse(json.contains(f.task.toString()) || json.contains("exitCode") || json.contains("owned stub signed"));
     var calls = new AtomicInteger();

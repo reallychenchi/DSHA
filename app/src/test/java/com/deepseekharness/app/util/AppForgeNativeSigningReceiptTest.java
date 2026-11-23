@@ -68,4 +68,18 @@ public class AppForgeNativeSigningReceiptTest {
     dependency.put("jarSha256", "/root/private");
     assertThrows(IOException.class, () -> AppForgeNativeSigningReceipt.project(BackupJson.write(changed, 4096), binding, null, null));
   }
+
+  @Test public void newSigningCollaboratorIsIdentifiedWithoutBackfillingLegacyReceipts() throws Exception {
+    var old = identity().fields();
+    assertFalse(old.containsKey("apkSigningSourceSha256"));
+    assertEquals(old, AppForgeNativeSigningReceipt.Identity.read(old).fields());
+    var current = new AppForgeNativeSigningReceipt.Identity("9.1.1", "d".repeat(64), "e".repeat(64),
+        "f".repeat(64), "1".repeat(64));
+    assertEquals("1".repeat(64), AppForgeNativeSigningReceipt.Identity.read(current.fields()).apkSigningSourceSha());
+    var invalid = new java.util.TreeMap<>(current.fields());
+    invalid.put("apkSigningSourceSha256", "");
+    assertThrows(IOException.class, () -> AppForgeNativeSigningReceipt.Identity.read(invalid));
+    invalid.put("apkSigningSourceSha256", "/private/not-a-digest");
+    assertThrows(IOException.class, () -> AppForgeNativeSigningReceipt.Identity.read(invalid));
+  }
 }

@@ -7,7 +7,6 @@ import android.os.Build;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import androidx.annotation.RequiresApi;
-import com.android.apksig.ApkSigner;
 import com.android.apksig.ApkVerifier;
 import com.android.apksig.apk.ApkUtils;
 import com.android.apksig.internal.zip.LocalFileRecord;
@@ -15,6 +14,7 @@ import com.android.apksig.internal.zip.ZipUtils;
 import com.android.apksig.util.DataSources;
 import com.deepseekharness.app.util.AppForgeFixturePatch;
 import com.deepseekharness.app.util.AppForgeApkIntegrity;
+import com.deepseekharness.app.util.AppForgeApkSigning;
 import com.deepseekharness.app.util.AppForgePackageIdentity;
 import java.io.IOException;
 import java.io.RandomAccessFile;
@@ -165,15 +165,7 @@ public final class AppForgeSigning {
   }
 
   private static void sign(Path input, Path output, KeyStore.PrivateKeyEntry key, boolean general) throws Exception {
-    var signer = new ApkSigner.SignerConfig.Builder(
-        "AppForge", key.getPrivateKey(), List.of((X509Certificate) key.getCertificate())).build();
-    var builder = new ApkSigner.Builder(List.of(signer))
-        .setInputApk(input.toFile()).setOutputApk(output.toFile())
-        .setV1SigningEnabled(false).setV2SigningEnabled(true)
-        .setV3SigningEnabled(false).setV4SigningEnabled(false)
-        .setAlignmentPreserved(false);
-    if (general) builder.setLibraryPageAlignmentBytes(16 * 1024);
-    builder.build().sign();
+    AppForgeApkSigning.sign(input, output, key, general);
   }
 
   private Receipt verify(UUID task, Path work, Path signed, String signer) throws Exception {
@@ -238,8 +230,8 @@ public final class AppForgeSigning {
       var signer = keyForSigning();
       String fingerprint = fingerprint(signer);
       sign(unsigned, signed, signer, true);
-      verifyEnvelope(signed, fingerprint, target, true, version, AppForgeApkIntegrity.MAX_APK_BYTES);
-      AppForgeApkIntegrity.samePayload(unsigned, signed);
+      var verified = verifyEnvelope(signed, fingerprint, target, true, version, AppForgeApkIntegrity.MAX_APK_BYTES);
+      AppForgeApkSigning.samePayload(unsigned, signed, verified);
       return new HarnessSignature(AppForgeApkIntegrity.hash(signed, AppForgeApkIntegrity.MAX_APK_BYTES), fingerprint);
     }
   }
@@ -285,8 +277,8 @@ public final class AppForgeSigning {
       String sourcePackage, long version) throws Exception {
     verifyEnvelope(original, originalSigner, sourcePackage, false, version, AppForgeApkIntegrity.MAX_APK_BYTES);
     String signer = fingerprint(existingKey(keyStore()));
-    verifyEnvelope(signed, signer, AppForgePackageIdentity.coexist(sourcePackage), true, version, AppForgeApkIntegrity.MAX_APK_BYTES);
-    AppForgeApkIntegrity.samePayload(unsigned, signed);
+    var verified = verifyEnvelope(signed, signer, AppForgePackageIdentity.coexist(sourcePackage), true, version, AppForgeApkIntegrity.MAX_APK_BYTES);
+    AppForgeApkSigning.samePayload(unsigned, signed, verified);
     return signer;
   }
 
@@ -299,7 +291,7 @@ public final class AppForgeSigning {
     verifyEnvelope(apk, signer, expected, built, 1, MAX_BYTES);
   }
 
-  static void verifyEnvelope(Path apk, String signer, String expected, boolean built, long version,
+  static ApkVerifier.Result verifyEnvelope(Path apk, String signer, String expected, boolean built, long version,
       long maximum) throws Exception {
     AppForgeApkIntegrity.hash(apk, maximum);
     var result = new ApkVerifier.Builder(apk.toFile()).setMaxCheckedPlatformVersion(Build.VERSION.SDK_INT)
@@ -314,7 +306,7 @@ public final class AppForgeSigning {
       if (!expected.equals(ApkUtils.getPackageNameFromBinaryAndroidManifest(manifest.duplicate()))
           || ApkUtils.getLongVersionCodeFromBinaryAndroidManifest(manifest.duplicate()) != version)
         throw new IOException("APPFORGE_APK_IDENTITY_MISMATCH");
-      if (!built) return;
+      if (!built) return result;
       var sections = ApkUtils.findZipSections(source);
       for (var entry : ZipUtils.parseZipCentralDirectory(source, sections)) {
         var local = LocalFileRecord.getRecord(source, entry, sections.getZipCentralDirectoryOffset());
@@ -323,6 +315,7 @@ public final class AppForgeSigning {
           throw new IOException("APPFORGE_APK_ALIGNMENT_INVALID");
       }
     }
+    return result;
   }
 
   private static void verifyPayload(Path work, Path apk, boolean sibling) throws IOException {

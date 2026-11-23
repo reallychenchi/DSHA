@@ -64,6 +64,7 @@ android {
         buildConfigField 'String', 'APPFORGE_APKSIG_VERSION', '"' + appForgeSigningLock.version + '"'
         buildConfigField 'String', 'APPFORGE_APKSIG_SHA256', '"' + appForgeSigningLock.sha256 + '"'
         buildConfigField 'String', 'APPFORGE_SIGNING_SOURCE_SHA256', '"' + appForgeSourceDigest(file('src/main/java/com/deepseekharness/app/appforge/AppForgeSigning.java')) + '"'
+        buildConfigField 'String', 'APPFORGE_APK_SIGNING_SOURCE_SHA256', '"' + appForgeSourceDigest(file('src/main/java/com/deepseekharness/app/util/AppForgeApkSigning.java')) + '"'
         buildConfigField 'String', 'APPFORGE_INTEGRITY_SOURCE_SHA256', '"' + appForgeSourceDigest(file('src/main/java/com/deepseekharness/app/util/AppForgeApkIntegrity.java')) + '"'
         versionCode 190
         // DSHA 修订号 + 固定的北京时间戳 + 内置 DSH 版本；同一交付重建不变。

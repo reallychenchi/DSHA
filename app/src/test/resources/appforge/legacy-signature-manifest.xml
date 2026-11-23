@@ -1,0 +1,1 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.appforge.tests.legacysigning" android:versionCode="7"><uses-sdk android:minSdkVersion="MINIMUM_SDK" android:targetSdkVersion="34"/><application android:label="Owned signature range probe" android:hasCode="false"/></manifest>

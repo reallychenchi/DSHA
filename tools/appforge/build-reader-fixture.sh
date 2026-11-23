@@ -5,10 +5,17 @@ umask 077
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 fixture="$repo/tools/appforge/reader-fixture"
 fixture_package=${1-org.appforge.samples.reader}
+minimum_sdk=30
+fixture_label='AppForge Signer Fixture'
 if [[ $# -gt 1 ]] || { [[ "$fixture_package" != org.appforge.samples.reader ]] &&
+    [[ "$fixture_package" != org.appforge.samples.legacyreader ]] &&
     ! [[ "$fixture_package" =~ ^org\.appforge\.signerprobe\.[a-z][a-z0-9_]*$ ]]; }; then
-  echo 'APPFORGE_FIXTURE_ARGUMENTS: optional package must use org.appforge.signerprobe.<name>' >&2
+  echo 'APPFORGE_FIXTURE_ARGUMENTS: optional package must be the owned legacyreader or org.appforge.signerprobe.<name>' >&2
   exit 2
+fi
+if [[ "$fixture_package" == org.appforge.samples.legacyreader ]]; then
+  minimum_sdk=21
+  fixture_label='AppForge Legacy Reader Fixture'
 fi
 sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Set Android SDK path}}
 tools="$sdk/build-tools/37.0.0"
@@ -17,10 +24,10 @@ java_bin="${JAVA_HOME:?Set JAVA_HOME to JDK 17}/bin"
 mkdir -p "$repo/build/appforge"
 work=$(mktemp -d "$repo/build/appforge/reader-fixture.XXXXXX")
 if [[ "$fixture_package" != org.appforge.samples.reader ]]; then
-  python3 - "$fixture" "$work/fixture-source" "$fixture_package" <<'PY'
+  python3 - "$fixture" "$work/fixture-source" "$fixture_package" "$minimum_sdk" "$fixture_label" <<'PY'
 from pathlib import Path
 import shutil,sys
-source,target,package=Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3]
+source,target,package,minimum,label=Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3],int(sys.argv[4]),sys.argv[5]
 shutil.copytree(source,target)
 for name in ('AndroidManifest.xml','ReaderActivity.java'):
     path=target/name
@@ -28,11 +35,16 @@ for name in ('AndroidManifest.xml','ReaderActivity.java'):
     if text.count('org.appforge.samples.reader') != 1:
         raise SystemExit('APPFORGE_FIXTURE_SOURCE_CHANGED')
     path.write_text(text.replace('org.appforge.samples.reader',package))
+path=target/'AndroidManifest.xml'
+text=path.read_text()
+if text.count('minSdkVersion="30"') != 1:
+    raise SystemExit('APPFORGE_FIXTURE_SOURCE_CHANGED')
+path.write_text(text.replace('minSdkVersion="30"', 'minSdkVersion="'+str(minimum)+'"'))
 path=target/'res/values/reader.xml'
 text=path.read_text()
 if text.count('AppForge Reader Fixture') != 1:
     raise SystemExit('APPFORGE_FIXTURE_SOURCE_CHANGED')
-path.write_text(text.replace('AppForge Reader Fixture','AppForge Signer Fixture'))
+path.write_text(text.replace('AppForge Reader Fixture',label))
 PY
   fixture="$work/fixture-source"
 fi
@@ -44,9 +56,9 @@ mkdir generated classes dex
 "$tools/aapt2" compile --dir "$fixture/res" -o resources.zip
 "$tools/aapt2" link -I "$platform" --manifest "$fixture/AndroidManifest.xml" \
   --java generated -A "$fixture/assets" -o unsigned.apk resources.zip
-"$java_bin/javac" --release 8 -classpath "$platform" -d classes \
+"$java_bin/javac" -J-Xmx256m --release 8 -classpath "$platform" -d classes \
   "$fixture/ReaderActivity.java" "generated/$package_path/R.java"
-"$tools/d8" --min-api 30 --output dex "classes/$package_path/"*.class
+"$tools/d8" --min-api "$minimum_sdk" --lib "$platform" --output dex "classes/$package_path/"*.class
 zip -q -j unsigned.apk dex/classes.dex
 "$tools/zipalign" -f -P 16 4 unsigned.apk aligned.apk
 export APPFORGE_READER_PASSWORD

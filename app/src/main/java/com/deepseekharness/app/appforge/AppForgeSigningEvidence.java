@@ -33,7 +33,8 @@ final class AppForgeSigningEvidence {
     var binding = new AppForgeNativeSigningReceipt.Binding(task, inputSha, planSha, target, version, unsignedSha,
         general ? AppForgeNativeSigningReceipt.GENERAL_ALIGNMENT : AppForgeNativeSigningReceipt.DEFAULT_ALIGNMENT);
     var identity = new AppForgeNativeSigningReceipt.Identity(BuildConfig.APPFORGE_APKSIG_VERSION, BuildConfig.APPFORGE_APKSIG_SHA256,
-        BuildConfig.APPFORGE_SIGNING_SOURCE_SHA256, BuildConfig.APPFORGE_INTEGRITY_SOURCE_SHA256);
+        BuildConfig.APPFORGE_SIGNING_SOURCE_SHA256, BuildConfig.APPFORGE_INTEGRITY_SOURCE_SHA256,
+        BuildConfig.APPFORGE_APK_SIGNING_SOURCE_SHA256);
     var start = AppForgeNativeSigningReceipt.started(binding, identity, System.currentTimeMillis());
     try { fs.atomic(directory, FILE, BackupJson.write(start, AppForgeNativeSigningReceipt.LIMIT)); }
     catch (IOException failure) { throw new IOException(WRITE_FAILED, failure); }
