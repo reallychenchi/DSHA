@@ -29,7 +29,7 @@
 
 ## 设备兼容性
 
-2026-11-23 更新：OPPO 的 72 弹窗/384 项布局检查和 Reader 产品 ZIP 保存/导入/启用/加载通过。新回执曾被 Android `/data/user/0 → /data/data` 别名触发 PARENT_LINK 拒绝，现以受控 authority 修复；最终 QA `d268809c…` 已部署。受限新任务 `028c79bf…` 完成本地 Recipe 新审批、实际构建/签名、13 次工具回执及原生签名日志导出，零模型请求；本次系统安装和效果仍待确认。用户授权 PGZ110 `PBFIKJTOGU69Q4D6` 替代暂不可用的 Pad 5，已安装同一精确 QA、完成包内准备和默认受限/完全访问退出，签名状态 EMPTY；跨设备实际签名恢复/Reader 运行尚未完成。[当前证据与边界](mvp-exec-plan.md#2026-11-23-恢复-oppo-usb-验收)
+2026-11-23 更新：OPPO 的 72 弹窗/384 项布局检查和 Reader 产品 ZIP 保存/导入/启用/加载通过。新回执曾被 Android `/data/user/0 → /data/data` 别名触发 PARENT_LINK 拒绝，现以受控 authority 修复；最终 QA `d268809c…` 已部署。受限新任务 `028c79bf…` 完成本地 Recipe 新审批、实际构建/签名、13 次工具回执及原生签名日志导出，零模型请求；本次系统安装件与签名产物 `ca84ead5…` 一致，双包冷启动正文保留、仅原版显示广告卡片，同任务 INSTALLED/EFFECT_PASSED 及最终 JSON `ec1a49ad…` 通过。用户授权 PGZ110 `PBFIKJTOGU69Q4D6` 替代暂不可用的 Pad 5，已安装同一精确 QA、完成包内准备和默认受限/完全访问退出，签名状态 EMPTY；跨设备 Reader ZIP 审核/启用/Harness 加载已通过，实际签名恢复/Reader 运行尚未完成。OPPO 新建测试用户 10 已登记待清理。[当前证据与边界](mvp-exec-plan.md#2026-11-23-恢复-oppo-usb-验收)
 
 2026-11-18 追加真实模型结果：OPPO 任务 `7bdb4881-6013-417e-8587-16a206263d7f` 已从原生凭据调用 DeepSeek，经审批、签名和系统确认安装，安装件与签名产物均为 `034b6c6b35e34edc1eda302f5ac01284a9529585d67d6c4f20fe935d261e9e0a`。双包冷启动正文正常、横幅仅在原版显示，原版摘要未变。同一回执的 `INSTALLED`、`EFFECT_PASSED` 和导出 JSON 已核对。[真实模型闭环及日志边界](sprint-1.md#f03-自有夹具的模型规划) · [原生模型凭据](model-credentials.md)
 
