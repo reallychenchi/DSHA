@@ -61,9 +61,10 @@ def prepare(package):
               "requiredTools": ["jadx", "apktool", "aapt2", "apksig"],
               "validation": {"buildSigned": False, "effectVerified": False,
                              "manualObservation": "NOT_TESTED", "testedDevices": 0}}
-    document = ("---\nname: " + SKILL + "\ndescription: 自有临时用户夹具的离线签名恢复验收。\nversion: 1.0.0\n---\n\n"
+    document = ("---\nname: " + SKILL + "\ndescription: 自有临时用户或独立 QA 夹具的离线签名恢复验收。\nversion: 1.0.1\n---\n\n"
                 "# 自有签名恢复夹具\n\n合同为 `appforge-structured-v2`。只接受随包 Recipe 精确绑定的 APK。"
-                "在本次创建的临时 Android 用户中执行，保留原版和主用户数据，不调用远端模型。\n\n"
+                "仅在本轮专用的临时 Android 用户，或首次签名前已确认签名为空的独立 AppForge QA 实例中执行。"
+                "保留原版和主用户数据，不覆盖既有签名，不调用远端模型。\n\n"
                 "重新扫描并读取本文件，展示新计划并等待批准后，才修改 showSponsoredCard()Z 的常量。"
                 "本机签名、安装和运行效果需分别核对。此输入准备不等于真机签名恢复通过。\n")
     files = {"SKILL.md": document.encode(), RECIPE_FILE: (json.dumps(recipe, ensure_ascii=False, indent=2) + "\n").encode()}
