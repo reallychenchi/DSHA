@@ -106,6 +106,12 @@ OPPO 默认受限从文件选择器导入负向包后，任务 `352c8bd9-cbf1-43
 
 宿主旧场景复验完成：真实 Reader 输入 e4d7c2f2… 经生产扫描/补丁与 Apktool 3.0.3/JADX 1.5.6 重编通过，9 项断言通过，未签名/安装，记录 descriptor-privacy-legacy-reader.log（reader-patch-En6unU）。修订负向预检 compile-rejection-check.ePvBQY 明确 modelCanSeeBothSelectedCandidates=true，控制重建成功、负向重建真实失败且故障资源保持原样。再次运行 14+12 项 Python 回归、Shell/JS 语法检查和 diff 空白检查均通过。当前准备冻结源码并构建同一独立 QA 身份，尚未覆盖设备。
 
+隐私修订候选已冻结并部署：源码 e0af840e，Standard AppForge 构建/Vital 43 秒通过；独立非调试 QA 4240dece76e85605673e130d64f45e971aee45bea3197420af4f12ad8e14e017，556,744,761 字节、7a84 QA 证书、code190/min30/target37/16KiB 对齐通过。17 个 AppForge 资产符合当前源码/生成输入，相比 PGZ 上一候选仅分析器改变；工具归档与 runtimeId 675c85fc… 均未变。打包核验脚本先误用了 AAPT2 字段名及生成文件路径，修正核验后通过，签名包原字节未重做。两台 USB 覆盖安装均 Success；AppForge UID/首次安装时间不变，OPPO 与 PGZ 各四个既有夹具的摘要、版本、UID/安装时间逐项相同。两机冷入口均受限。证据 descriptor-privacy-candidate/ 和 descriptor-privacy-device-update-proof.json。下一步在 OPPO 创建全新负向任务并审核实际五候选发送内容；旧取消任务保持原样。
+
+新候选负向任务 84f4d3d5-d6c0-401b-994f-e2eee8badadd 已在 OPPO 默认受限实际分析：审核内容摘要 9168df0f…，五候选、广告布尔方法可见、敏感遗漏 0。真实 DeepSeek 计划 e87ea191… 只将广告方法 true→false 和标题改为 Replan Reader A，正文不改；显式批准后真实 Apktool 退出 1，输入保留，无签名/安装。但错误最终为 APPFORGE_HARNESS_FAILED，没有触发重新规划，故本项未通过。产品 JSON d22a9f1e43f50ba4d56f70db9952c931471b805cc57cf770d6944a16df68755b（13,329 字节）全文审核、SAF 保存和宿主逐字节核对，9 次工具调用、build 中 Apktool FAILED/exit1 与输入摘要均保留。该通用来源不符合当前固定夹具 recovery ZIP 范围，产品明确 APPFORGE_RECOVERY_UNAVAILABLE，未导出 ZIP；原任务记录不回填。
+
+已查明通用错误码丢失：锁定 SDK ToolRuntime 的结构化 result.error.message 承载原始业务码，content[0].text 是带 Error: 前缀的显示文字；通用编排误读后被最外层固定码检查归为泛化失败。修订仅从结构化错误读取完整固定码，未知/缺失/多行保持原通用失败，不从显示文字猜码。当前正用同一锁定 SDK 和原生许可客户端回归，再核对编译分类器及修复预算；修订尚未构建/部署，新任务必须在更新后重新创建。
+
 ## 等待设备独占安排（2026-11-19，历史检查点）
 
 当前可独立完成的软件修复、签名 QA、独立输入及宿主检查已保存，最新实现 `f5429430`、候选 `5ff2c301…`，工作输入 `c0db8c8c…` / ZIP `d277f759…`。下一项验收需要实际切换手机页面、同签名更新候选、运行 Android 工具与 Keystore、系统安装和已授权临时用户操作。OPPO/Pad 曾分别被其他 Google Play/WebView 自动化切换前台；从通用 Recipe 保存开始，后续工具记录及签名修复各轮都仍未收到独占时间安排。

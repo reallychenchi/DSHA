@@ -9,6 +9,7 @@ import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { testRuntime } from '../test-runtime-fixture.mjs';
 import { managedTools } from '../../app/src/appforge/assets/appforge-managed-tools.mjs';
+import { managedToolFailureCode } from '../../app/src/appforge/assets/appforge-build-error.mjs';
 
 const root = testRuntime('managed');
 const load = name => import(pathToFileURL(join(root, 'node_modules/@deepseek-ai', name, 'lib/index.js')));
@@ -65,6 +66,24 @@ try {
   build.register('appforge_build_apk', 'Controlled build', async () => { effects++; return {}; });
   assert.equal((await build.invoke('appforge_build_apk', {})).isError, false);
   assert.equal(effects, 2);
+  const failedBuild = await tools('build');
+  failedBuild.register('appforge_build_apk', 'Owned compiler rejection', async () => {
+    throw Error('APPFORGE_GENERAL_BUILD_REBUILD_FAILED');
+  });
+  const failedResult = await failedBuild.invoke('appforge_build_apk', {});
+  assert.equal(failedResult.isError, true);
+  assert.equal(failedResult.content[0].text, 'Error: APPFORGE_GENERAL_BUILD_REBUILD_FAILED');
+  assert.equal(managedToolFailureCode(failedResult), 'APPFORGE_GENERAL_BUILD_REBUILD_FAILED');
+  assert.equal(effects, 2);
+  for (const error of [undefined, { message: 'unknown /private/diagnostic' },
+    { message: 'Error: APPFORGE_GENERAL_BUILD_REBUILD_FAILED' },
+    { message: 'APPFORGE_GENERAL_BUILD_REBUILD_FAILED\n' },
+    { message: 'APPFORGE_GENERAL_BUILD_REBUILD_FAILED\nextra' }]) {
+    assert.equal(managedToolFailureCode({ isError: true, error,
+      content: [{ type: 'text', text: 'APPFORGE_GENERAL_BUILD_REBUILD_FAILED' }] }), 'APPFORGE_HARNESS_FAILED');
+  }
+  assert.equal(managedToolFailureCode({ isError: false,
+    error: { message: 'APPFORGE_GENERAL_BUILD_REBUILD_FAILED' } }), 'APPFORGE_HARNESS_FAILED');
   active = false;
   assert.equal((await build.invoke('appforge_build_apk', {})).isError, true);
   assert.equal(effects, 2);
@@ -78,6 +97,7 @@ try {
   console.log(JSON.stringify({ status: 'PASS', runtime: 'locked managed ToolRuntime',
     nativeTransport: 'APK client with globalAllow=false', effects, queries,
     checks: ['analysis', 'build', 'phase whitelist', 'general tools denied', 'outside arguments denied',
+      'structured build error retained', 'display text never treated as error code',
       'revoked native consent', 'linked workspace denied', 'replaced workspace denied'] }));
 } finally {
   for (const ctx of contexts) await ctx.fiber.dispose();

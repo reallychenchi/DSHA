@@ -1,6 +1,14 @@
 // 只接受本机 errno 或固定工具在 C.UTF-8 下的异常行，不转发路径或原始输出。
 const spaceDiagnostic = /^(?:Caused by: |Exception in thread "[^"\r\n]+" )?(?:java\.io\.IOException: |java\.nio\.file\.FileSystemException: [^\r\n]+: )No space left on device\r?$/m;
 
+/** SDK 的 content 用于显示，含 Error: 前缀；只传递结构化结果中的固定业务码。 */
+export function managedToolFailureCode(result) {
+  const message = result?.error?.message;
+  return result?.isError === true && typeof message === 'string'
+    && message.match(/^APPFORGE_[A-Z0-9_]+$/)?.[0] === message
+    ? message : 'APPFORGE_HARNESS_FAILED';
+}
+
 export function buildFailureCode(stage, error) {
   if (error?.code === 'ENOSPC'
       || (Number.isInteger(error?.code) && !error.killed && !error.signal

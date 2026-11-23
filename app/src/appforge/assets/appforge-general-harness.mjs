@@ -8,6 +8,7 @@ import { generalTools } from './appforge-general-tools.mjs';
 import { proposeGeneralPatch } from './appforge-general-planner.mjs';
 import { recipeSelections, validateStructuredRecipe } from './appforge-general-recipe.mjs';
 import { buildRepairContext, repairModelPayload } from './appforge-general-repair.mjs';
+import { managedToolFailureCode } from './appforge-build-error.mjs';
 
 const [phase, directory, expected, approval] = process.argv.slice(2);
 const hex = /^[a-f0-9]{64}$/;
@@ -190,7 +191,7 @@ try {
     return { phase, unsignedSha: await fileSha(rebuilt), approval };
   });
   const result = await managed.invoke(name, {});
-  if (result.isError) throw Error(result.content[0].text);
+  if (result.isError) throw Error(managedToolFailureCode(result));
   console.log('APPFORGE_HARNESS ' + result.content[0].text);
 } catch (failure) {
   const message = failure?.message ?? '';
