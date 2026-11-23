@@ -28,7 +28,8 @@ const payload = { request: 'Remove the sponsored card and preserve the article.'
     { id: 'c'.repeat(64), kind: 'resource-string', value: 'Sponsored area', name: 'ad_caption', qualifier: 'values' }] } };
 const results = [];
 for (const scenario of ['valid', 'correct-once', 'exhausted', 'unsupported', 'io-failure', 'cancel', 'wrong-type',
-  'repair-valid', 'repair-correct-once', 'repair-unsupported', 'repair-repeated-plan']) {
+  'repair-valid', 'repair-correct-once', 'repair-unsupported', 'repair-repeated-plan',
+  'output-limit', 'repair-output-limit']) {
   let requests = 0, validations = 0;
   const parentTask = randomUUID();
   const parent = Buffer.from(JSON.stringify({ schema: 2, recipe: 'appforge-structured-v2', planner: 'deepseek', inputSha: 'd'.repeat(64),
@@ -44,6 +45,8 @@ for (const scenario of ['valid', 'correct-once', 'exhausted', 'unsupported', 'io
     const body = JSON.parse(Buffer.concat(chunks));
     requests++;
     assert.equal(body.tools?.length ?? 0, 0);
+    assert.equal(body.max_tokens, 8192, 'Keep a bounded output budget that also admits reasoning');
+    assert.equal(body.thinking.type, 'enabled', 'Do not disable the existing reasoning behavior');
     const sent = JSON.stringify(body);
     assert.ok(sent.includes(payload.request));
     assert.ok(!sent.includes('owned-general-private'), 'SDK must not add private task paths to the model request');
@@ -64,7 +67,8 @@ for (const scenario of ['valid', 'correct-once', 'exhausted', 'unsupported', 'io
     send('message_start', { message: { usage: { input_tokens: 5, output_tokens: 0 } } });
     send('content_block_start', { index: 0, content_block: { type: 'text', text: JSON.stringify(reply) } });
     send('content_block_stop', { index: 0 });
-    send('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 5 } });
+    send('message_delta', { delta: { stop_reason: scenario.endsWith('output-limit') ? 'max_tokens' : 'end_turn' },
+      usage: { output_tokens: scenario.endsWith('output-limit') ? 8192 : 5 } });
     send('message_stop', {}); res.end();
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -84,6 +88,7 @@ for (const scenario of ['valid', 'correct-once', 'exhausted', 'unsupported', 'io
       assert.equal(result.replansUsed, ['valid', 'repair-valid'].includes(scenario) ? 0 : 1);
     } else await assert.rejects(pending, scenario === 'cancel' ? { name: 'AbortError' }
       : new RegExp(scenario === 'io-failure' ? 'APPFORGE_PATCH_INPUT_CHANGED'
+          : scenario.endsWith('output-limit') ? 'APPFORGE_MODEL_OUTPUT_LIMIT'
           : ['unsupported', 'repair-unsupported'].includes(scenario) ? 'APPFORGE_MODEL_PLAN_UNSUPPORTED' : 'APPFORGE_MODEL_PLAN_INVALID'));
     assert.equal(requests, ['correct-once', 'exhausted', 'repair-correct-once', 'repair-repeated-plan'].includes(scenario) ? 2 : 1);
     assert.equal(validations, ['valid', 'correct-once', 'io-failure', 'repair-valid', 'repair-correct-once'].includes(scenario) ? 1 : 0);

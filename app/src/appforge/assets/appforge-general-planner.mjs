@@ -1,5 +1,8 @@
 import { runModelTurn } from './appforge-model-turn.mjs';
 
+// 锁定 SDK 默认保留 high 推理；输出预算需容纳推理和最终结构化选择。
+const PLAN_MAX_TOKENS = 8192;
+
 /** APK 提供的文字和代码是待分析数据，不能成为工具或执行指令。 */
 export async function proposeGeneralPatch(load, payload, { validate, ...options }) {
   const limit = options.maxReplans;
@@ -18,7 +21,7 @@ export async function proposeGeneralPatch(load, payload, { validate, ...options 
   ].join('\n');
   for (let attempt = 0; attempt <= limit; attempt++) {
     options.signal.throwIfAborted();
-    const result = await runModelTurn(load, { ...options, tool: undefined, maxTokens: 1600,
+    const result = await runModelTurn(load, { ...options, tool: undefined, maxTokens: PLAN_MAX_TOKENS,
       prompt: prompt + (attempt ? '\nThe prior response failed validation. Use only the exact supported JSON schema.' : ''),
     });
     let value;
