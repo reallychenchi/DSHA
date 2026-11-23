@@ -42,3 +42,6 @@ preflight.json 的 PASS 只表示上述宿主对照成立，负向构建本身�
 build/appforge/compile-rejection-check.OfSfuf/preflight.json 已通过初次宿主对照。发送前预览发现长类路径被隐私检测误判，故该结果不能证明模型可见广告方法。修订后的 build/appforge/compile-rejection-check.ePvBQY/preflight.json 再次完成真实控制/负向编译，并明确核对 modelCanSeeBothSelectedCandidates=true；14 项扫描、12 项补丁回归以及既有 Reader 实际分析/修改/重编译也通过。原件和未使用的故障资源保持不变。构建器首次因类型名池使用 UTF-16 而停止，补齐显式格式解析后通过；宿主验证首次把 CLI 结尾换行纳入审批摘要而被产品拒绝，按原有规范摘要修正验证器后才完成。产品审批规则和工具未改。最终大小/防覆盖修订从同一控制原件生成的负向未签名包，与已签名夹具的输入逐字节相同，见 resume-device-20261123/compile-helper-current-source-check/proof.json。
 
 手机阶段：只将负向包导入 OPPO 本地分析，设置最多一次重新规划，审核实际发送摘要与新计划。必须保留父任务失败、子任务关系、原件、真实非零工具回执和每份新计划的独立审批；预算耗尽或模型不支持时明确停止，不签名安装，也不把换标题声称为修复了复数资源。当前进展与最终结果以 [执行台账](mvp-exec-plan.md) 为准。
+
+
+Android 阶段已于 2026-11-23 在 OPPO 默认受限完成：父编译真实失败、新子计划单独审批后再次真实失败，预算归零停止；两份产品日志、原包与五个已安装包保全及冷启动记录均已核对。[完整验收](mvp-exec-plan.md#2026-11-23-真实编译失败的有界重新规划验收)。这不表示故障资源已修复，也未安装负向夹具。
