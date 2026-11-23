@@ -894,13 +894,35 @@ public final class AppForgeHarnessJob {
     if (!expected.equals(version)) throw new IOException("APPFORGE_HARNESS_SKILL_MISMATCH");
   }
 
-  Path task(UUID id) {
-    return AppForgeApkStore.taskDirectory(context).resolve(id.toString());
+  Path task(UUID id) throws IOException {
+    return task(new AndroidBackupFileSystem(), new java.io.File(context.getApplicationInfo().dataDir), context.getNoBackupFilesDir(), id);
   }
 
-  Path work(UUID id) {
-    return HarnessController.get(context).proot().getRootfsDir().toPath()
-        .resolve("root").resolve(JOBS).resolve(id.toString());
+  static Path task(com.deepseekharness.app.backup.BackupFileSystem fs,
+      java.io.File appData, java.io.File noBackup, UUID id) throws IOException {
+    // 只解析 framework 提供的应用 authority；no_backup 本身及其后代仍禁止链接。
+    var authority = appData.getCanonicalFile();
+    if (noBackup.getParentFile() == null || !noBackup.getParentFile().getCanonicalFile().equals(authority))
+      throw new IOException("APPFORGE_TASK_PRIVATE_ROOT");
+    var directory = fs.child(authority, noBackup.getName());
+    if (!fs.stat(directory).type.equals("DIRECTORY")) throw new IOException("APPFORGE_TASK_PRIVATE_ROOT");
+    return AppForgeApkStore.taskDirectory(directory).resolve(id.toString());
+  }
+
+  Path work(UUID id) throws IOException {
+    return work(new AndroidBackupFileSystem(), new java.io.File(context.getApplicationInfo().dataDir), context.getFilesDir(), id);
+  }
+
+  static Path work(com.deepseekharness.app.backup.BackupFileSystem fs,
+      java.io.File appData, java.io.File files, UUID id) throws IOException {
+    // Android 的 /data/user/0 别名属于 framework；不能 canonicalize guest 工作区来绕过链接检查。
+    var host = com.deepseekharness.app.util.ColdInstallPackages.bindPrivateFiles(fs, appData, files);
+    var directory = fs.child(host.files, com.deepseekharness.app.util.GuestPaths.ROOT_RELATIVE + "/root/" + JOBS);
+    var node = fs.stat(directory);
+    if (!node.type.equals("DIRECTORY") && !node.type.equals("MISSING"))
+      throw new IOException("APPFORGE_HARNESS_WORKSPACE_LINK");
+    host.verify(fs);
+    return directory.toPath().resolve(id.toString());
   }
 
   private static String hash(Path file) throws IOException {

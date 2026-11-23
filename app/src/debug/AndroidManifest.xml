@@ -18,6 +18,7 @@
     <instrumentation android:name="com.deepseekharness.app.DocumentsAudit" android:targetPackage="com.dsh.client" android:functionalTest="true" />
     <instrumentation android:name="com.deepseekharness.app.DeviceCapabilityAudit" android:targetPackage="com.dsh.client" android:functionalTest="true" />
     <instrumentation android:name="com.deepseekharness.app.ui.LayoutAuditInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
+    <instrumentation android:name="com.deepseekharness.app.appforge.AppForgePrivatePathAudit" android:targetPackage="dsh.android.client.appforge" android:functionalTest="true" />
     <instrumentation android:name="com.deepseekharness.app.ui.InstallAuditInstrumentation" android:targetPackage="com.dsh.client" android:functionalTest="true" />
     <instrumentation android:name="com.deepseekharness.app.core.UpdateFlowAuditInstrumentation" android:targetPackage="com.dsh.client" android:functionalTest="true" />
     <instrumentation android:name="com.deepseekharness.app.core.MaintenanceFixtureInstrumentation" android:targetPackage="com.dsh.client" android:functionalTest="true" />
