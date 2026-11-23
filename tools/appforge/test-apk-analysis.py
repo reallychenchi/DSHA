@@ -191,6 +191,39 @@ class ReaderActivity {
         self.assertNotIn("short-value", json.dumps(summary))
         self.assertGreater(summary["omittedSensitiveCandidates"], 0)
 
+    def test_long_structural_class_descriptor_keeps_the_supported_method_in_model_summary(self):
+        descriptor = "Lorg/appforge/samples/replanprobe/ReaderActivity;"
+        self.assertIsNotNone(analysis.SENSITIVE.search(descriptor))
+        self.smali.write_text(self.smali.read_text().replace("Lorg/example/ReaderActivity;", descriptor))
+        self.write_apk(dex([descriptor]))
+        report = self.scan()
+        method = next(row for row in report["candidates"] if row.get("method") == "showSponsoredCard()Z")
+        self.assertTrue(method["supported"])
+        sent = next((row for row in report["modelSummary"]["candidates"] if row["id"] == method["id"]), None)
+        self.assertIsNotNone(sent, "A normal class namespace is not a secret token")
+        self.assertEqual(descriptor, sent["classDescriptor"])
+        self.assertNotIn("private.invalid", json.dumps(report["modelSummary"]))
+        self.assertNotIn(str(self.root), json.dumps(report["modelSummary"]))
+
+    def test_credential_class_parts_and_malformed_private_paths_remain_omitted(self):
+        source = self.smali.read_text()
+        descriptors = [
+            "Lorg/example/" + "Q" * 48 + ";",
+            "Lorg/example/" + "a1" * 16 + ";",
+            "Lorg/example/ApiKeyHolder;",
+            "Lorg/example/sk-synthetic-test-value;",
+            "Lorg/example/data/user/0/Reader;",
+        ]
+        for descriptor in descriptors:
+            with self.subTest(descriptor=descriptor):
+                self.smali.write_text(source.replace("Lorg/example/ReaderActivity;", descriptor))
+                self.write_apk(dex([descriptor]))
+                report = self.scan()
+                method = next(row for row in report["candidates"] if row.get("method") == "showSponsoredCard()Z")
+                self.assertTrue(method["supported"])
+                self.assertNotIn(method["id"], [row["id"] for row in report["modelSummary"]["candidates"]])
+                self.assertGreater(report["modelSummary"]["omittedSensitiveCandidates"], 0)
+
     def test_global_reference_and_model_budgets_are_explicit(self):
         from unittest.mock import patch
         with patch.object(analysis, "MAX_REFERENCE_BYTES", 1):

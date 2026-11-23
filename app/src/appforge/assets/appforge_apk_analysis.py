@@ -28,6 +28,7 @@ MAX_REFERENCE_BYTES = 1024 * 1024
 MAX_REPORT_BYTES = 16 * 1024 * 1024
 RESOURCE_NAME = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")
 PACKAGE_NAME = re.compile(r"[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+")
+CLASS_SEGMENT = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
 SENSITIVE = re.compile(
     r"sk-[A-Za-z0-9_-]{8,}|(?:api[_-]?key|token|password|secret|authorization)\s*[=:]\s*[^\s,;]{4,}"
     r"|(?:https?|file)://|/(?:data|sdcard|storage|root|Users|home)/|[A-Za-z]:[\\/]"
@@ -288,6 +289,21 @@ def references(jadx, candidates):
     return {"codeReferenceBytes": used, "codeReferenceBudgetReached": False}
 
 
+def sensitive_identifier(candidate):
+    fields = [str(candidate.get(key, "")) for key in ("name", "qualifier", "method", "classDescriptor")]
+    identifier = " ".join(fields)
+    if SENSITIVE_ROLE.search(identifier):
+        return True
+    descriptor = fields[-1]
+    if descriptor.startswith("L") and descriptor.endswith(";"):
+        segments = descriptor[1:-1].split("/")
+        if segments and all(CLASS_SEGMENT.fullmatch(part) for part in segments):
+            # 正常类路径由多个标识符组成；不能把整条路径拼成疑似 Base64 凭据。
+            # 各段中的密钥/长令牌仍检查；未知格式、字面量与代码证据保持原规则。
+            return any(SENSITIVE.search(value) for value in fields[:-1] + segments)
+    return bool(SENSITIVE.search(identifier))
+
+
 def remote_summary(report):
     """模型仅接收单独构造的白名单字段；本地扫描 JSON 不直接上传。"""
     rows, omitted = [], 0
@@ -302,11 +318,9 @@ def remote_summary(report):
         # 源文件路径、行号和私有根不发往模型；只保留通过敏感检查的有限代码摘要。
         row["evidence"] = [reference["excerpt"] for reference in candidate["references"]
                            if not SENSITIVE.search(reference["excerpt"])]
-        identifier = " ".join(str(candidate.get(key, "")) for key in ("name", "qualifier", "method", "classDescriptor"))
         literal = candidate["value"]
         # 已知字段中的候选摘要是公开的完整性标识，不能误当成凭据再全部过滤。
-        if SENSITIVE_ROLE.search(identifier) or SENSITIVE.search(identifier) \
-                or isinstance(literal, str) and SENSITIVE.search(literal):
+        if sensitive_identifier(candidate) or isinstance(literal, str) and SENSITIVE.search(literal):
             omitted += 1
             continue
         rows.append(row)
