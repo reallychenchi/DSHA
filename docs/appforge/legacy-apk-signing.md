@@ -24,4 +24,4 @@ V1 的三份签名元数据必须来自当前已验签结果的真实 V1 signer�
 
 该独立命名空间复制项目自有 Reader，声明 min21/target34，编译时 D8 明确使用 Android平台库。原有 Reader/signatureprobe 参数保持；临时测试私钥在退出时删除。首个缺 --lib 的警告原件保留，最终生成无该警告。当前原版 build/appforge/reader-fixture.v6Dn5n/original.apk，12,783字节，SHA-256 d3417f6a2407c53c8c6562178f58a6256e5c03fdcfb492639739d681e08cf8c3，公共证书 b65b0ba9229f486816a09fd8b074339853940d59939b72f5239bfc48cabf7db1，V1/V2均通过。
 
-当前修订未部署。还需 Standard/Low 必要构建检查，以及 OPPO 默认受限的真实通用改造、签名产物独立验签、正常系统安装与双包效果。手机使用旧最低版本 APK，不代表新增 Android21设备兼容承诺。[执行台账](mvp-exec-plan.md#2026-11-23-退出审计新发现旧最低版本-apk-签名不完整)
+源码 fd7652fb 的37项测试及Standard构建/Vital、Low公共代码编译/Vital已通过。QA e4823347… 已部署PGZ；默认受限下原min30 Reader的新离线任务19a634d9…实际构建/签名、外部独立验签V2-only/证书98bd17a1…及对齐通过，新依赖摘要记录和完整日志导出ab046c9a…通过。旧任务导出摘要2ce54c05…逐字节保持，未回填字段；当前已安装包不变，未发起新输出安装。OPPO原版Legacy夹具的系统安装请求等待本人完成锁屏验证，尚未部署新QA，仍待该机min21实际通用改造、签名、系统安装与双包效果。手机使用旧最低版本 APK，不代表新增 Android21设备兼容承诺。[执行台账](mvp-exec-plan.md#2026-11-23-退出审计新发现旧最低版本-apk-签名不完整)
