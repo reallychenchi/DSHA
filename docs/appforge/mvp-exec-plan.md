@@ -66,11 +66,15 @@ OPPO 原用户 0 另经产品公开签名页确认 DEVICE_ONLY 证书仍为原 4
 
 PGZ 诊断候选仍为 `12fcf8d2…`，与 OPPO 的 `d268809c…` 分开记录。新增受控试运行 `ca46a959…` 再次 CLOSED/RENDERING 超时，HTTP 655 次、最后 200、statusSeen=true/renderer=false；两个渲染期间主线程样本均在消息循环等待，不能归因为主线程持续阻塞。系统 ActivityManager 则明确记录 WebView 沙箱进程经 Zygote 启动时 Unix socket connection refused。系统 provider 为有效且启用的 WebView 134.0.6998.135；已启用的 CA 模块只核对公开元数据，没有证据证明模块导致故障，也未修改 Root、CA、SELinux 或全局安装策略。
 
-新增仅含 INTERNET 的自有回环 WebView 小夹具（`tools/appforge/build-webview-probe.sh`）用于最小对照。重启前，可见与被原生面板遮盖两种情况均收到 HTTP/Cookie，却无页面回调和 JS ACK；经用户明确授权只重启 PGZ 一次，系统启动及用户解锁后，原遮盖条件下 551 ms PAGE_STARTED、571 ms PAGE_FINISHED、577 ms JS_COOKIE_ACK，20 秒用例通过。它本身不替代 AppForge 验收。随后从产品「准备 APK 工具环境」执行新试运行 `0994de4e-965e-43dd-b557-b0377b9cc137`，记录 CLOSED，无 failure；宿主事务 `ec75d500…` finalized，health 绑定当前 runtimeId 675c85fc…，assets/nativeModules/process/authentication/localApi/renderer/dataRead/dataWrite/storageFreshReopened/processExited 全部 true，rendererConfirmed=32914 ms，guestExitCheckEnd=33227 ms。原生环境 READY、DSH 未运行。恢复的 PORTABLE 公开证书 98bd17a1… 在同签名更新和重启后仍一致，实际目标端签名仍待完成。独立诊断包及 NoIdle JAR 待按本轮所有权清理；未调整屏幕超时。
+新增仅含 INTERNET 的自有回环 WebView 小夹具（`tools/appforge/build-webview-probe.sh`）用于最小对照。重启前，可见与被原生面板遮盖两种情况均收到 HTTP/Cookie，却无页面回调和 JS ACK；经用户明确授权只重启 PGZ 一次，系统启动及用户解锁后，原遮盖条件下 551 ms PAGE_STARTED、571 ms PAGE_FINISHED、577 ms JS_COOKIE_ACK，20 秒用例通过。它本身不替代 AppForge 验收。随后从产品「准备 APK 工具环境」执行新试运行 `0994de4e-965e-43dd-b557-b0377b9cc137`，记录 CLOSED，无 failure；宿主事务 `ec75d500…` finalized，health 绑定当前 runtimeId 675c85fc…，assets/nativeModules/process/authentication/localApi/renderer/dataRead/dataWrite/storageFreshReopened/processExited 全部 true，rendererConfirmed=32914 ms，guestExitCheckEnd=33227 ms。原生环境 READY、DSH 未运行。恢复的 PORTABLE 公开证书 98bd17a1… 在同签名更新和重启后仍一致，实际目标端签名仍待完成。独立诊断包已按所有权记录核对完整 APK 摘要后卸载，确认该包消失；NoIdle JAR 暂留至 UI 验收结束后清理。未调整屏幕超时。
 
 OPPO 用户 0 在默认受限模式从 Android 文件选择器导入自有 Reader APK e4d7c2f2…，任务 `ab6d46d0-7dc9-4790-9cef-f237f0d83592` 实际完成本地扫描、发送内容审核、DeepSeek 规划和新审批 03b738fc…，仅将 showSponsoredCard()Z true 改 false。产物 `13d8e414dba69837924ab3a47e28875855e0469e8e94932c94b626f12ab667b5` 沿用原本机证书 4a46e26b…；用户通过系统确认后，实际安装件摘要相同，原版 e4d7c2f2… 不变。两版冷启动正文均可见，广告卡片仅在原版，截图绑定实际 ON 的折叠外屏物理显示器。唯一安装尝试 `efbbfec7…` 的系统结果 0、INSTALLED 和 EFFECT_PASSED 已记录。产品脱敏 JSON 两页完整审核、SAF 保存、应用读回及宿主独立摘要均为 `f10909341de382e99ae2ad0c1748f32061b5ec027e26198404b49776b43c2899`（19,332 字节），origin=document、13 次工具调用及原生签名均 captured/SUCCEEDED。通用本地 APK 文档导入这一项已完成，不以旧 Recipe 任务代替。
 
-当前下一步：PGZ 重新导入并启用 c2189d7c…，完成恢复身份的真实构建签名、系统安装及双包效果/同次导出；之后清理 OPPO 本轮用户 10 并复核主身份，清理本轮 PGZ 诊断包/JAR。继续 Reader ZIP 跨设备执行、真实 Android 编译失败的新审批和最终权限回归；公开发布仍延期，整体目标未退出。
+PGZ 已从系统选择器审核 c2189d7c…，保存停用、显式启用及实际 Harness 加载返回 APPFORGE_SKILL_ZIP_LOADED；随后正常退出完全访问至受限。首次应用列表为空，产品正确提示系统权限；用户在系统设置允许「读取应用列表」后，列表可见自有夹具。经「已安装应用 → 发现适用 Skill」精确匹配当前离线 Recipe，新任务 `63a101f5-5323-403a-a412-4d9f56b24d27` 的离线计划摘要 8e83aeb3… 与源端内容一致，明确只改 showSponsoredCard()Z 常量并使用共存身份；原生审批后已开始实际构建。未配置模型凭据。
+
+PGZ 同一任务已实际签名产物 `f8190422491daaed3127fb4e24fa82fb8b292e3c609c3f5fe91108db4a452650`（8,466 字节）；只读提取这个公开 APK，独立 apksigner v2 验证证书 98bd17a1… 与源端可备份身份一致。首次核验脚本使用旧 Signer #1 输出字段失败，修正为 SDK37 的 V2 Signer 后通过，APK 字节未变。系统安装来源尚未授权，产品正确停止并引导到「允许来自此来源的应用」页，已发送手工步骤；尚未记作安装通过。
+
+当前下一步：等待用户完成 PGZ 安装来源授权，沿同任务系统安装及双包效果/同次导出；之后清理 OPPO 本轮用户 10 并复核主身份，清理本轮 PGZ 诊断包/JAR。继续 Reader ZIP 跨设备执行、真实 Android 编译失败的新审批和最终权限回归；公开发布仍延期，整体目标未退出。
 
 ## 等待设备独占安排（2026-11-19，历史检查点）
 
