@@ -7,13 +7,19 @@ fixture="$repo/tools/appforge/reader-fixture"
 fixture_package=${1-org.appforge.samples.reader}
 minimum_sdk=30
 target_sdk=34
+required_library=''
 fixture_label='AppForge Signer Fixture'
 if [[ $# -gt 1 ]] || { [[ "$fixture_package" != org.appforge.samples.reader ]] &&
     [[ "$fixture_package" != org.appforge.samples.legacyreader ]] &&
     [[ "$fixture_package" != org.appforge.samples.installrejection ]] &&
+    [[ "$fixture_package" != org.appforge.samples.missinglibrary ]] &&
     ! [[ "$fixture_package" =~ ^org\.appforge\.signerprobe\.[a-z][a-z0-9_]*$ ]]; }; then
-  echo 'APPFORGE_FIXTURE_ARGUMENTS: optional package must be an owned reader, legacyreader, installrejection or org.appforge.signerprobe.<name>' >&2
+  echo 'APPFORGE_FIXTURE_ARGUMENTS: optional package must be an owned reader, legacyreader, installrejection, missinglibrary or org.appforge.signerprobe.<name>' >&2
   exit 2
+fi
+if [[ "$fixture_package" == org.appforge.samples.missinglibrary ]]; then
+  fixture_label='AppForge Missing Library Fixture'
+  required_library='org.appforge.qa.requiredlibrary.r20261124'
 fi
 if [[ "$fixture_package" == org.appforge.samples.installrejection ]]; then
   minimum_sdk=21
@@ -31,11 +37,12 @@ java_bin="${JAVA_HOME:?Set JAVA_HOME to JDK 17}/bin"
 mkdir -p "$repo/build/appforge"
 work=$(mktemp -d "$repo/build/appforge/reader-fixture.XXXXXX")
 if [[ "$fixture_package" != org.appforge.samples.reader ]]; then
-  python3 - "$fixture" "$work/fixture-source" "$fixture_package" "$minimum_sdk" "$fixture_label" "$target_sdk" <<'PY'
+  python3 - "$fixture" "$work/fixture-source" "$fixture_package" "$minimum_sdk" "$fixture_label" "$target_sdk" "$required_library" <<'PY'
 from pathlib import Path
 import shutil,sys
 source,target,package,minimum,label=Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3],int(sys.argv[4]),sys.argv[5]
 target_sdk=int(sys.argv[6])
+required_library=sys.argv[7]
 shutil.copytree(source,target)
 for name in ('AndroidManifest.xml','ReaderActivity.java'):
     path=target/name
@@ -47,8 +54,14 @@ path=target/'AndroidManifest.xml'
 text=path.read_text()
 if text.count('minSdkVersion="30"') != 1 or text.count('targetSdkVersion="34"') != 1:
     raise SystemExit('APPFORGE_FIXTURE_SOURCE_CHANGED')
-path.write_text(text.replace('minSdkVersion="30"', 'minSdkVersion="'+str(minimum)+'"')
-               .replace('targetSdkVersion="34"', 'targetSdkVersion="'+str(target_sdk)+'"'))
+text=text.replace('minSdkVersion="30"', 'minSdkVersion="'+str(minimum)+'"') \
+         .replace('targetSdkVersion="34"', 'targetSdkVersion="'+str(target_sdk)+'"')
+if required_library:
+    application='<application android:label="@string/reader_title" android:allowBackup="false">'
+    if text.count(application) != 1:
+        raise SystemExit('APPFORGE_FIXTURE_SOURCE_CHANGED')
+    text=text.replace(application, application+'\n        <uses-library android:name="'+required_library+'" android:required="true" />')
+path.write_text(text)
 path=target/'res/values/reader.xml'
 text=path.read_text()
 if text.count('AppForge Reader Fixture') != 1:

@@ -23,3 +23,15 @@ PGZ / Android15 的普通 `adb install` 在用户完成系统图形验证后返�
 同一 e482 独立 QA 经产品系统选择器审核 ZIP，先保存停用、再显式启用，Harness 实际返回 APPFORGE_SKILL_ZIP_LOADED。退出完全访问后在受限模式从已安装应用精确匹配 Recipe，任务 `8b5f2120-5013-4a6a-8358-47f0bc96a66b` 的新审批摘要 `e6285c7ada1c57b9b007b321d94abd08aea258b79c41a68622189dc98acc0343`，无模型请求。
 
 实际构建/本机签名成功，产品导出产物 `308e88e0094d21dac694cf431bfd4c27a46cc414347a24d76e2d0f493861f586`、12,761字节，独立验签V1/V2通过、证书98bd17a1…保持，AAPT2确认min21/target22，对齐检查通过。沿产品「打开系统安装器」，来源AppForge、标签和版本已核对；当前等待用户完成系统图形验证及实际安装结果，尚无失败回调或效果结论。输出绝不通过ADB/Root安装，不因预期拒绝而修改实际记录。
+
+## 缺少必需共享库的文件输入（2026-11-24）
+
+为避免只依赖 ROM 的低 targetSdk 安装限制，增加独立自有命名空间 `org.appforge.samples.missinglibrary`，普通 min30/target34、版本7，仅增加 `uses-library`，声明 `org.appforge.qa.requiredlibrary.r20261124` 为 required=true。Android PackageManager 要求设备具备这种必需共享库才允许安装。[官方契约](https://developer.android.com/guide/topics/manifest/uses-library-element) 本轮只读 `pm list libraries` 确认 OPPO 没有该名称；不添加/删除设备库或修改系统配置，不用 ADB 安装源包。
+
+```sh
+JAVA_HOME=<JDK17> ANDROID_HOME=<SDK> bash tools/appforge/build-reader-fixture.sh org.appforge.samples.missinglibrary
+```
+
+原文件 `build/appforge/reader-fixture.ioeRdK/original.apk`，SHA-256 `8c65f1b661ca156d2fb69f6427a06da9b66651283fc67b7aa8c6067542eabfd0`，源证书 `06835f8abbae6a4520caf22eb5ba0fd0cab8eff889b36770a000397598421ccc`。源码模板/临时源私钥规则与原构建器一致；APK 验签、包身份、SDK 和实际二进制 Manifest 的 required=true 已独立核对。首次核验工具误用旧 xmltree 的十六进制布尔显示，修正为 SDK37 的 `=true` 后通过，原 APK 未变。普通 Reader 和 Legacy 控制构建的 min30/21、target34、不带额外共享库及完整验签均通过，不改变原场景。
+
+OPPO e482 默认受限，经系统文件选择器导入此未安装原文件。本地扫描后审核实际模型输入162d6807…，真实 DeepSeek 任务 `6f87ffb8-50b6-40a2-a536-c230b36b35a5` 仅修改 showSponsoredCard()Z true→false，新审批 `866281580d2e0a37fb5b858cc084ff3ae65d252a8692344fe61c05a92bc5dcd3` 后进入构建。此时尚未验证系统失败回调；PGZ 的原图形验证请求继续保留，不取消、不重放。工具与输入证明见本地 missing-library-* 文件。
