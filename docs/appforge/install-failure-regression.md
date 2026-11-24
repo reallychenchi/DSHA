@@ -22,7 +22,7 @@ PGZ / Android15 的普通 `adb install` 在用户完成系统图形验证后返�
 
 同一 e482 独立 QA 经产品系统选择器审核 ZIP，先保存停用、再显式启用，Harness 实际返回 APPFORGE_SKILL_ZIP_LOADED。退出完全访问后在受限模式从已安装应用精确匹配 Recipe，任务 `8b5f2120-5013-4a6a-8358-47f0bc96a66b` 的新审批摘要 `e6285c7ada1c57b9b007b321d94abd08aea258b79c41a68622189dc98acc0343`，无模型请求。
 
-实际构建/本机签名成功，产品导出产物 `308e88e0094d21dac694cf431bfd4c27a46cc414347a24d76e2d0f493861f586`、12,761字节，独立验签V1/V2通过、证书98bd17a1…保持，AAPT2确认min21/target22，对齐检查通过。沿产品「打开系统安装器」，来源AppForge、标签和版本已核对；当前等待用户完成系统图形验证及实际安装结果，尚无失败回调或效果结论。输出绝不通过ADB/Root安装，不因预期拒绝而修改实际记录。
+实际构建/本机签名成功，产品导出产物 `308e88e0094d21dac694cf431bfd4c27a46cc414347a24d76e2d0f493861f586`、12,761字节，独立验签V1/V2通过、证书98bd17a1…保持，AAPT2确认min21/target22，对齐检查通过。沿产品「打开系统安装器」，来源AppForge、标签和版本已核对。图形验证完成后系统明确「安装完成」，实际安装件摘要与上述产物相同，产品回执 INSTALLED；原版和此前五个包逐项保全。完整产品日志 `e8a0162cd7e404dfa892102149ca5fddbeb89b8a930ab00a6a8b8ca3b4f22141`（19,250字节）两页审核、SAF保存、应用读回及宿主字节核对通过，13次实际工具调用及原生签名保留。未验证此包运行效果。该结果是当前PGZ允许低target的反例，不是安装失败通过；未使用ADB/Root安装输出，也不归因于未经核实的ROM或Root配置。汇总install-rejection-pgz-device-proof.json。
 
 ## 缺少必需共享库的文件输入（2026-11-24）
 
@@ -45,3 +45,5 @@ OPPO e482 默认受限，经系统文件选择器导入此未安装原文件。�
 确认的触发条件是 ACTION_INSTALL_PACKAGE 返回结果0、已安装状态不变时，`AppForgeHarnessInstall.outcome` 直接判断为 CANCELLED。`AppForgeHarnessInstallActivity.installerStatus` 原先也仅在 RESULT_FIRST_USER 时读取标准错误字段。目前还不能判断 ColorOS 是否在结果0的数据中附带了负数错误码；**不能**从保存的空字段推断系统一定没返回错误码。
 
 下一步增加最小诊断 APPFORGE_INSTALL_RETURN：仅记录 result 整数、hasData/hasStatus 布尔和标准安装状态整数，不遍历其他 extras、不记录 URI/包内容。安装结果分类保持原语义，已有7项安装回执回归零失败/错误/跳过，Standard候选/Vital、Low公共代码编译/Vital顺序通过（2分21秒，单worker/768MiB），尚待打包部署。随后复用同一已签名任务/产物进行独立新安装尝试；先确认实际返回，再修复失败/取消区分和验证正常取消/成功/丢回调旧场景，不能以诊断候选冒充已修复。
+
+诊断候选已部署 OPPO：源码71e0bcee，独立非调试QA `67f36934533f98e3ab59f5f5d95dccbde276b976d457493b78b52e7a84617c78`、556,744,761字节、同7a测试证书/code190。验签和对齐通过，17项AppForge资产/工具归档/runtime675和5项原生签名源码身份与e482逐项相同，仅安装回调整数诊断变化。更新后UID/首次安装时间保持，其余六个夹具APK及metadata保持；冷启动受限。复用原任务、原签名产物发起第二次独立系统安装，未重发模型或重签名，现停在系统ConfirmLockPassword，步骤已发本人；当前未观察到 APPFORGE_INSTALL_RETURN，不能推断实际标准状态字段是否存在。保留原失败误记取消的回执和原件JSON，等待第二次诊断，见install-return-diag-device-checkpoint.json。PGZ仍为e482，未同步此诊断候选。
