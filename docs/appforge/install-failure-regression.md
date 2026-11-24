@@ -35,3 +35,13 @@ JAVA_HOME=<JDK17> ANDROID_HOME=<SDK> bash tools/appforge/build-reader-fixture.sh
 原文件 `build/appforge/reader-fixture.ioeRdK/original.apk`，SHA-256 `8c65f1b661ca156d2fb69f6427a06da9b66651283fc67b7aa8c6067542eabfd0`，源证书 `06835f8abbae6a4520caf22eb5ba0fd0cab8eff889b36770a000397598421ccc`。源码模板/临时源私钥规则与原构建器一致；APK 验签、包身份、SDK 和实际二进制 Manifest 的 required=true 已独立核对。首次核验工具误用旧 xmltree 的十六进制布尔显示，修正为 SDK37 的 `=true` 后通过，原 APK 未变。普通 Reader 和 Legacy 控制构建的 min30/21、target34、不带额外共享库及完整验签均通过，不改变原场景。
 
 OPPO e482 默认受限，经系统文件选择器导入此未安装原文件。本地扫描后审核实际模型输入162d6807…，真实 DeepSeek 任务 `6f87ffb8-50b6-40a2-a536-c230b36b35a5` 仅修改 showSponsoredCard()Z true→false，新审批 `866281580d2e0a37fb5b858cc084ff3ae65d252a8692344fe61c05a92bc5dcd3` 后进入构建。此时尚未验证系统失败回调；PGZ 的原图形验证请求继续保留，不取消、不重放。工具与输入证明见本地 missing-library-* 文件。
+
+### 已确认缺陷：系统失败被记为取消
+
+同任务实际产物 `c8196b998ae0b9529b4a4c95754725f2955a5cfcfb20d72c4bdbdc14c58d0013`、8,466字节，从产品导出后独立验签/对齐通过，证书4a46e26b…保持，二进制 Manifest 仍包含 required=true 的同名库。用户完成系统身份验证后，ColorOS 明确显示「安装失败／共享库丢失」；ADB 读取同一系统完成页也确认这些文字。点系统「完成」返回后，产品却显示「已取消安装」。两包均未安装，七个原有应用的APK摘要和安装metadata逐项保持，源文件8c65f1b6…未变。
+
+唯一安装尝试 `a9cba940-af81-4db7-9152-903f05e1921c` 在完整产品 JSON 中保存为 CANCELLED、systemResult="0"、无 installerStatus。两页审核、SAF 保存、应用读回和宿主字节核对均为 `acee79ffd8dab93c1dc2e3ec3daf42c3bcb40ad41ebb23681783bc5ac9907c13`（19,247字节），13次工具调用及原生签名保留。该原件不重写成失败。汇总 missing-library-before-device-proof.json，系统/产品文字分别留证。
+
+确认的触发条件是 ACTION_INSTALL_PACKAGE 返回结果0、已安装状态不变时，`AppForgeHarnessInstall.outcome` 直接判断为 CANCELLED。`AppForgeHarnessInstallActivity.installerStatus` 原先也仅在 RESULT_FIRST_USER 时读取标准错误字段。目前还不能判断 ColorOS 是否在结果0的数据中附带了负数错误码；**不能**从保存的空字段推断系统一定没返回错误码。
+
+下一步增加最小诊断 APPFORGE_INSTALL_RETURN：仅记录 result 整数、hasData/hasStatus 布尔和标准安装状态整数，不遍历其他 extras、不记录 URI/包内容。安装结果分类保持原语义，已有7项安装回执回归零失败/错误/跳过，Standard候选/Vital、Low公共代码编译/Vital顺序通过（2分21秒，单worker/768MiB），尚待打包部署。随后复用同一已签名任务/产物进行独立新安装尝试；先确认实际返回，再修复失败/取消区分和验证正常取消/成功/丢回调旧场景，不能以诊断候选冒充已修复。

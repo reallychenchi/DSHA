@@ -27,6 +27,7 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
   private static final String EXPORT_SHA = "export-sha";
   // AOSP ACTION_INSTALL_PACKAGE 在 RESULT_FIRST_USER 回调中附带 PackageManager 状态码。
   private static final String EXTRA_INSTALL_RESULT = "android.intent.extra.INSTALL_RESULT";
+  private static final String INSTALL_RETURN_EVENT = "APPFORGE_INSTALL_RETURN";
   private UUID task;
   private UUID attempt;
   private AppForgeHarnessInstall install;
@@ -315,9 +316,15 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
   }
 
   private Integer installerStatus(int result, Intent data) {
-    if (result != Activity.RESULT_FIRST_USER || data == null) return null;
     try {
-      return data.getIntExtra(EXTRA_INSTALL_RESULT, 0);
+      boolean hasStatus = data != null && data.hasExtra(EXTRA_INSTALL_RESULT);
+      int status = hasStatus ? data.getIntExtra(EXTRA_INSTALL_RESULT, 0) : 0;
+      // 仅记录系统返回的整数和字段存在性，不读取其他 extras、URI 或包内内容。
+      String summary = "result=" + result + ";hasData=" + (data != null)
+          + ";hasStatus=" + hasStatus + ";status=" + status;
+      DiagnosticLog.record(this, INSTALL_RETURN_EVENT, summary);
+      android.util.Log.i(INSTALL_RETURN_EVENT, summary);
+      return result == Activity.RESULT_FIRST_USER && data != null ? status : null;
     } catch (RuntimeException invalid) {
       DiagnosticLog.record(this, "APPFORGE_INSTALL_STATUS_INVALID", invalid.getClass().getSimpleName());
       return null;
