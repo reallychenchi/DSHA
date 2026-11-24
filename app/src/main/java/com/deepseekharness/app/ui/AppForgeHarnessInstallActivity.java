@@ -100,6 +100,16 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
     recordRuntime.setText(t("记录人工验证", "Record manual verification"));
     recordRuntime.setVisibility(android.view.View.GONE);
     body.addView(recordRuntime);
+    if ("appforge".equals(com.deepseekharness.app.BuildConfig.BUILD_TYPE)) {
+      var probe = new Button(this);
+      probe.setText("单 APK 会话验证（QA）");
+      probe.setOnClickListener(v -> {
+        if (!busy && attempt == null) startActivity(new Intent()
+            .setClassName(this, "com.deepseekharness.app.appforge.AppForgeSingleSessionProbeActivity")
+            .putExtra(TASK, task.toString()));
+      });
+      body.addView(probe);
+    }
   }
 
   @Override

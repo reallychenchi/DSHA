@@ -47,3 +47,17 @@ OPPO e482 默认受限，经系统文件选择器导入此未安装原文件。�
 下一步增加最小诊断 APPFORGE_INSTALL_RETURN：仅记录 result 整数、hasData/hasStatus 布尔和标准安装状态整数，不遍历其他 extras、不记录 URI/包内容。安装结果分类保持原语义，已有7项安装回执回归零失败/错误/跳过，Standard候选/Vital、Low公共代码编译/Vital顺序通过（2分21秒，单worker/768MiB），尚待打包部署。随后复用同一已签名任务/产物进行独立新安装尝试；先确认实际返回，再修复失败/取消区分和验证正常取消/成功/丢回调旧场景，不能以诊断候选冒充已修复。
 
 诊断候选已部署 OPPO：源码71e0bcee，独立非调试QA `67f36934533f98e3ab59f5f5d95dccbde276b976d457493b78b52e7a84617c78`、556,744,761字节、同7a测试证书/code190。验签和对齐通过，17项AppForge资产/工具归档/runtime675和5项原生签名源码身份与e482逐项相同，仅安装回调整数诊断变化。更新后UID/首次安装时间保持，其余六个夹具APK及metadata保持；冷启动受限。复用原任务、原签名产物发起第二次独立系统安装，未重发模型或重签名，现停在系统ConfirmLockPassword，步骤已发本人；当前未观察到 APPFORGE_INSTALL_RETURN，不能推断实际标准状态字段是否存在。保留原失败误记取消的回执和原件JSON，等待第二次诊断，见install-return-diag-device-checkpoint.json。PGZ仍为e482，未同步此诊断候选。
+
+## ColorOS 回调无错误数据，先验证单 APK 会话
+
+用户完成第二次诊断请求，恢复时实时读取当前 App PID 的 APPFORGE_INSTALL_RETURN，实际为 `result=0;hasData=false;hasStatus=false;status=0`。最后的 status=0 是诊断默认值，不是安装成功码。这表明当前 Intent 回调没有可用于区分失败/取消的数据，不能只放宽错误码读取条件或凭包未安装猜测失败。稍后再次取日志时环形缓冲已不保留该记录；`missing-library-callback-observation.json` 明确保存首次实时工具观察的转录，不伪称后取的原始 logcat 文件。
+
+第二次独立尝试 `f070ab4a-6e67-40d6-b025-a3ec6b15d02c` 仍为 CANCELLED/systemResult=0。完整产品日志两页审核、独立文件名SAF保存、应用读回/宿主逐字节匹配为 `a1e88b724d529dfcd9b7783cde7e3dd3e6804de04792f485d617ab34641de71e`（19,556字节）。与第一版相比只新增本次尝试，原审批、工具、签名及第一尝试逐字段不变；原文件不覆盖。
+
+拟验证 [PackageInstaller.Session.commit](https://developer.android.com/reference/android/content/pm/PackageInstaller.Session#commit(android.content.IntentSender)) 的结构化状态，并可选读取 [AOSP LEGACY_STATUS 整数字段](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/content/pm/PackageInstaller.java)。没有依赖这一内部可选字段才能接收公开 EXTRA_STATUS。需要确认该 ROM 单 APK 会话能返回失败、取消及成功，不能由 Split 不兼容或宿主单测推断。
+
+本轮仅增加 appforge 构建中的 QA 探针：Activity 和接收器均不导出，入口仅在QA安装页出现；只接受当前已批准/签名、安装前校验通过的自有 MissingLibrary、Reader、LegacyReader 三种目标。使用 App UID、不请求INSTALL_PACKAGES，不用Root/ADB安装输出；强制系统确认，固定base.apk流式摘要核对并fsync、关闭写流后才commit。回调绑定系统会话ID、随机URI、目标；确认按钮再次核对原任务，只在前台主动打开系统提供的确认Intent，不后台自动弹出。不改生产安装结果分类，也不写原任务安装回执。
+
+探针状态仅保存在私有独立测试文件；每次只能有一个活动会话，可显式结束本轮会话。它是环境协议实验，尚非正式后端，不承诺跨进程恢复确认Intent或作为MVP新入口。**在最终候选冻结前移除QA按钮和专用组件，并清理/确认本轮会话已终止。** 若单APK会话通过，再按原任务/尝试/产物绑定接入正式后端，保留旧回执与恢复读取，回归取消、成功、失败及安装后丢回调；不静默缩小原有安装支持范围。
+
+自查修正了探针初稿在写流关闭前commit的问题；首个构建不是部署输入。冻结修订后 Standard Appforge/Vital通过（49秒），Low公共代码编译通过（11秒），Low编译产物中无探针类。受控目标文件/模型不重发、不重签名，待打包和同签名部署后在OPPO验证单APK实际回调。

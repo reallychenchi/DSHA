@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name=".appforge.AppForgeSingleSessionProbeActivity" android:exported="false" />
+        <receiver android:name=".appforge.AppForgeSingleSessionProbeActivity$Receiver" android:exported="false" />
+    </application>
     <queries>
         <package android:name="cn.appforge.sprint1.adpatched" />
         <package android:name="cn.appforge.sprint1.adpatched.standard" />
