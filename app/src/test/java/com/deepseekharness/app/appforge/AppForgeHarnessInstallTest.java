@@ -59,10 +59,27 @@ public class AppForgeHarnessInstallTest {
   @Rule public TemporaryFolder temp = new TemporaryFolder();
 
   @Test
-  public void canceledSameBytesRemainCancelledAndSuccessRequiresMatchingDigest() {
+  public void colorOsMissingLibraryReturnWithoutDataCannotProveCancellation() throws Exception {
+    // OPPO 真机：系统显示共享库丢失，但 Activity 回调是 0/null；旧实现误记为取消。
+    UUID task = UUID.randomUUID();
+    var pending = new Receipt(task, UUID.randomUUID(), "harness-1.apk", APK, "", "",
+        Outcome.PENDING, 10, 0, "", 0, 0, AppForgeHarnessJob.STANDARD_TARGET);
+    var unresolved = AppForgeHarnessInstall.resolve(pending, "", 0, Activity.RESULT_CANCELED,
+        null, false, 20);
+    assertEquals(Outcome.UNCONFIRMED, unresolved.outcome());
+    assertEquals("0", unresolved.systemResult());
+    assertNull(unresolved.installerStatus());
+    assertNull(unresolved.runtimeCheck());
+    var store = new AppForgeHarnessInstall.Store(new JvmBackupFileSystem(), temp.newFolder());
+    store.write(unresolved);
+    assertEquals(unresolved, store.read(task, pending.attempt()));
+  }
+
+  @Test
+  public void zeroResultWithoutAnInstalledChangeIsUnconfirmedAndSuccessRequiresMatchingDigest() {
     UUID task = UUID.randomUUID();
     var same = new Receipt(task, UUID.randomUUID(), "harness-1.apk", APK, APK, "", Outcome.PENDING, 1, 0, "", 10, 0, AppForgeHarnessJob.LEGACY_TARGET);
-    assertEquals(Outcome.CANCELLED, AppForgeHarnessInstall.outcome(same, APK, 10, Activity.RESULT_CANCELED));
+    assertEquals(Outcome.UNCONFIRMED, AppForgeHarnessInstall.outcome(same, APK, 10, Activity.RESULT_CANCELED));
     assertEquals(Outcome.INSTALLED, AppForgeHarnessInstall.outcome(same, APK, 11, Activity.RESULT_CANCELED));
     assertEquals(Outcome.UNCONFIRMED, AppForgeHarnessInstall.outcome(same, PRIOR, 10, Activity.RESULT_OK));
     assertEquals(Outcome.INSTALLED, AppForgeHarnessInstall.outcome(same, APK, 10, Activity.RESULT_OK));
@@ -125,7 +142,7 @@ public class AppForgeHarnessInstallTest {
 
     var cancelled = AppForgeHarnessInstall.resolve(pending, PRIOR, 10, Activity.RESULT_CANCELED,
         -4, false, 20);
-    assertEquals(Outcome.CANCELLED, cancelled.outcome());
+    assertEquals(Outcome.UNCONFIRMED, cancelled.outcome());
     assertNull(cancelled.installerStatus());
     var installed = AppForgeHarnessInstall.resolve(pending, APK, 11, Activity.RESULT_FIRST_USER,
         -4, false, 20);

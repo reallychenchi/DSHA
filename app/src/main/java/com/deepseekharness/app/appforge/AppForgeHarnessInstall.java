@@ -204,7 +204,7 @@ public final class AppForgeHarnessInstall {
     boolean changed = installedChanged(pending, observed, updated);
     if (pending.expected().equals(observed) && (result == Activity.RESULT_OK || changed))
       return Outcome.INSTALLED;
-    if (result == Activity.RESULT_CANCELED && !changed) return Outcome.CANCELLED;
+    // 部分系统也用 RESULT_CANCELED/null 返回真实安装失败；不能凭 0 断言用户取消。
     return result == Activity.RESULT_FIRST_USER ? Outcome.FAILED : Outcome.UNCONFIRMED;
   }
 

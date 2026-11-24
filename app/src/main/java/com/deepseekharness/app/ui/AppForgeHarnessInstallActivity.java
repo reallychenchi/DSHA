@@ -100,16 +100,6 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
     recordRuntime.setText(t("记录人工验证", "Record manual verification"));
     recordRuntime.setVisibility(android.view.View.GONE);
     body.addView(recordRuntime);
-    if ("appforge".equals(com.deepseekharness.app.BuildConfig.BUILD_TYPE)) {
-      var probe = new Button(this);
-      probe.setText("单 APK 会话验证（QA）");
-      probe.setOnClickListener(v -> {
-        if (!busy && attempt == null) startActivity(new Intent()
-            .setClassName(this, "com.deepseekharness.app.appforge.AppForgeSingleSessionProbeActivity")
-            .putExtra(TASK, task.toString()));
-      });
-      body.addView(probe);
-    }
   }
 
   @Override
@@ -161,6 +151,11 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
         if ((receipt.outcome() == AppForgeHarnessInstall.Outcome.FAILED
             || receipt.outcome() == AppForgeHarnessInstall.Outcome.UNCONFIRMED) && !receipt.systemResult().isEmpty())
           text.append("\n").append(t("系统界面结果码 ", "System activity result code ")).append(receipt.systemResult());
+        if (receipt.outcome() == AppForgeHarnessInstall.Outcome.UNCONFIRMED
+            && Integer.toString(Activity.RESULT_CANCELED).equals(receipt.systemResult()))
+          text.append("\n").append(t("系统返回信息不足，无法可靠区分取消或失败；也未能确认本次安装已完成。请查看系统安装器提示。",
+              "The system response is insufficient to distinguish cancellation from failure or verify completion "
+                  + "of this installation. Check the system installer message."));
         if (receipt.outcome() == AppForgeHarnessInstall.Outcome.FAILED) {
           if (receipt.installerStatus() != null)
             text.append("\n").append(t("安装状态码 ", "Installer status code ")).append(receipt.installerStatus());
@@ -299,7 +294,7 @@ public final class AppForgeHarnessInstallActivity extends AppCompatActivity {
       case INSTALLED -> receipt.systemResult().isEmpty()
           ? t("已从系统核对，安装包摘要一致", "Installed APK verified from system state")
           : t("已安装，摘要一致", "Installed, digest verified");
-      case CANCELLED -> t("已取消安装", "Installation cancelled");
+      case CANCELLED -> t("原回执记录为取消", "Original receipt recorded cancellation");
       case FAILED -> t("安装失败", "Installation failed");
       case UNCONFIRMED -> t("安装结果无法确认", "Installation outcome unconfirmed");
     };
