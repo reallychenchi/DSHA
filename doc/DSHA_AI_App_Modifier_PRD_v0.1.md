@@ -328,7 +328,7 @@ appforge-ad-removal/
 
 优先真机：Android 11+、arm64-v8a、8 GB RAM、至少 5 GB 可用空间；验证 Android 13/15 不同 ROM。6 GB RAM 和低空间场景列为兼容性专项，不能先承诺支持所有设备。DSHA 当前 Standard 环境包含 Ubuntu，APK 解包会额外占用较多空间。
 
-2026-11-24 范围修订：按用户决定删除 Android 16 检查项，不再作为本轮验收条件，也不据此宣称已验证该版本兼容性。公开 Skill 发布的延期范围见[执行台账](../docs/appforge/mvp-exec-plan.md#当前范围调整2026-11-18)。
+2026-11-24 范围修订：按用户决定删除 Android 16 检查项，6 GB 内存和低空间专项也暂不验证，均不作为本轮收尾门槛；不据此宣称相关兼容性已经验证。Skill公开发布继续延期。当前范围的最终APK、使用说明与验收结论见[本轮交付报告](../docs/appforge/mvp-delivery-20261124.md)，原完整公开内测DoD与延期项目不标为通过。
 
 ### 8.2 关键质量门禁
 
