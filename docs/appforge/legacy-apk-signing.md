@@ -25,3 +25,15 @@ V1 的三份签名元数据必须来自当前已验签结果的真实 V1 signer�
 该独立命名空间复制项目自有 Reader，声明 min21/target34，编译时 D8 明确使用 Android平台库。原有 Reader/signatureprobe 参数保持；临时测试私钥在退出时删除。首个缺 --lib 的警告原件保留，最终生成无该警告。当前原版 build/appforge/reader-fixture.v6Dn5n/original.apk，12,783字节，SHA-256 d3417f6a2407c53c8c6562178f58a6256e5c03fdcfb492639739d681e08cf8c3，公共证书 b65b0ba9229f486816a09fd8b074339853940d59939b72f5239bfc48cabf7db1，V1/V2均通过。
 
 源码 fd7652fb 的37项测试及Standard构建/Vital、Low公共代码编译/Vital已通过。QA e4823347… 已部署PGZ；默认受限下原min30 Reader的新离线任务19a634d9…实际构建/签名、外部独立验签V2-only/证书98bd17a1…及对齐通过，新依赖摘要记录和完整日志导出ab046c9a…通过。旧任务导出摘要2ce54c05…逐字节保持，未回填字段；当前已安装包不变，未发起新输出安装。OPPO原版Legacy夹具的系统安装请求等待本人完成锁屏验证，尚未部署新QA，仍待该机min21实际通用改造、签名、系统安装与双包效果。手机使用旧最低版本 APK，不代表新增 Android21设备兼容承诺。[执行台账](mvp-exec-plan.md#2026-11-23-退出审计新发现旧最低版本-apk-签名不完整)
+
+## OPPO min21 实际改造与安装通过（2026-11-24）
+
+用户完成原版安装验证后，确认已安装原版仍为 d3417f6a…，其余五包 APK、appId、首次/更新时间均保持。随后同签名更新 QA e4823347…，QA 的 UID/首次安装时间保持；冷启动为受限。通过「已安装应用」选择 Legacy 原版，进入通用分析；审核实际模型发送内容后请求真实 DeepSeek，新任务 **e0f45ac3-7218-491b-9e01-82eb6ade4c83** 的计划只修改 `showSponsoredCard()Z` true→false，正文、标题和 SDK 版本保留，使用共存身份。独立批准摘要 **507c5444a9ed49dee4fd41620a1c441fed5825bf6f74a0d3919d614347ade9cf**，未用已有 Recipe 代替模型。
+
+实际受管构建及原生签名成功，产物 **0444190acd46129c3d880c8456d6ff163bc380bc740cbd3f66a5bbc4e48e0bd1**、12,761 字节。通过产品「仅保存 APK」和系统选择器导出，宿主独立验签 V1=true/V2=true/V3=false、单证书为原本机 **4a46e26bead0f5c5d0801059b8f3f3d0ad97f73c0ed0a3cdb9392ea746227c7a**；zipalign 16 KiB 选项检查通过，AAPT2 确认仍 min21/target34、版本7，组件类仍为原类，包身份为 `.appforge`。
+
+沿产品打开系统安装器，用户完成锁屏身份验证，系统首次安装共存包，实际安装件摘要与产物一致。原版和之前所有包逐项保全。分别冷启动两版，正文和标题均保留，只有原版显示 Sponsored reader card；截图已查看。同一安装尝试 **d1febcfb-e08f-4243-b727-53eb6e54f60f** 记录 INSTALLED 和 EFFECT_PASSED。ColorOS 返回 systemResult=0，结果依据已安装摘要及更新时间核对，不将其写成 RESULT_OK。
+
+完整脱敏任务 JSON 两页审核、SAF 保存、应用读回和宿主字节核对均为 **2065007f81af332d35587fcdc689223a0dd5ac8807efb9708e29bf2f46c3a3e6**（19,382 字节），含13次实际工具调用、原生签名新协作者源码摘要、同次安装和效果。冷启动仍受限，回执保持，无重复安装。证据汇总 `build/appforge/resume-device-20261123/legacy-oppo-device-proof.json`，原始任务 JSON、公开签名产物及双包截图仅存本地。
+
+此项是真机上的旧最低声明 APK 流水线验证；USB 用于准备、控制和取证，没有 Root 或模拟器，不新增无调试或 Android21设备兼容结论。首轮输入自动化曾未清除默认需求，精确核对失败后未提交；最终审核的是完整默认需求加本轮指令，实际发送摘要21d860ed…与产品展示一致，不记为模型失败。
